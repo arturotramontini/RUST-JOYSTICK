@@ -1,7 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 
-use crate::state::{PlayerState, NOSE_PROTRUSION, PLAYER_HALF_HEIGHT, PLAYER_RADIUS};
+use crate::state::PlayerState;
 
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
@@ -99,6 +99,7 @@ pub fn build_dome_mesh(
     height_y: f32,
     rings: u32,
     slices: u32,
+    wire_col: [f32; 4],
 ) -> (Vec<MeshVertex>, Vec<u16>, Vec<LineVertex>) {
     let mut vertices = Vec::with_capacity(((rings + 1) * (slices + 1)) as usize);
     let mut indices = Vec::with_capacity((rings * slices * 6) as usize);
@@ -133,8 +134,6 @@ pub fn build_dome_mesh(
 
     let stride = slices + 1;
     let mut wire_verts = Vec::with_capacity((rings * slices * 4) as usize);
-    // Colore bordi intelaiatura: #30303050
-    let wire_col = [48.0 / 255.0, 48.0 / 255.0, 48.0 / 255.0, 80.0 / 255.0];
 
     for i in 0..rings {
         for j in 0..slices {
@@ -408,11 +407,12 @@ pub fn build_direction_arrow(
 
     // Unica freccia direzionale allineata all'alzo del naso
     if show_arrow {
+        let s = player.scale;
         let nose_base = player.nose_base();
-        let base = nose_base + fwd * (PLAYER_RADIUS + NOSE_PROTRUSION);
-        let tip = nose_base + fwd * 1.05;
-        let head_len = 0.26;
-        let head_w = 0.16;
+        let base = player.nose_tip();
+        let tip = nose_base + fwd * (1.05 * s);
+        let head_len = 0.26 * s;
+        let head_w = 0.16 * s;
         let left_wing = tip - fwd * head_len - right * head_w;
         let right_wing = tip - fwd * head_len + right * head_w;
 
@@ -444,7 +444,7 @@ pub fn build_direction_arrow(
 
     // Bussolina stilizzata intorno al cubo sul piano Y=0.025 (N=-Z, E=+X, S=+Z, W=-X)
     if show_compass {
-        append_mini_compass(&mut verts, player.pos);
+        append_mini_compass(&mut verts, player.pos, player.scale);
     }
 
     verts
@@ -470,9 +470,9 @@ pub fn build_direction_arrow(
 //
 //blk
 //--------------------------------------
-pub fn append_mini_compass(verts: &mut Vec<LineVertex>, center: Vec3) {
+pub fn append_mini_compass(verts: &mut Vec<LineVertex>, center: Vec3, scale: f32) {
     let y = 0.025;
-    let half = 0.55;
+    let half = 0.55 * scale;
     let ring_col = [0.45, 0.50, 0.60, 0.65];
 
     // Quadrato attorno al personaggio
@@ -624,8 +624,9 @@ pub fn build_body_outlines(
     let rot_y = |v: Vec3| Vec3::new(v.x * c - v.z * s, v.y, v.x * s + v.z * c);
 
     // 1. Contorni dello scafo (12 spigoli, altezza dimezzata, leggermente scostati per evitare z-fighting)
-    let h = PLAYER_RADIUS + 0.002;
-    let hy = PLAYER_HALF_HEIGHT + 0.002;
+    let pad = 0.002 * player.scale;
+    let h = player.radius() + pad;
+    let hy = player.half_height() + pad;
     let corners = [
         Vec3::new(-h, -hy, -h),
         Vec3::new(h, -hy, -h),
@@ -675,9 +676,9 @@ pub fn build_body_outlines(
         pts
     };
 
-    let r0 = ring_pts(nose_start, nose_radius + 0.002);
-    let r1 = ring_pts(nose_body_end, nose_radius + 0.002);
-    let r2 = ring_pts(nose_tip, nose_radius * 0.45 + 0.002);
+    let r0 = ring_pts(nose_start, nose_radius + pad);
+    let r1 = ring_pts(nose_body_end, nose_radius + pad);
+    let r2 = ring_pts(nose_tip, nose_radius * 0.45 + pad);
 
     for i in 0..4 {
         let j = (i + 1) % 4;

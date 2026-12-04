@@ -9,8 +9,8 @@ use crate::geometry::{
     CameraUniform, CylinderInstance, LineVertex, MeshVertex, SphereInstance,
 };
 use crate::state::{
-    DOME_HEIGHT_Y, DOME_RADIUS_XZ, MAX_ARROW_VERTICES, MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES,
-    MAX_OUTLINE_VERTICES, MSAA_SAMPLE_COUNT,
+    BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, MAX_ARROW_VERTICES, MAX_CYLINDER_INSTANCES,
+    MAX_DOT_INSTANCES, MAX_OUTLINE_VERTICES, MSAA_SAMPLE_COUNT,
 };
 
 pub struct GpuState {
@@ -55,6 +55,13 @@ pub struct GpuState {
     pub dome_instance_buffer: wgpu::Buffer,
     pub dome_wire_vertex_buffer: wgpu::Buffer,
     pub dome_wire_vertex_count: u32,
+
+    pub barrier_vertex_buffer: wgpu::Buffer,
+    pub barrier_index_buffer: wgpu::Buffer,
+    pub barrier_index_count: u32,
+    pub barrier_instance_buffer: wgpu::Buffer,
+    pub barrier_wire_vertex_buffer: wgpu::Buffer,
+    pub barrier_wire_vertex_count: u32,
 
     pub dot_vertex_buffer: wgpu::Buffer,
     pub dot_index_buffer: wgpu::Buffer,
@@ -435,8 +442,13 @@ impl GpuState {
             mapped_at_creation: false,
         });
 
-        let (dome_verts, dome_indices, dome_wire_verts) =
-            build_dome_mesh(DOME_RADIUS_XZ, DOME_HEIGHT_Y, 6, 16);
+        let (dome_verts, dome_indices, dome_wire_verts) = build_dome_mesh(
+            DOME_RADIUS_XZ,
+            DOME_HEIGHT_Y,
+            9,
+            24,
+            [48.0 / 255.0, 48.0 / 255.0, 48.0 / 255.0, 80.0 / 255.0],
+        );
         let dome_index_count = dome_indices.len() as u32;
         let dome_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("dome_vb"),
@@ -448,10 +460,10 @@ impl GpuState {
             contents: bytemuck::cast_slice(&dome_indices),
             usage: wgpu::BufferUsages::INDEX,
         });
-        // Colore vetri mezza cupola: #00404030
+        // Colore vetri mezza cupola: #0040401C (un pelino più trasparente)
         let dome_instance = SphereInstance {
             pos_and_radius: [0.0, 0.0, 0.0, 1.0],
-            color: [0.0, 64.0 / 255.0, 64.0 / 255.0, 48.0 / 255.0],
+            color: [0.0, 64.0 / 255.0, 64.0 / 255.0, 28.0 / 255.0],
             yaw_and_pad: [0.0, 0.0, 0.0, 0.0],
         };
         let dome_instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -464,6 +476,44 @@ impl GpuState {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("dome_wire_vb"),
                 contents: bytemuck::cast_slice(&dome_wire_verts),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+
+        // Cupola di protezione interna (semisfera r = BARRIER_RADIUS, rosa molto chiaro e più trasparente)
+        let (barrier_verts, barrier_indices, barrier_wire_verts) = build_dome_mesh(
+            BARRIER_RADIUS,
+            BARRIER_RADIUS,
+            8,
+            20,
+            [1.0, 0.78, 0.88, 30.0 / 255.0],
+        );
+        let barrier_index_count = barrier_indices.len() as u32;
+        let barrier_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("barrier_vb"),
+            contents: bytemuck::cast_slice(&barrier_verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let barrier_index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("barrier_ib"),
+            contents: bytemuck::cast_slice(&barrier_indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let barrier_instance = SphereInstance {
+            pos_and_radius: [0.0, 0.0, 0.0, 1.0],
+            color: [1.0, 0.75, 0.87, 16.0 / 255.0],
+            yaw_and_pad: [0.0, 0.0, 0.0, 0.0],
+        };
+        let barrier_instance_buffer =
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("barrier_instance"),
+                contents: bytemuck::cast_slice(&[barrier_instance]),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+        let barrier_wire_vertex_count = barrier_wire_verts.len() as u32;
+        let barrier_wire_vertex_buffer =
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("barrier_wire_vb"),
+                contents: bytemuck::cast_slice(&barrier_wire_verts),
                 usage: wgpu::BufferUsages::VERTEX,
             });
 
@@ -537,6 +587,12 @@ impl GpuState {
             dome_instance_buffer,
             dome_wire_vertex_buffer,
             dome_wire_vertex_count,
+            barrier_vertex_buffer,
+            barrier_index_buffer,
+            barrier_index_count,
+            barrier_instance_buffer,
+            barrier_wire_vertex_buffer,
+            barrier_wire_vertex_count,
             dot_vertex_buffer,
             dot_index_buffer,
             dot_index_count,

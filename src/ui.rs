@@ -2,7 +2,7 @@ use dualsense_mac::DualSenseState;
 use glam::Vec3;
 
 use crate::state::{
-    ray_hit_dome, CameraState, Enemy, PlayerState, BARRIER_RADIUS, TARGET_FPS,
+    ray_hit_dome, CameraState, Enemy, LaserShot, PlayerState, BARRIER_RADIUS, TARGET_FPS,
 };
 
 #[derive(Default)]
@@ -10,6 +10,8 @@ pub struct UiActions {
     pub save_clicked: bool,
     pub reset_clicked: bool,
     pub reset_view_clicked: bool,
+    pub test_shot_sound: bool,
+    pub test_barrier_sound: bool,
     pub exit_action: Option<bool>,
     pub cancel_exit: bool,
 }
@@ -25,6 +27,7 @@ pub struct UiStateMut<'a> {
     pub camera: &'a CameraState,
     pub active_lasers: usize,
     pub enemies: &'a [Enemy],
+    pub sight_laser_on: &'a mut bool,
     pub enemy_locked: bool,
     pub enemies_shot_down: u32,
     pub enemies_barrier_destroyed: u32,
@@ -34,12 +37,18 @@ pub struct UiStateMut<'a> {
     pub show_grid: &'a mut bool,
     pub show_compass: &'a mut bool,
     pub show_arrow: &'a mut bool,
+    pub show_barrier_dome: &'a mut bool,
+    pub audio_available: bool,
+    pub audio_enabled: &'a mut bool,
+    pub audio_volume_pct: &'a mut f32,
     pub show_help: &'a mut bool,
     pub show_exit_confirm: bool,
     pub move_speed_pct: &'a mut f32,
     pub rot_speed_pct: &'a mut f32,
+    pub mouse_sens_pct: &'a mut f32,
     pub sphere_alpha_pct: &'a mut f32,
     pub nose_alpha_pct: &'a mut f32,
+    pub turret_scale: &'a mut f32,
     pub last_save_status: &'a str,
 }
 
@@ -56,85 +65,151 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
         )
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.label(
-                    egui::RichText::new(format!(
-                        "FPS: {:.1} / {} ({:.0} ms)",
-                        state.fps, TARGET_FPS, state.budget_ms
-                    ))
-                    .strong()
-                    .size(18.0)
-                    .color(egui::Color32::from_rgb(110, 235, 145)),
-                );
-                ui.label(
-                    egui::RichText::new(format!(
-                        "Calcolo frame: {:.2} ms / {:.0} ms ({:.1}%)",
-                        state.avg_calc_ms, state.budget_ms, calc_pct
-                    ))
-                    .color(egui::Color32::from_rgb(200, 220, 245)),
-                );
-                ui.separator();
-
-                let pad_label = if state.pad_connected {
-                    egui::RichText::new("DualSense: Connesso")
-                        .color(egui::Color32::from_rgb(110, 220, 255))
-                } else {
-                    egui::RichText::new("DualSense: Non connesso")
-                        .color(egui::Color32::from_rgb(230, 160, 90))
-                };
-                ui.label(pad_label);
-                if state.pad_connected {
-                    ui.label(format!(
-                        "L: ({:+.2}, {:+.2})  R: ({:+.2}, {:+.2})",
-                        lx, ly, rx, ry
-                    ));
-                    ui.small(format!(
-                        "Gyro: ({}, {}, {})",
-                        state.raw_pad_state.motion.gyro[0],
-                        state.raw_pad_state.motion.gyro[1],
-                        state.raw_pad_state.motion.gyro[2]
-                    ));
-                }
-
-                ui.label(format!(
-                    "Pos: ({:.2}, {:.2}, {:.2}) | Accel: {:.2}x",
-                    state.player.pos.x,
-                    state.player.pos.y,
-                    state.player.pos.z,
-                    state.player.move_accel_mult
-                ));
-                ui.label(format!(
-                    "Yaw: {:.1}° | Pitch: {:.1}° | Roll: {:.1}°",
-                    state.camera.yaw.to_degrees(),
-                    state.camera.pitch.to_degrees(),
-                    state.camera.roll.to_degrees()
-                ));
-                ui.label(format!(
-                    "Alzo naso: {:.1}° | Laser attivi: {}",
-                    state.player.nose_pitch.to_degrees(),
-                    state.active_lasers
-                ));
-                let enemy_info = if let Some(e) = state.enemies.first() {
-                    let dist = (e.pos - state.player.pos).length();
-                    format!("Nemico: {:.1} m", dist)
-                } else {
-                    String::from("Nemico: in arrivo...")
-                };
-                ui.horizontal(|ui| {
-                    ui.label(format!(
-                        "{} | Abbattuti: {} | Barriera: {}",
-                        enemy_info, state.enemies_shot_down, state.enemies_barrier_destroyed
-                    ));
-                    if state.enemy_locked {
-                        ui.label(
-                            egui::RichText::new(" LOCK ")
+                // Riquadro 1: FPS & Telemetria (minimizzabile)
+                egui::Frame::group(ui.style())
+                    .fill(egui::Color32::from_rgb(20, 24, 33))
+                    .show(ui, |ui| {
+                        egui::CollapsingHeader::new(
+                            egui::RichText::new(format!(
+                                "FPS & Telemetria ({:.1} / {})",
+                                state.fps, TARGET_FPS
+                            ))
+                            .strong()
+                            .color(egui::Color32::from_rgb(110, 235, 145)),
+                        )
+                        .id_salt("fps_telemetry_box")
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "FPS: {:.1} / {} ({:.0} ms)",
+                                    state.fps, TARGET_FPS, state.budget_ms
+                                ))
                                 .strong()
-                                .color(egui::Color32::BLACK)
-                                .background_color(egui::Color32::from_rgb(40, 240, 90)),
-                        );
-                    }
-                });
+                                .size(16.0)
+                                .color(egui::Color32::from_rgb(110, 235, 145)),
+                            );
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "Calcolo frame: {:.2} ms / {:.0} ms ({:.1}%)",
+                                    state.avg_calc_ms, state.budget_ms, calc_pct
+                                ))
+                                .color(egui::Color32::from_rgb(200, 220, 245)),
+                            );
+                            ui.separator();
 
-                ui.add_space(4.0);
+                            let pad_label = if state.pad_connected {
+                                egui::RichText::new("DualSense: Connesso")
+                                    .color(egui::Color32::from_rgb(110, 220, 255))
+                            } else {
+                                egui::RichText::new("DualSense: Non connesso")
+                                    .color(egui::Color32::from_rgb(230, 160, 90))
+                            };
+                            ui.label(pad_label);
+                            if state.pad_connected {
+                                ui.label(format!(
+                                    "L: ({:+.2}, {:+.2})  R: ({:+.2}, {:+.2})",
+                                    lx, ly, rx, ry
+                                ));
+                                ui.small(format!(
+                                    "Gyro: ({}, {}, {})",
+                                    state.raw_pad_state.motion.gyro[0],
+                                    state.raw_pad_state.motion.gyro[1],
+                                    state.raw_pad_state.motion.gyro[2]
+                                ));
+                            }
+
+                            ui.label(format!(
+                                "Pos: ({:.2}, {:.2}, {:.2}) | Accel: {:.2}x",
+                                state.player.pos.x,
+                                state.player.pos.y,
+                                state.player.pos.z,
+                                state.player.move_accel_mult
+                            ));
+                            ui.label(format!(
+                                "Yaw: {:.1}° | Pitch: {:.1}° | Roll: {:.1}°",
+                                state.camera.yaw.to_degrees(),
+                                state.camera.pitch.to_degrees(),
+                                state.camera.roll.to_degrees()
+                            ));
+                            ui.label(format!(
+                                "Alzo naso: {:.1}° | Laser attivi: {}",
+                                state.player.nose_pitch.to_degrees(),
+                                state.active_lasers
+                            ));
+                            let enemy_info = if let Some(e) = state.enemies.first() {
+                                let dist = (e.pos - state.player.pos).length();
+                                format!("Nemico: {:.1} m", dist)
+                            } else {
+                                String::from("Nemico: in arrivo...")
+                            };
+                            ui.horizontal(|ui| {
+                                ui.label(format!(
+                                    "{} | Abbattuti: {} | Barriera: {}",
+                                    enemy_info,
+                                    state.enemies_shot_down,
+                                    state.enemies_barrier_destroyed
+                                ));
+                                if state.enemy_locked {
+                                    ui.label(
+                                        egui::RichText::new(" LOCK ")
+                                            .strong()
+                                            .color(egui::Color32::BLACK)
+                                            .background_color(egui::Color32::from_rgb(40, 240, 90)),
+                                    );
+                                }
+                            });
+                        });
+                    });
+
+                ui.add_space(6.0);
+
+                // Riquadro 2: Audio (separato e minimizzabile)
+                egui::Frame::group(ui.style())
+                    .fill(egui::Color32::from_rgb(20, 24, 33))
+                    .show(ui, |ui| {
+                        let audio_hdr = if *state.audio_enabled && state.audio_available {
+                            format!("Audio (ON — {:.0}%)", *state.audio_volume_pct)
+                        } else if !state.audio_available {
+                            String::from("Audio (Non disponibile)")
+                        } else {
+                            String::from("Audio (OFF)")
+                        };
+                        egui::CollapsingHeader::new(
+                            egui::RichText::new(audio_hdr)
+                                .strong()
+                                .color(egui::Color32::from_rgb(130, 200, 255)),
+                        )
+                        .id_salt("audio_panel_box")
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            if !state.audio_available {
+                                ui.small(
+                                    egui::RichText::new("Nessuna periferica audio trovata")
+                                        .color(egui::Color32::from_rgb(230, 150, 90)),
+                                );
+                            }
+                            ui.checkbox(state.audio_enabled, "Audio output (On/Off)");
+                            ui.add_enabled(
+                                *state.audio_enabled && state.audio_available,
+                                egui::Slider::new(state.audio_volume_pct, 0.0..=100.0)
+                                    .text("Volume")
+                                    .suffix("%")
+                                    .step_by(1.0),
+                            );
+                            ui.horizontal(|ui| {
+                                if ui.small_button("Test abbattimento").clicked() {
+                                    actions.test_shot_sound = true;
+                                }
+                                if ui.small_button("Test barriera").clicked() {
+                                    actions.test_barrier_sound = true;
+                                }
+                            });
+                        });
+                    });
+
+                ui.add_space(6.0);
+                ui.checkbox(state.sight_laser_on, "Raggio verde mirino (On/Off)");
                 ui.checkbox(state.swap_sticks, "Inverti stick (SX <-> DX)");
                 ui.checkbox(state.invert_cannon_y, "Inverti su/giù cannone (Stick DX)");
                 ui.checkbox(state.show_joystick_widget, "Mostra joystick");
@@ -143,6 +218,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     ui.checkbox(state.show_compass, "Bussola");
                     ui.checkbox(state.show_arrow, "Freccia");
                 });
+                ui.checkbox(state.show_barrier_dome, "Cupola protezione interna");
 
                 ui.add_space(4.0);
                 ui.add(
@@ -158,6 +234,12 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         .step_by(1.0),
                 );
                 ui.add(
+                    egui::Slider::new(state.mouse_sens_pct, 10.0..=200.0)
+                        .text("Sensibilità mouse")
+                        .suffix("%")
+                        .step_by(1.0),
+                );
+                ui.add(
                     egui::Slider::new(state.sphere_alpha_pct, 0.0..=100.0)
                         .text("Opacità cubo")
                         .suffix("%")
@@ -168,6 +250,12 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         .text("Opacità naso")
                         .suffix("%")
                         .step_by(1.0),
+                );
+                ui.add(
+                    egui::Slider::new(state.turret_scale, 1.0..=5.0)
+                        .text("Torretta e cannone")
+                        .suffix("x")
+                        .step_by(0.1),
                 );
 
                 ui.add_space(4.0);
@@ -205,8 +293,8 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                 ui.separator();
                 ui.small("Mouse SX / R1 / Spazio: Raffiche continue laser rosso");
-                ui.small("Mouse DX / L1 / Z: On/Off mirino verde | Stick DX / WASD-Frecce: Ruota + Alzo");
-                ui.small("Stick SX / Mouse Centrale: Ruota mondo | △ / V: 1ª/3ª | H: Help");
+                ui.small("Mouse DX / Stick DX / WASD-Frecce: Ruota + Alzo (0°–89°)");
+                ui.small("Stick SX / Mouse Centrale / Shift+Frecce: Ruota mondo | △ / V-C: 1ª/3ª | H: Help");
 
                 if *state.show_joystick_widget {
                     ui.add_space(8.0);
@@ -231,7 +319,6 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         ui.label("• Stick SX (laterale): ruota la visione del mondo (piano, cupola, personaggio).");
                         ui.label("• Stick DX: laterale ruota il personaggio, su/giù regola l'alzo cannone (0°–89°, invertibile dal pannello).");
                         ui.label("• R1: raffiche continue di laser rosso (#ff0000ff).");
-                        ui.label("• L1: accende/spegne il mirino laser verde (#00f000ff) + aggancio nemici.");
                         ui.label("• L2 / R2: Zoom avanti/indietro in 3ª persona (0.5 m – 60 m).");
                         ui.label("• X (Croce): Salto verticale | △ (Triangolo): 1ª/3ª Persona.");
                         ui.label("• Create: Reset Vista | O (Cerchio): Reset Posizione.");
@@ -240,13 +327,14 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         ui.heading("Tastiera e Mouse (finestra 3D)");
                         ui.label("• Mouse SX / Spazio (tenuto premuto): raffiche continue laser rosso.");
                         ui.label("• Mouse Centrale (premuto + laterale): ruota la visione del mondo.");
-                        ui.label("• Mouse DX (clic): on/off mirino verde | (premuto + movimento): rotazione + alzo.");
-                        ui.label("• Z: accende/spegne il mirino laser verde.");
+                        ui.label("• Mouse DX (premuto + movimento): rotazione + alzo cannone (0°–89°).");
                         ui.label("• W/S o ↑/↓ (e Q/E): pitch cannone (0°–89°) | A/D o ←/→: rotazione personaggio.");
-                        ui.label("• Rotellina Mouse: Zoom | V: 1ª/3ª | R: Reset | H: Help | Esc: Esci.");
+                        ui.label("• Shift + Frecce / WASD: ruota e inclina la visione del mondo (anche la minimappa).");
+                        ui.label("• Rotellina Mouse: Zoom | V/C: 1ª/3ª | R: Reset | H: Help | Esc: Esci.");
                         ui.add_space(6.0);
 
                         ui.heading("Pannello Controlli");
+                        ui.label("• Raggio verde mirino: on/off gestito solo dalla checkbox in questo pannello.");
                         ui.label("• FPS & Calcolo frame: 25 Hz fissi (budget 40 ms) e tempo di calcolo.");
                         ui.label("• Opacità cubo (0%–100%) / Opacità naso (10%–100%).");
                         ui.label("• Griglia / Bussola / Freccia / Mostra joystick: on/off separati.");
@@ -584,7 +672,9 @@ pub fn draw_stylized_joystick(ui: &mut egui::Ui, st: &DualSenseState, connected:
 pub fn draw_game_minimap_overlay(
     ctx: &egui::Context,
     player: &PlayerState,
+    camera_yaw: f32,
     enemies: &[Enemy],
+    lasers: &[LaserShot],
     enemy_locked: bool,
     crosshair_world_pos: Option<Vec3>,
 ) {
@@ -592,7 +682,15 @@ pub fn draw_game_minimap_overlay(
         .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-14.0, -14.0))
         .interactable(false)
         .show(ctx, |ui| {
-            draw_minimap_square(ui, player, enemies, enemy_locked, crosshair_world_pos);
+            draw_minimap_square(
+                ui,
+                player,
+                camera_yaw,
+                enemies,
+                lasers,
+                enemy_locked,
+                crosshair_world_pos,
+            );
         });
 }
 
@@ -619,65 +717,99 @@ pub fn draw_game_minimap_overlay(
 pub fn draw_minimap_square(
     ui: &mut egui::Ui,
     player: &PlayerState,
+    camera_yaw: f32,
     enemies: &[Enemy],
+    lasers: &[LaserShot],
     enemy_locked: bool,
     crosshair_world_pos: Option<Vec3>,
 ) {
-    let size = egui::vec2(184.0, 184.0);
+    let size = egui::vec2(256.0, 256.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let p = ui.painter();
     let center = rect.center();
-    let half = 70.0_f32;
+    let half = 80.0_f32;
 
-    let sq_rect = egui::Rect::from_center_size(center, egui::vec2(half * 2.0, half * 2.0));
-    p.rect_filled(
-        sq_rect,
-        4.0,
-        egui::Color32::from_rgba_unmultiplied(12, 16, 24, 195),
+    // Proiezione mondo (X, Z) -> minimappa ruotata solidalmente con camera_yaw
+    let cos_y = camera_yaw.cos();
+    let sin_y = camera_yaw.sin();
+    let world_to_map = |wx: f32, wz: f32| -> egui::Pos2 {
+        let nx = wx / 50.0;
+        let nz = wz / 50.0;
+        let u = nx * cos_y + nz * sin_y;
+        let v = -nx * sin_y + nz * cos_y;
+        egui::pos2(center.x + u * half, center.y + v * half)
+    };
+
+    // Sfondo radar circolare fisso (contiene comodamente il quadrato ruotato + N/E/S/O)
+    let outer_r = half * 1.50;
+    p.circle_filled(
+        center,
+        outer_r,
+        egui::Color32::from_rgba_unmultiplied(10, 14, 22, 185),
     );
-    p.rect_stroke(
-        sq_rect,
-        4.0,
+    p.circle_stroke(
+        center,
+        outer_r,
+        egui::Stroke::new(1.1_f32, egui::Color32::from_rgba_unmultiplied(90, 110, 140, 160)),
+    );
+    // Tacca in alto (ore 12) che indica la direzione frontale della vista camera
+    p.line_segment(
+        [
+            egui::pos2(center.x, center.y - outer_r + 1.0),
+            egui::pos2(center.x, center.y - outer_r + 7.0),
+        ],
+        egui::Stroke::new(1.8_f32, egui::Color32::from_rgba_unmultiplied(150, 210, 255, 210)),
+    );
+
+    // Quadrato del piano (±50 m) ruotato insieme al mondo
+    let corners = vec![
+        world_to_map(-50.0, -50.0),
+        world_to_map(50.0, -50.0),
+        world_to_map(50.0, 50.0),
+        world_to_map(-50.0, 50.0),
+    ];
+    p.add(egui::Shape::convex_polygon(
+        corners,
+        egui::Color32::from_rgba_unmultiplied(16, 22, 32, 175),
         egui::Stroke::new(1.2_f32, egui::Color32::from_rgba_unmultiplied(110, 130, 160, 210)),
-        egui::StrokeKind::Inside,
+    ));
+
+    // Assi X e Z ruotati con il piano
+    p.line_segment(
+        [world_to_map(-50.0, 0.0), world_to_map(50.0, 0.0)],
+        egui::Stroke::new(0.8_f32, egui::Color32::from_rgba_unmultiplied(180, 70, 70, 105)),
+    );
+    p.line_segment(
+        [world_to_map(0.0, -50.0), world_to_map(0.0, 50.0)],
+        egui::Stroke::new(0.8_f32, egui::Color32::from_rgba_unmultiplied(70, 135, 220, 105)),
     );
 
-    // Assi X e Z tenui al centro
-    p.line_segment(
-        [egui::pos2(center.x - half, center.y), egui::pos2(center.x + half, center.y)],
-        egui::Stroke::new(0.8_f32, egui::Color32::from_rgba_unmultiplied(180, 70, 70, 95)),
-    );
-    p.line_segment(
-        [egui::pos2(center.x, center.y - half), egui::pos2(center.x, center.y + half)],
-        egui::Stroke::new(0.8_f32, egui::Color32::from_rgba_unmultiplied(70, 135, 220, 95)),
-    );
-
-    // Etichette cardinali N / E / S / O
-    let lbl_font = egui::FontId::proportional(10.5);
+    // Etichette cardinali N / E / S / O che ruotano attorno al piano
+    let lbl_font = egui::FontId::proportional(11.5);
     p.text(
-        egui::pos2(center.x, center.y - half - 4.0),
-        egui::Align2::CENTER_BOTTOM,
+        world_to_map(0.0, -58.5),
+        egui::Align2::CENTER_CENTER,
         "N",
         lbl_font.clone(),
         egui::Color32::from_rgb(80, 175, 255),
     );
     p.text(
-        egui::pos2(center.x, center.y + half + 4.0),
-        egui::Align2::CENTER_TOP,
+        world_to_map(0.0, 58.5),
+        egui::Align2::CENTER_CENTER,
         "S",
         lbl_font.clone(),
         egui::Color32::from_rgb(175, 185, 200),
     );
     p.text(
-        egui::pos2(center.x + half + 5.0, center.y),
-        egui::Align2::LEFT_CENTER,
+        world_to_map(58.5, 0.0),
+        egui::Align2::CENTER_CENTER,
         "E",
         lbl_font.clone(),
         egui::Color32::from_rgb(235, 95, 95),
     );
     p.text(
-        egui::pos2(center.x - half - 5.0, center.y),
-        egui::Align2::RIGHT_CENTER,
+        world_to_map(-58.5, 0.0),
+        egui::Align2::CENTER_CENTER,
         "O",
         lbl_font,
         egui::Color32::from_rgb(175, 185, 200),
@@ -695,67 +827,46 @@ pub fn draw_minimap_square(
         egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(80, 215, 255, 130)),
     );
 
-    // Posizione proporzionale sul piano (±50 m)
-    let nx = (player.pos.x / 50.0).clamp(-1.0, 1.0);
-    let nz = (player.pos.z / 50.0).clamp(-1.0, 1.0);
-    let px = center.x + nx * half;
-    let py = center.y + nz * half;
-
-    // 4 tacchette verdi proporzionali sui lati del quadrato
-    let tick = 5.5_f32;
-    let tick_stroke = egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(65, 240, 155));
-    p.line_segment(
-        [egui::pos2(px, center.y - half - tick), egui::pos2(px, center.y - half + tick)],
-        tick_stroke,
-    );
-    p.line_segment(
-        [egui::pos2(px, center.y + half - tick), egui::pos2(px, center.y + half + tick)],
-        tick_stroke,
-    );
-    p.line_segment(
-        [egui::pos2(center.x + half - tick, py), egui::pos2(center.x + half + tick, py)],
-        tick_stroke,
-    );
-    p.line_segment(
-        [egui::pos2(center.x - half - tick, py), egui::pos2(center.x - half + tick, py)],
-        tick_stroke,
-    );
+    // Burst dei raggi laser rossi in volo
+    let laser_col = egui::Color32::from_rgb(255, 35, 35);
+    let laser_stroke = egui::Stroke::new(2.0_f32, laser_col);
+    for laser in lasers {
+        let p0 = world_to_map(laser.pos.x.clamp(-50.0, 50.0), laser.pos.z.clamp(-50.0, 50.0));
+        let head = laser.pos + laser.dir * (laser.length * 2.2);
+        let p1 = world_to_map(head.x.clamp(-50.0, 50.0), head.z.clamp(-50.0, 50.0));
+        p.line_segment([p0, p1], laser_stroke);
+        p.circle_filled(p1, 2.0, laser_col);
+    }
 
     // Posizione dei nemici (punti arancioni; gialli con cerchietto verde se agganciati)
     for enemy in enemies {
-        let ex = center.x + (enemy.pos.x / 50.0).clamp(-1.0, 1.0) * half;
-        let ey = center.y + (enemy.pos.z / 50.0).clamp(-1.0, 1.0) * half;
-        let epos = egui::pos2(ex, ey);
+        let epos = world_to_map(enemy.pos.x.clamp(-50.0, 50.0), enemy.pos.z.clamp(-50.0, 50.0));
         if enemy_locked {
             p.circle_stroke(
                 epos,
-                7.0,
-                egui::Stroke::new(1.4_f32, egui::Color32::from_rgb(0, 240, 0)),
+                8.5,
+                egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(0, 240, 0)),
             );
-            p.circle_filled(epos, 4.2, egui::Color32::from_rgb(255, 245, 50));
+            p.circle_filled(epos, 4.8, egui::Color32::from_rgb(255, 245, 50));
         } else {
-            p.circle_filled(epos, 4.0, egui::Color32::from_rgb(255, 140, 20));
+            p.circle_filled(epos, 4.5, egui::Color32::from_rgb(255, 140, 20));
         }
     }
 
     // Crocetta verde sulla posizione di mira (senza linea del laser)
-    let dot_pos = egui::pos2(px, py);
+    let dot_pos = world_to_map(player.pos.x.clamp(-50.0, 50.0), player.pos.z.clamp(-50.0, 50.0));
     let aim_pos = if let Some(wp) = crosshair_world_pos {
-        egui::pos2(
-            center.x + (wp.x / 50.0).clamp(-1.0, 1.0) * half,
-            center.y + (wp.z / 50.0).clamp(-1.0, 1.0) * half,
-        )
+        world_to_map(wp.x.clamp(-50.0, 50.0), wp.z.clamp(-50.0, 50.0))
     } else if let Some((_, hit)) = ray_hit_dome(player.nose_base(), player.nose_dir()) {
-        egui::pos2(
-            center.x + (hit.x / 50.0).clamp(-1.0, 1.0) * half,
-            center.y + (hit.z / 50.0).clamp(-1.0, 1.0) * half,
-        )
+        world_to_map(hit.x.clamp(-50.0, 50.0), hit.z.clamp(-50.0, 50.0))
     } else {
-        let dir2d = egui::vec2(player.facing_yaw.sin(), -player.facing_yaw.cos());
-        dot_pos + dir2d * (half * 0.90)
+        world_to_map(
+            player.pos.x + player.facing_yaw.sin() * 45.0,
+            player.pos.z - player.facing_yaw.cos() * 45.0,
+        )
     };
-    let cross_arm = 6.0_f32;
-    let cross_stroke = egui::Stroke::new(1.8_f32, egui::Color32::from_rgb(0, 240, 0));
+    let cross_arm = 7.0_f32;
+    let cross_stroke = egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(0, 240, 0));
     p.line_segment(
         [
             egui::pos2(aim_pos.x - cross_arm, aim_pos.y),

@@ -129,6 +129,54 @@ pub fn default_sphere_alpha_pct() -> f32 {
     100.0
 }
 
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn default_turret_scale() -> f32 {
+    1.0
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn default_audio_volume_pct() -> f32 {
+    70.0
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct SavedState {
     pub player_pos: [f32; 3],
@@ -149,14 +197,26 @@ pub struct SavedState {
     pub show_compass: bool,
     #[serde(default = "default_true")]
     pub show_arrow: bool,
+    #[serde(default = "default_true")]
+    pub sight_laser_on: bool,
+    #[serde(default = "default_true")]
+    pub show_barrier_dome: bool,
+    #[serde(default = "default_true")]
+    pub audio_enabled: bool,
+    #[serde(default = "default_audio_volume_pct")]
+    pub audio_volume_pct: f32,
     #[serde(default = "default_speed_pct")]
     pub move_speed_pct: f32,
     #[serde(default = "default_speed_pct")]
     pub rot_speed_pct: f32,
+    #[serde(default = "default_speed_pct")]
+    pub mouse_sens_pct: f32,
     #[serde(default = "default_sphere_alpha_pct")]
     pub sphere_alpha_pct: f32,
     #[serde(default = "default_sphere_alpha_pct")]
     pub nose_alpha_pct: f32,
+    #[serde(default = "default_turret_scale")]
+    pub turret_scale: f32,
     #[serde(default)]
     pub gyro_aim: bool,
 }
@@ -179,9 +239,7 @@ pub struct InputState {
     pub mouse_middle_down: bool,
     pub mouse_right_down: bool,
     pub last_mouse_pos: Option<(f64, f64)>,
-    pub mouse_target_yaw_delta: f32,
-    pub mouse_target_pitch_delta: f32,
-    pub mouse_target_world_yaw_delta: f32,
+    pub mouse_dragged_this_frame: bool,
 }
 
 //--------------------------------------
@@ -272,6 +330,7 @@ pub struct PlayerState {
     pub facing_yaw: f32,
     pub nose_pitch: f32,
     pub move_accel_mult: f32,
+    pub scale: f32,
 }
 
 impl Default for PlayerState {
@@ -283,11 +342,108 @@ impl Default for PlayerState {
             facing_yaw: 0.0,
             nose_pitch: 0.0,
             move_accel_mult: 1.0,
+            scale: 1.0,
         }
     }
 }
 
 impl PlayerState {
+    pub fn radius(&self) -> f32 {
+        PLAYER_RADIUS * self.scale
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn half_height(&self) -> f32 {
+        PLAYER_HALF_HEIGHT * self.scale
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn nose_radius(&self) -> f32 {
+        NOSE_RADIUS * self.scale
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn nose_front_len(&self) -> f32 {
+        (PLAYER_RADIUS + NOSE_PROTRUSION) * self.scale
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
     pub fn nose_dir(&self) -> Vec3 {
         Vec3::new(
             self.facing_yaw.sin() * self.nose_pitch.cos(),
@@ -318,7 +474,31 @@ impl PlayerState {
     //blk
     //--------------------------------------
     pub fn nose_base(&self) -> Vec3 {
-        self.pos + Vec3::Y * NOSE_BASE_OFFSET_Y
+        self.pos + Vec3::Y * (NOSE_BASE_OFFSET_Y * self.scale)
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn nose_tip(&self) -> Vec3 {
+        self.nose_base() + self.nose_dir() * self.nose_front_len()
     }
 }
 
@@ -384,12 +564,12 @@ impl CameraState {
         if self.first_person {
             let eye = Vec3::new(
                 player.pos.x,
-                player.pos.y - PLAYER_RADIUS + EYE_HEIGHT,
+                player.pos.y - player.radius() + EYE_HEIGHT,
                 player.pos.z,
             );
             (eye, eye + forward)
         } else {
-            let target = player.pos + Vec3::new(0.0, 0.10, 0.0);
+            let target = player.pos + Vec3::new(0.0, 0.10 * player.scale, 0.0);
             let eye = target - forward * self.distance;
             (eye, target)
         }

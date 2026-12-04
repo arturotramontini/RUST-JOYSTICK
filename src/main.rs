@@ -1,3 +1,4 @@
+mod audio;
 mod geometry;
 mod gpu;
 mod state;
@@ -16,20 +17,21 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
+use crate::audio::{AudioEngine, SoundEffect};
 use crate::geometry::{
     build_body_outlines, build_direction_arrow, CameraUniform, CylinderInstance, LineVertex,
     SphereInstance,
 };
 use crate::gpu::GpuState;
 use crate::state::{
-    default_sphere_alpha_pct, find_locked_enemy, ray_hit_dome, segment_hits_sphere, smooth_axis,
-    spawn_disintegration_burst, spawn_enemy_on_dome, state_json_path, step_toward_delta,
-    BurstParticle, CameraState, DomeHitDot, Enemy, InputState, LaserShot, PlayerState, SavedState,
-    SimpleRng, BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, ENEMY_HIT_RADIUS,
-    ENEMY_RESPAWN_DELAY, ENEMY_SPEED, FRAME_DURATION, GRAVITY, JUMP_SPEED, LASER_SPEED,
-    MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES, MAX_NOSE_PITCH_RAD, MAX_ZOOM_DIST,
-    MIN_NOSE_PITCH_RAD, MIN_ZOOM_DIST, NOSE_PROTRUSION, NOSE_RADIUS, PLAYER_HALF_HEIGHT,
-    PLAYER_RADIUS, ROLLING_WINDOW, TARGET_FPS,
+    default_audio_volume_pct, default_sphere_alpha_pct, default_turret_scale, find_locked_enemy,
+    ray_hit_dome, segment_hits_sphere, smooth_axis, spawn_disintegration_burst,
+    spawn_enemy_on_dome, state_json_path, step_toward_delta, BurstParticle, CameraState,
+    DomeHitDot, Enemy, InputState, LaserShot, PlayerState, SavedState, SimpleRng, BARRIER_RADIUS,
+    DOME_HEIGHT_Y, DOME_RADIUS_XZ, ENEMY_HIT_RADIUS, ENEMY_RESPAWN_DELAY, ENEMY_SPEED,
+    FRAME_DURATION, GRAVITY, JUMP_SPEED, LASER_SPEED, MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES,
+    MAX_NOSE_PITCH_RAD, MAX_ZOOM_DIST, MIN_NOSE_PITCH_RAD, MIN_ZOOM_DIST, ROLLING_WINDOW,
+    TARGET_FPS,
 };
 use crate::ui::{draw_game_minimap_overlay, draw_hud_ui, UiStateMut};
 
@@ -49,7 +51,6 @@ struct App {
     prev_circle: bool,
     prev_cross: bool,
     prev_create: bool,
-    prev_l1: bool,
     lasers: Vec<LaserShot>,
     dome_hits: Vec<DomeHitDot>,
     rng: SimpleRng,
@@ -67,11 +68,17 @@ struct App {
     show_grid: bool,
     show_compass: bool,
     show_arrow: bool,
+    show_barrier_dome: bool,
+    audio: AudioEngine,
+    audio_enabled: bool,
+    audio_volume_pct: f32,
     show_help: bool,
     move_speed_pct: f32,
     rot_speed_pct: f32,
+    mouse_sens_pct: f32,
     sphere_alpha_pct: f32,
     nose_alpha_pct: f32,
+    turret_scale: f32,
     last_save_status: String,
     show_exit_confirm: bool,
     should_exit: bool,
@@ -90,16 +97,24 @@ impl App {
         let mut show_grid = true;
         let mut show_compass = true;
         let mut show_arrow = true;
+        let mut sight_laser_on = true;
+        let mut show_barrier_dome = true;
+        let mut audio_enabled = true;
+        let mut audio_volume_pct = default_audio_volume_pct();
         let mut move_speed_pct = 100.0_f32;
         let mut rot_speed_pct = 100.0_f32;
+        let mut mouse_sens_pct = 100.0_f32;
         let mut sphere_alpha_pct = default_sphere_alpha_pct();
         let mut nose_alpha_pct = default_sphere_alpha_pct();
+        let mut turret_scale = default_turret_scale();
 
         if path.exists() {
             if let Ok(raw) = std::fs::read_to_string(&path) {
                 if let Ok(saved) = serde_json::from_str::<SavedState>(&raw) {
                     // Personaggio sempre al centro del piano
-                    player.pos = Vec3::new(0.0, PLAYER_HALF_HEIGHT, 0.0);
+                    turret_scale = saved.turret_scale.clamp(1.0, 5.0);
+                    player.scale = turret_scale;
+                    player.pos = Vec3::new(0.0, player.half_height(), 0.0);
                     player.facing_yaw = saved.player_facing_yaw;
                     camera.yaw = saved.camera_yaw;
                     camera.pitch = saved.camera_pitch;
@@ -113,8 +128,13 @@ impl App {
                     show_grid = saved.show_grid;
                     show_compass = saved.show_compass;
                     show_arrow = saved.show_arrow;
+                    sight_laser_on = saved.sight_laser_on;
+                    show_barrier_dome = saved.show_barrier_dome;
+                    audio_enabled = saved.audio_enabled;
+                    audio_volume_pct = saved.audio_volume_pct.clamp(0.0, 100.0);
                     move_speed_pct = saved.move_speed_pct.clamp(10.0, 150.0);
                     rot_speed_pct = saved.rot_speed_pct.clamp(10.0, 150.0);
+                    mouse_sens_pct = saved.mouse_sens_pct.clamp(10.0, 200.0);
                     sphere_alpha_pct = saved.sphere_alpha_pct.clamp(0.0, 100.0);
                     nose_alpha_pct = saved.nose_alpha_pct.clamp(10.0, 100.0);
                     last_save_status = format!("Caricato: {}", path.display());
@@ -140,7 +160,6 @@ impl App {
             prev_circle: false,
             prev_cross: false,
             prev_create: false,
-            prev_l1: false,
             lasers: Vec::new(),
             dome_hits: Vec::new(),
             rng: SimpleRng::from_time(),
@@ -150,7 +169,7 @@ impl App {
             enemies_shot_down: 0,
             enemies_barrier_destroyed: 0,
             fire_cooldown: 0.0,
-            sight_laser_on: false,
+            sight_laser_on,
             swap_sticks,
             invert_cannon_y,
             gyro_aim,
@@ -158,11 +177,17 @@ impl App {
             show_grid,
             show_compass,
             show_arrow,
+            show_barrier_dome,
+            audio: AudioEngine::new(),
+            audio_enabled,
+            audio_volume_pct,
             show_help: false,
             move_speed_pct,
             rot_speed_pct,
+            mouse_sens_pct,
             sphere_alpha_pct,
             nose_alpha_pct,
+            turret_scale,
             last_save_status,
             show_exit_confirm: false,
             should_exit: false,
@@ -207,10 +232,16 @@ impl App {
             show_grid: self.show_grid,
             show_compass: self.show_compass,
             show_arrow: self.show_arrow,
+            sight_laser_on: self.sight_laser_on,
+            show_barrier_dome: self.show_barrier_dome,
+            audio_enabled: self.audio_enabled,
+            audio_volume_pct: self.audio_volume_pct,
             move_speed_pct: self.move_speed_pct,
             rot_speed_pct: self.rot_speed_pct,
+            mouse_sens_pct: self.mouse_sens_pct,
             sphere_alpha_pct: self.sphere_alpha_pct,
             nose_alpha_pct: self.nose_alpha_pct,
+            turret_scale: self.turret_scale,
             gyro_aim: self.gyro_aim,
         };
         match serde_json::to_string_pretty(&saved) {
@@ -278,10 +309,6 @@ impl App {
             if st.r1 {
                 fire_laser = true;
             }
-            if st.l1 && !self.prev_l1 {
-                self.sight_laser_on = !self.sight_laser_on;
-            }
-            self.prev_l1 = st.l1;
             if st.cross && !self.prev_cross {
                 jump = true;
             }
@@ -292,8 +319,6 @@ impl App {
             if st.circle && !self.prev_circle {
                 self.player = PlayerState::default();
                 self.camera.roll = 0.0;
-                self.input.mouse_target_yaw_delta = 0.0;
-                self.input.mouse_target_pitch_delta = 0.0;
             }
             if !self.camera.first_person {
                 let zoom_step = (self.camera.distance * 1.4).max(1.5);
@@ -309,8 +334,6 @@ impl App {
                 self.reset_view();
             }
             self.prev_create = st.create_button;
-        } else {
-            self.prev_l1 = false;
         }
 
         let rot_mult = self.rot_speed_pct / 100.0;
@@ -318,18 +341,25 @@ impl App {
         // Stick sinistro (solo laterale, su/giù non fa niente): ruota la visione del mondo
         if lx.abs() > 1e-4 {
             self.camera.yaw += lx * 2.4 * rot_mult * dt;
-            self.input.mouse_target_world_yaw_delta = 0.0;
         }
 
-        // Tastiera: Frecce / W-S-A-D (+ Q/E) controllano pitch cannone e rotazione personaggio
+        // Tastiera:
+        // - Con Shift: Frecce / W-S-A-D muovono/ruotano la visione del mondo (yaw e pitch camera)
+        // - Senza Shift: Frecce / W-S-A-D (+ Q/E) controllano pitch cannone e rotazione personaggio
         let kb_target_x = (self.input.right as i32 - self.input.left as i32) as f32;
         let kb_target_y = ((self.input.forward as i32 - self.input.backward as i32)
             + (self.input.pitch_up as i32 - self.input.pitch_down as i32))
             .clamp(-1, 1) as f32;
         self.input.kb_smooth_x = smooth_axis(self.input.kb_smooth_x, kb_target_x, dt);
         self.input.kb_smooth_y = smooth_axis(self.input.kb_smooth_y, kb_target_y, dt);
+        let kb_aiming_cannon = !self.input.sprint
+            && (self.input.kb_smooth_x.abs() > 1e-4 || self.input.kb_smooth_y.abs() > 1e-4);
         if self.input.kb_smooth_x.abs() > 1e-4 || self.input.kb_smooth_y.abs() > 1e-4 {
-            if self.camera.first_person {
+            if self.input.sprint {
+                self.camera.yaw += self.input.kb_smooth_x * 2.4 * rot_mult * dt;
+                self.camera.pitch += self.input.kb_smooth_y * 1.6 * rot_mult * dt;
+                self.camera.clamp_pitch();
+            } else if self.camera.first_person {
                 self.camera.yaw += self.input.kb_smooth_x * 2.4 * rot_mult * dt;
                 self.camera.pitch -= self.input.kb_smooth_y * 1.8 * rot_mult * dt;
                 self.camera.clamp_pitch();
@@ -339,12 +369,6 @@ impl App {
                 self.player.nose_pitch =
                     (self.player.nose_pitch + self.input.kb_smooth_y * 1.8 * rot_mult * dt)
                         .clamp(MIN_NOSE_PITCH_RAD, MAX_NOSE_PITCH_RAD);
-            }
-            if self.input.kb_smooth_x.abs() > 1e-4 {
-                self.input.mouse_target_yaw_delta = 0.0;
-            }
-            if self.input.kb_smooth_y.abs() > 1e-4 {
-                self.input.mouse_target_pitch_delta = 0.0;
             }
         }
 
@@ -361,42 +385,10 @@ impl App {
                 self.player.nose_pitch = (self.player.nose_pitch - cannon_ry * 1.8 * rot_mult * dt)
                     .clamp(MIN_NOSE_PITCH_RAD, MAX_NOSE_PITCH_RAD);
             }
-            self.input.mouse_target_yaw_delta = 0.0;
-            self.input.mouse_target_pitch_delta = 0.0;
         }
 
-        // Mouse: avvicinamento graduale con velocità proporzionale limitata a quella del joystick
-        const MOUSE_PROP_GAIN: f32 = 6.0;
-        let world_step = step_toward_delta(
-            &mut self.input.mouse_target_world_yaw_delta,
-            2.4 * rot_mult,
-            MOUSE_PROP_GAIN,
-            dt,
-        );
-        if world_step != 0.0 {
-            self.camera.yaw += world_step;
-        }
-        let yaw_step = step_toward_delta(
-            &mut self.input.mouse_target_yaw_delta,
-            2.4 * rot_mult,
-            MOUSE_PROP_GAIN,
-            dt,
-        );
-        if yaw_step != 0.0 {
-            self.player.facing_yaw += yaw_step;
-        }
-        let pitch_step = step_toward_delta(
-            &mut self.input.mouse_target_pitch_delta,
-            1.8 * rot_mult,
-            MOUSE_PROP_GAIN,
-            dt,
-        );
-        if pitch_step != 0.0 {
-            self.player.nose_pitch = (self.player.nose_pitch + pitch_step)
-                .clamp(MIN_NOSE_PITCH_RAD, MAX_NOSE_PITCH_RAD);
-        }
-
-        // Personaggio sempre al centro (X=0, Z=0)
+        // Personaggio sempre al centro (X=0, Z=0) e scala sincronizzata con lo slider
+        self.player.scale = self.turret_scale.clamp(1.0, 5.0);
         self.player.pos.x = 0.0;
         self.player.pos.z = 0.0;
         self.player.move_accel_mult = 1.0;
@@ -405,11 +397,14 @@ impl App {
             self.player.vel_y = JUMP_SPEED;
             self.player.on_ground = false;
         }
-        if !self.player.on_ground {
+        let ground_y = self.player.half_height();
+        if self.player.on_ground {
+            self.player.pos.y = ground_y;
+        } else {
             self.player.vel_y -= GRAVITY * dt;
             self.player.pos.y += self.player.vel_y * dt;
-            if self.player.pos.y <= PLAYER_HALF_HEIGHT {
-                self.player.pos.y = PLAYER_HALF_HEIGHT;
+            if self.player.pos.y <= ground_y {
+                self.player.pos.y = ground_y;
                 self.player.vel_y = 0.0;
                 self.player.on_ground = true;
             }
@@ -434,7 +429,7 @@ impl App {
                 (eye - Vec3::Y * 0.14 + dir * 0.45, dir)
             } else {
                 let dir = player.nose_dir();
-                let tip = player.nose_base() + dir * (PLAYER_RADIUS + NOSE_PROTRUSION);
+                let tip = player.nose_tip();
                 (tip, dir)
             }
         };
@@ -448,10 +443,9 @@ impl App {
         // Inseguimento automatico torretta/cannone quando il raggio verde aggancia il nemico
         let manual_aim_active = rx.abs() > 0.0
             || ry.abs() > 0.0
-            || self.input.kb_smooth_x.abs() > 1e-4
-            || self.input.kb_smooth_y.abs() > 1e-4
-            || self.input.mouse_target_yaw_delta.abs() > 1e-4
-            || self.input.mouse_target_pitch_delta.abs() > 1e-4;
+            || kb_aiming_cannon
+            || self.input.mouse_dragged_this_frame;
+        self.input.mouse_dragged_this_frame = false;
         if let Some(idx) = locked_enemy_idx {
             if !manual_aim_active {
                 let to_enemy =
@@ -520,6 +514,11 @@ impl App {
             if let Some(idx) = hit_enemy_idx {
                 let enemy = self.enemies.remove(idx);
                 self.enemies_shot_down += 1;
+                self.audio.play(
+                    SoundEffect::EnemyShotDown,
+                    self.audio_enabled,
+                    self.audio_volume_pct,
+                );
                 let burst =
                     spawn_disintegration_burst(&mut self.rng, enemy.pos, [1.0, 0.35, 0.05], 14);
                 self.particles.extend(burst);
@@ -557,6 +556,11 @@ impl App {
             if dist <= BARRIER_RADIUS {
                 // Disintegrazione sulla barriera semisferica invisibile di protezione
                 self.enemies_barrier_destroyed += 1;
+                self.audio.play(
+                    SoundEffect::BarrierDisintegrate,
+                    self.audio_enabled,
+                    self.audio_volume_pct,
+                );
                 let burst =
                     spawn_disintegration_burst(&mut self.rng, enemy.pos, [0.30, 0.90, 1.0], 14);
                 self.particles.extend(burst);
@@ -566,6 +570,11 @@ impl App {
             enemy.pos += enemy.vel * dt;
             if (player_center - enemy.pos).length() <= BARRIER_RADIUS {
                 self.enemies_barrier_destroyed += 1;
+                self.audio.play(
+                    SoundEffect::BarrierDisintegrate,
+                    self.audio_enabled,
+                    self.audio_volume_pct,
+                );
                 let burst =
                     spawn_disintegration_burst(&mut self.rng, enemy.pos, [0.30, 0.90, 1.0], 14);
                 self.particles.extend(burst);
@@ -681,19 +690,19 @@ impl App {
                         self.player.pos.x,
                         self.player.pos.y,
                         self.player.pos.z,
-                        PLAYER_RADIUS,
+                        self.player.radius(),
                     ],
                     color: [0.15, 0.85, 0.95, sphere_alpha],
                     yaw_and_pad: [self.player.facing_yaw, 0.0, 0.0, 0.0],
                 });
             }
             let nose_dir = self.player.nose_dir();
-            let nose_radius = NOSE_RADIUS;
-            let front_len = PLAYER_RADIUS + NOSE_PROTRUSION;
-            let rear_overhang = 0.04_f32;
+            let nose_radius = self.player.nose_radius();
+            let front_len = self.player.nose_front_len();
+            let rear_overhang = 0.04_f32 * self.player.scale;
             let cone_len = front_len * 0.2;
             let nose_base = self.player.nose_base();
-            let nose_start = nose_base - nose_dir * (PLAYER_RADIUS + rear_overhang);
+            let nose_start = nose_base - nose_dir * (self.player.radius() + rear_overhang);
             let nose_body_end = nose_base + nose_dir * (front_len - cone_len);
             let nose_tip = nose_base + nose_dir * front_len;
             let nose_alpha = (self.nose_alpha_pct / 100.0).clamp(0.1, 1.0);
@@ -738,7 +747,7 @@ impl App {
             (eye - Vec3::Y * 0.14 + dir * 0.45, dir)
         } else {
             let dir = self.player.nose_dir();
-            let tip = self.player.nose_base() + dir * (PLAYER_RADIUS + NOSE_PROTRUSION);
+            let tip = self.player.nose_tip();
             (tip, dir)
         };
         let locked_idx = if self.sight_laser_on {
@@ -759,19 +768,21 @@ impl App {
             let dist = (e_pos - eye).length();
             let r = (dist * 0.036).clamp(0.75, 1.95);
             const CIRCLE_SEGMENTS: usize = 24;
-            for i in 0..CIRCLE_SEGMENTS {
-                let a0 = (i as f32 / CIRCLE_SEGMENTS as f32) * std::f32::consts::TAU;
-                let a1 = ((i + 1) as f32 / CIRCLE_SEGMENTS as f32) * std::f32::consts::TAU;
-                let p0 = e_pos + (right_v * a0.cos() + up_v * a0.sin()) * r;
-                let p1 = e_pos + (right_v * a1.cos() + up_v * a1.sin()) * r;
-                outline_verts.push(LineVertex {
-                    world_pos: p0.to_array(),
-                    color: sight_green,
-                });
-                outline_verts.push(LineVertex {
-                    world_pos: p1.to_array(),
-                    color: sight_green,
-                });
+            for ring_r in [r, r * 1.12] {
+                for i in 0..CIRCLE_SEGMENTS {
+                    let a0 = (i as f32 / CIRCLE_SEGMENTS as f32) * std::f32::consts::TAU;
+                    let a1 = ((i + 1) as f32 / CIRCLE_SEGMENTS as f32) * std::f32::consts::TAU;
+                    let p0 = e_pos + (right_v * a0.cos() + up_v * a0.sin()) * ring_r;
+                    let p1 = e_pos + (right_v * a1.cos() + up_v * a1.sin()) * ring_r;
+                    outline_verts.push(LineVertex {
+                        world_pos: p0.to_array(),
+                        color: sight_green,
+                    });
+                    outline_verts.push(LineVertex {
+                        world_pos: p1.to_array(),
+                        color: sight_green,
+                    });
+                }
             }
         } else if let Some((_, hit_pos)) = dome_hit {
             let n = Vec3::new(
@@ -821,7 +832,7 @@ impl App {
                 };
                 sight_start + sight_dir * max_len
             };
-            let sight_r = 0.0045_f32;
+            let sight_r = 0.0045_f32 * self.player.scale.sqrt();
             cyl_instances.push(CylinderInstance {
                 start_and_radius: [sight_start.x, sight_start.y, sight_start.z, sight_r],
                 end_and_pad: [sight_end.x, sight_end.y, sight_end.z, -sight_r],
@@ -842,16 +853,30 @@ impl App {
             }
         }
 
-        // Nemici attivi (puntino arancione brillante che si avvicina; giallo acceso se agganciato)
+        // Nemici attivi: luminosità dal più scuro (vicino alla camera/schermo) al più chiaro (lontano)
         for (idx, enemy) in self.enemies.iter().enumerate() {
             if dot_instances.len() >= MAX_DOT_INSTANCES {
                 break;
             }
             let is_locked = locked_idx == Some(idx);
+            let dist_from_screen = (enemy.pos - eye).length();
+            let far_t = ((dist_from_screen - 6.0) / 70.0).clamp(0.0, 1.0);
             let col = if is_locked {
-                [1.0, 0.95, 0.15, 1.0]
+                // Giallo: ocra più scuro vicino allo schermo -> giallo chiarissimo lontano
+                [
+                    0.58 + 0.42 * far_t,
+                    0.52 + 0.47 * far_t,
+                    0.05 + 0.60 * far_t,
+                    1.0,
+                ]
             } else {
-                [1.0, 0.58, 0.05, 1.0]
+                // Arancione: più scuro vicino allo schermo -> più chiaro e brillante lontano
+                [
+                    0.48 + 0.52 * far_t,
+                    0.22 + 0.62 * far_t,
+                    0.02 + 0.46 * far_t,
+                    1.0,
+                ]
             };
             let r = if is_locked {
                 enemy.radius * 1.15
@@ -903,14 +928,16 @@ impl App {
             );
         }
 
-        // Raggi laser emissivi (#ff0000ff)
+        // Raggi laser emissivi (#ff0000ff): spessore e lunghezza adattivi alla distanza dalla camera
         for laser in &self.lasers {
             if cyl_instances.len() >= MAX_CYLINDER_INSTANCES {
                 break;
             }
             let tail = laser.pos;
-            let head = laser.pos + laser.dir * laser.length;
-            let laser_r = 0.013_f32;
+            let dist_cam = (tail - eye).length();
+            let laser_r = (dist_cam * 0.0026).max(0.013);
+            let vis_len = laser.length.max(dist_cam * 0.045);
+            let head = tail + laser.dir * vis_len;
             cyl_instances.push(CylinderInstance {
                 start_and_radius: [tail.x, tail.y, tail.z, laser_r],
                 end_and_pad: [head.x, head.y, head.z, -laser_r],
@@ -969,6 +996,7 @@ impl App {
                 camera: &self.camera,
                 active_lasers: self.lasers.len(),
                 enemies: &self.enemies,
+                sight_laser_on: &mut self.sight_laser_on,
                 enemy_locked: locked_idx.is_some(),
                 enemies_shot_down: self.enemies_shot_down,
                 enemies_barrier_destroyed: self.enemies_barrier_destroyed,
@@ -978,12 +1006,18 @@ impl App {
                 show_grid: &mut self.show_grid,
                 show_compass: &mut self.show_compass,
                 show_arrow: &mut self.show_arrow,
+                show_barrier_dome: &mut self.show_barrier_dome,
+                audio_available: self.audio.is_available(),
+                audio_enabled: &mut self.audio_enabled,
+                audio_volume_pct: &mut self.audio_volume_pct,
                 show_help: &mut self.show_help,
                 show_exit_confirm: self.show_exit_confirm,
                 move_speed_pct: &mut self.move_speed_pct,
                 rot_speed_pct: &mut self.rot_speed_pct,
+                mouse_sens_pct: &mut self.mouse_sens_pct,
                 sphere_alpha_pct: &mut self.sphere_alpha_pct,
                 nose_alpha_pct: &mut self.nose_alpha_pct,
+                turret_scale: &mut self.turret_scale,
                 last_save_status: &self.last_save_status,
             };
             ui_actions = draw_hud_ui(ctx, &mut ui_state);
@@ -1022,7 +1056,9 @@ impl App {
                 draw_game_minimap_overlay(
                     ctx,
                     &self.player,
+                    self.camera.yaw,
                     &self.enemies,
+                    &self.lasers,
                     locked_idx.is_some(),
                     crosshair_world_pos,
                 );
@@ -1162,7 +1198,24 @@ impl App {
                 pass.draw(0..outline_verts.len() as u32, 0..1);
             }
 
-            // 6. Intelaiatura (#30303050) + vetri trasparenti (#00404030) della mezza cupola
+            // 6. Cupola di protezione interna (opzionale, rosa chiarissimo trasparente) + cupola esterna
+            if self.show_barrier_dome {
+                pass.set_pipeline(&gpu.line_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.barrier_wire_vertex_buffer.slice(..));
+                pass.draw(0..gpu.barrier_wire_vertex_count, 0..1);
+
+                pass.set_pipeline(&gpu.dome_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.barrier_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.barrier_instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.barrier_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint16,
+                );
+                pass.draw_indexed(0..gpu.barrier_index_count, 0, 0..1);
+            }
+
             pass.set_pipeline(&gpu.line_pipeline);
             pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
             pass.set_vertex_buffer(0, gpu.dome_wire_vertex_buffer.slice(..));
@@ -1265,11 +1318,23 @@ impl App {
         if ui_actions.reset_clicked {
             self.player = PlayerState::default();
             self.camera.roll = 0.0;
-            self.input.mouse_target_yaw_delta = 0.0;
-            self.input.mouse_target_pitch_delta = 0.0;
         }
         if ui_actions.reset_view_clicked {
             self.reset_view();
+        }
+        if ui_actions.test_shot_sound {
+            self.audio.play(
+                SoundEffect::EnemyShotDown,
+                self.audio_enabled,
+                self.audio_volume_pct,
+            );
+        }
+        if ui_actions.test_barrier_sound {
+            self.audio.play(
+                SoundEffect::BarrierDisintegrate,
+                self.audio_enabled,
+                self.audio_volume_pct,
+            );
         }
         if ui_actions.cancel_exit {
             self.show_exit_confirm = false;
@@ -1313,8 +1378,6 @@ impl App {
         };
         self.camera.roll = 0.0;
         self.player.nose_pitch = 0.0;
-        self.input.mouse_target_pitch_delta = 0.0;
-        self.input.mouse_target_world_yaw_delta = 0.0;
         self.camera.clamp_pitch();
     }
 }
@@ -1400,6 +1463,9 @@ impl ApplicationHandler for App {
                     }
                 }
             }
+            WindowEvent::ModifiersChanged(mods) => {
+                self.input.sprint = mods.state().shift_key();
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 let pressed = event.state == ElementState::Pressed;
                 if let PhysicalKey::Code(code) = event.physical_key {
@@ -1438,18 +1504,13 @@ impl ApplicationHandler for App {
                                 self.input.fire_pressed = true;
                             }
                         }
-                        KeyCode::KeyZ if pressed && !event.repeat => {
-                            self.sight_laser_on = !self.sight_laser_on;
-                        }
-                        KeyCode::KeyV if pressed && !event.repeat => {
+                        KeyCode::KeyV | KeyCode::KeyC if pressed && !event.repeat => {
                             self.camera.first_person = !self.camera.first_person;
                             self.camera.clamp_pitch();
                         }
                         KeyCode::KeyR if pressed && !event.repeat => {
                             self.player = PlayerState::default();
                             self.camera.roll = 0.0;
-                            self.input.mouse_target_yaw_delta = 0.0;
-                            self.input.mouse_target_pitch_delta = 0.0;
                         }
                         KeyCode::KeyH if pressed && !event.repeat => {
                             self.show_help = !self.show_help;
@@ -1481,11 +1542,7 @@ impl ApplicationHandler for App {
                     }
                 }
                 MouseButton::Right => {
-                    let pressed = state == ElementState::Pressed;
-                    if pressed && !self.input.mouse_right_down {
-                        self.sight_laser_on = !self.sight_laser_on;
-                    }
-                    self.input.mouse_right_down = pressed;
+                    self.input.mouse_right_down = state == ElementState::Pressed;
                     if !self.input.mouse_right_down && !self.input.mouse_middle_down {
                         self.input.last_mouse_pos = None;
                     }
@@ -1503,17 +1560,17 @@ impl ApplicationHandler for App {
                     if let Some((lx, ly)) = self.input.last_mouse_pos {
                         let dx = (position.x - lx) as f32;
                         let dy = (position.y - ly) as f32;
+                        let sens = self.mouse_sens_pct / 100.0;
                         if self.input.mouse_right_down {
-                            self.input.mouse_target_yaw_delta += dx * 0.003;
-                            let desired_pitch = (self.player.nose_pitch
-                                + self.input.mouse_target_pitch_delta
-                                - dy * 0.006)
+                            self.player.facing_yaw += dx * 0.003 * sens;
+                            self.player.nose_pitch = (self.player.nose_pitch - dy * 0.006 * sens)
                                 .clamp(MIN_NOSE_PITCH_RAD, MAX_NOSE_PITCH_RAD);
-                            self.input.mouse_target_pitch_delta =
-                                desired_pitch - self.player.nose_pitch;
+                            if dx.abs() > 0.0 || dy.abs() > 0.0 {
+                                self.input.mouse_dragged_this_frame = true;
+                            }
                         }
                         if self.input.mouse_middle_down {
-                            self.input.mouse_target_world_yaw_delta += dx * 0.005;
+                            self.camera.yaw += dx * 0.005 * sens;
                         }
                     }
                     self.input.last_mouse_pos = Some((position.x, position.y));
