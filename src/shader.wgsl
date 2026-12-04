@@ -83,7 +83,7 @@ fn fs_sphere(in: MeshVertexOutput) -> @location(0) vec4<f32> {
     let n = normalize(in.world_normal);
     let key = max(dot(n, key_dir), 0.0);
     let fill = max(dot(n, fill_dir), 0.0);
-    let shade = 0.26 + 0.62 * key + 0.22 * fill;
+    let shade = 0.58 + 0.30 * key + 0.12 * fill;
     return vec4<f32>(in.color.rgb * shade, in.color.a);
 }
 
@@ -97,8 +97,9 @@ struct CylinderInstance {
 @vertex
 fn vs_cylinder(v: MeshVertexInput, inst: CylinderInstance) -> MeshVertexOutput {
     let start_pos = inst.start_and_radius.xyz;
-    let radius = inst.start_and_radius.w;
+    let r_start = inst.start_and_radius.w;
     let end_pos = inst.end_and_pad.xyz;
+    let r_end = select(r_start, inst.end_and_pad.w, inst.end_and_pad.w > 0.0);
     let delta = end_pos - start_pos;
     let len = max(length(delta), 0.0001);
     let dir = delta / len;
@@ -107,19 +108,58 @@ fn vs_cylinder(v: MeshVertexInput, inst: CylinderInstance) -> MeshVertexOutput {
     if (abs(dir.y) > 0.92) {
         up_ref = vec3<f32>(0.0, 0.0, 1.0);
     }
-    let tangent = normalize(cross(up_ref, dir));
-    let bitangent = cross(dir, tangent);
+    // Base destrorsa (det = +1): tangent = destra, dir = avanti, bitangent = alto
+    let tangent = normalize(cross(dir, up_ref));
+    let bitangent = cross(tangent, dir);
+
+    let r = mix(r_start, r_end, v.local_pos.y);
+    let slope = (r_start - r_end) / len;
+    let adj_ny = v.local_normal.y + slope * (1.0 - abs(v.local_normal.y));
 
     let world_pos = start_pos
         + dir * (v.local_pos.y * len)
-        + (tangent * v.local_pos.x + bitangent * v.local_pos.z) * radius;
+        + (tangent * v.local_pos.x + bitangent * v.local_pos.z) * r;
     let world_normal = normalize(
-        tangent * v.local_normal.x + dir * v.local_normal.y + bitangent * v.local_normal.z
+        tangent * v.local_normal.x + dir * adj_ny + bitangent * v.local_normal.z
     );
+
+    // Colore distinto per ciascuna delle 6 facce del parallelepipedo e della piramide tronca
+    var face_rgb = inst.color.rgb;
+    if (inst.color.r > 0.5) {
+        // Corpo (parallelepipedo)
+        if (v.local_normal.z > 0.5) {
+            face_rgb = vec3<f32>(1.00, 0.52, 0.14); // Superiore: arancione
+        } else if (v.local_normal.z < -0.5) {
+            face_rgb = vec3<f32>(0.68, 0.30, 0.92); // Inferiore: viola
+        } else if (v.local_normal.x > 0.5) {
+            face_rgb = vec3<f32>(0.22, 0.82, 0.42); // Lato destro: verde
+        } else if (v.local_normal.x < -0.5) {
+            face_rgb = vec3<f32>(0.22, 0.58, 0.98); // Lato sinistro: azzurro
+        } else if (v.local_normal.y < -0.5) {
+            face_rgb = vec3<f32>(0.92, 0.24, 0.26); // Posteriore: rosso
+        } else {
+            face_rgb = vec3<f32>(0.96, 0.85, 0.20); // Anteriore: giallo
+        }
+    } else {
+        // Punta (piramide tronca)
+        if (v.local_normal.z > 0.5) {
+            face_rgb = vec3<f32>(0.92, 0.78, 0.22); // Superiore: giallo ocra
+        } else if (v.local_normal.z < -0.5) {
+            face_rgb = vec3<f32>(0.76, 0.22, 0.58); // Inferiore: magenta
+        } else if (v.local_normal.x > 0.5) {
+            face_rgb = vec3<f32>(0.18, 0.76, 0.74); // Lato destro: turchese
+        } else if (v.local_normal.x < -0.5) {
+            face_rgb = vec3<f32>(0.42, 0.44, 0.92); // Lato sinistro: indaco
+        } else if (v.local_normal.y < -0.5) {
+            face_rgb = vec3<f32>(0.50, 0.54, 0.60); // Posteriore: grigio
+        } else {
+            face_rgb = vec3<f32>(0.24, 0.27, 0.33); // Punta anteriore: antracite
+        }
+    }
 
     var out: MeshVertexOutput;
     out.clip_position = camera.view_proj * vec4<f32>(world_pos, 1.0);
     out.world_normal = world_normal;
-    out.color = inst.color;
+    out.color = vec4<f32>(face_rgb, inst.color.a);
     return out;
 }
