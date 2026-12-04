@@ -9,7 +9,7 @@ use glam::{Mat4, Vec3};
 use serde::{Deserialize, Serialize};
 use wgpu::util::DeviceExt;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
@@ -38,6 +38,7 @@ const MAX_OUTLINE_VERTICES: usize = 128;
 const MSAA_SAMPLE_COUNT: u32 = 4;
 const MIN_PITCH_RAD: f32 = 3.0 * std::f32::consts::PI / 180.0;
 const MAX_PITCH_RAD: f32 = 98.0 * std::f32::consts::PI / 180.0;
+const MAX_ROLL_RAD: f32 = 60.0 * std::f32::consts::PI / 180.0;
 
 fn state_json_path() -> PathBuf {
     std::env::var("HOME")
@@ -1224,11 +1225,15 @@ fn draw_minimap_square(ui: &mut egui::Ui, player: &PlayerState) {
 }
 
 struct GpuState {
-    window: Arc<Window>,
-    surface: wgpu::Surface<'static>,
+    game_window: Arc<Window>,
+    game_surface: wgpu::Surface<'static>,
+    game_config: wgpu::SurfaceConfiguration,
+    hud_window: Arc<Window>,
+    hud_surface: wgpu::Surface<'static>,
+    hud_config: wgpu::SurfaceConfiguration,
+
     device: wgpu::Device,
     queue: wgpu::Queue,
-    config: wgpu::SurfaceConfiguration,
     msaa_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
 
@@ -1261,19 +1266,23 @@ struct GpuState {
 }
 
 impl GpuState {
-    fn new(window: Arc<Window>) -> Self {
-        let size = window.inner_size();
+    fn new(game_window: Arc<Window>, hud_window: Arc<Window>) -> Self {
+        let game_size = game_window.inner_size();
+        let hud_size = hud_window.inner_size();
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends: wgpu::Backends::all(),
             ..Default::default()
         });
-        let surface = instance
-            .create_surface(window.clone())
-            .expect("Impossibile creare la surface wgpu");
+        let game_surface = instance
+            .create_surface(game_window.clone())
+            .expect("Impossibile creare la surface 3D wgpu");
+        let hud_surface = instance
+            .create_surface(hud_window.clone())
+            .expect("Impossibile creare la surface HUD wgpu");
 
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
+            compatible_surface: Some(&game_surface),
             force_fallback_adapter: false,
         }))
         .expect("Nessun adapter GPU trovato");
@@ -1289,26 +1298,46 @@ impl GpuState {
         ))
         .expect("Impossibile creare device/queue wgpu");
 
-        let caps = surface.get_capabilities(&adapter);
-        let format = caps
+        let game_caps = game_surface.get_capabilities(&adapter);
+        let format = game_caps
             .formats
             .iter()
             .copied()
             .find(|f| f.is_srgb())
-            .unwrap_or(caps.formats[0]);
+            .unwrap_or(game_caps.formats[0]);
 
-        let config = wgpu::SurfaceConfiguration {
+        let game_config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
-            width: size.width.max(1),
-            height: size.height.max(1),
+            width: game_size.width.max(1),
+            height: game_size.height.max(1),
             present_mode: wgpu::PresentMode::AutoVsync,
-            alpha_mode: caps.alpha_modes[0],
+            alpha_mode: game_caps.alpha_modes[0],
             view_formats: vec![],
             desired_maximum_frame_latency: 2,
         };
-        surface.configure(&device, &config);
+        game_surface.configure(&device, &game_config);
 
+        let hud_caps = hud_surface.get_capabilities(&adapter);
+        let hud_format = hud_caps
+            .formats
+            .iter()
+            .copied()
+            .find(|f| f.is_srgb())
+            .unwrap_or(hud_caps.formats[0]);
+        let hud_config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format: hud_format,
+            width: hud_size.width.max(1),
+            height: hud_size.height.max(1),
+            present_mode: wgpu::PresentMode::AutoVsync,
+            alpha_mode: hud_caps.alpha_modes[0],
+            view_formats: vec![],
+            desired_maximum_frame_latency: 2,
+        };
+        hud_surface.configure(&device, &hud_config);
+
+        let config = &game_config;
         let msaa_view = Self::create_msaa_view(&device, config.format, config.width, config.height);
         let depth_view = Self::create_depth_view(&device, config.width, config.height);
 
@@ -1603,19 +1632,22 @@ impl GpuState {
         let egui_state = egui_winit::State::new(
             egui_ctx.clone(),
             egui_viewport_id,
-            &window,
-            Some(window.scale_factor() as f32),
+            &hud_window,
+            Some(hud_window.scale_factor() as f32),
             None,
             None,
         );
-        let egui_renderer = egui_wgpu::Renderer::new(&device, config.format, None, 1, false);
+        let egui_renderer = egui_wgpu::Renderer::new(&device, hud_config.format, None, 1, false);
 
         Self {
-            window,
-            surface,
+            game_window,
+            game_surface,
+            game_config,
+            hud_window,
+            hud_surface,
+            hud_config,
             device,
             queue,
-            config,
             msaa_view,
             depth_view,
             camera_buffer,
@@ -1744,15 +1776,45 @@ impl GpuState {
     //
     //blk
     //--------------------------------------
-    fn resize(&mut self, width: u32, height: u32) {
+    fn resize_game(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
             return;
         }
-        self.config.width = width;
-        self.config.height = height;
-        self.surface.configure(&self.device, &self.config);
-        self.msaa_view = Self::create_msaa_view(&self.device, self.config.format, width, height);
+        self.game_config.width = width;
+        self.game_config.height = height;
+        self.game_surface.configure(&self.device, &self.game_config);
+        self.msaa_view =
+            Self::create_msaa_view(&self.device, self.game_config.format, width, height);
         self.depth_view = Self::create_depth_view(&self.device, width, height);
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    fn resize_hud(&mut self, width: u32, height: u32) {
+        if width == 0 || height == 0 {
+            return;
+        }
+        self.hud_config.width = width;
+        self.hud_config.height = height;
+        self.hud_surface.configure(&self.device, &self.hud_config);
     }
 }
 
@@ -1975,6 +2037,7 @@ impl App {
             }
             if st.circle && !self.prev_circle {
                 self.player = PlayerState::default();
+                self.camera.roll = 0.0;
             }
             if !self.camera.first_person {
                 let zoom_step = (self.camera.distance * 1.4).max(1.5);
@@ -1987,9 +2050,9 @@ impl App {
             self.prev_triangle = st.triangle;
             self.prev_circle = st.circle;
 
-            // Mira fine tramite giroscopio integrato DualSense
+            // Mira fine tramite giroscopio integrato DualSense (Yaw, Pitch e Roll)
             if self.gyro_aim {
-                const GYRO_DEADZONE: i16 = 35;
+                const GYRO_DEADZONE: i16 = 20;
                 let gx = if st.motion.gyro[0].abs() > GYRO_DEADZONE {
                     st.motion.gyro[0] as f32
                 } else {
@@ -2000,12 +2063,21 @@ impl App {
                 } else {
                     0.0
                 };
-                if gx != 0.0 || gy != 0.0 {
-                    let gyro_sens = 0.00018 * (self.rot_speed_pct / 100.0);
+                let gz = if st.motion.gyro[2].abs() > GYRO_DEADZONE {
+                    st.motion.gyro[2] as f32
+                } else {
+                    0.0
+                };
+                if gx != 0.0 || gy != 0.0 || gz != 0.0 {
+                    let gyro_sens = 0.0014 * (self.rot_speed_pct / 100.0);
                     self.camera.yaw -= gy * gyro_sens * dt;
                     self.camera.pitch -= gx * gyro_sens * dt;
+                    self.camera.roll =
+                        (self.camera.roll - gz * gyro_sens * dt).clamp(-MAX_ROLL_RAD, MAX_ROLL_RAD);
                     self.camera.clamp_pitch();
                 }
+            } else if self.camera.roll.abs() > 1e-5 {
+                self.camera.roll = 0.0;
             }
         }
 
@@ -2141,7 +2213,7 @@ impl App {
             return;
         };
 
-        let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
+        let aspect = gpu.game_config.width as f32 / gpu.game_config.height.max(1) as f32;
         let (eye, target) = self.camera.eye_and_target(&self.player);
         let forward_dir = (target - eye).normalize();
         let up = if forward_dir.y.abs() > 0.99 {
@@ -2246,145 +2318,174 @@ impl App {
             bytemuck::cast_slice(&instances),
         );
 
-        let frame = match gpu.surface.get_current_texture() {
+        let game_frame = match gpu.game_surface.get_current_texture() {
             Ok(f) => f,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                let size = gpu.window.inner_size();
-                gpu.resize(size.width, size.height);
+                let size = gpu.game_window.inner_size();
+                gpu.resize_game(size.width, size.height);
                 return;
             }
             Err(_) => return,
         };
-        let color_view = frame
+        let game_color_view = game_frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
 
-        let raw_input = gpu.egui_state.take_egui_input(&gpu.window);
+        let hud_frame = match gpu.hud_surface.get_current_texture() {
+            Ok(f) => Some(f),
+            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+                let size = gpu.hud_window.inner_size();
+                gpu.resize_hud(size.width, size.height);
+                None
+            }
+            Err(_) => None,
+        };
+
+        let raw_input = gpu.egui_state.take_egui_input(&gpu.hud_window);
         let budget_ms = FRAME_DURATION.as_secs_f64() * 1000.0;
         let calc_pct = (self.avg_calc_ms / budget_ms * 100.0).min(999.0);
 
         let full_output = gpu.egui_ctx.run(raw_input, |ctx| {
-            egui::Area::new(egui::Id::new("fps_hud"))
-                .fixed_pos(egui::pos2(12.0, 12.0))
+            egui::CentralPanel::default()
+                .frame(
+                    egui::Frame::central_panel(&ctx.style())
+                        .fill(egui::Color32::from_rgb(16, 19, 26))
+                        .inner_margin(egui::Margin::same(12)),
+                )
                 .show(ctx, |ui| {
-                    egui::Frame::popup(ui.style())
-                        .fill(egui::Color32::from_rgba_unmultiplied(15, 18, 24, 220))
-                        .show(ui, |ui| {
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "FPS: {:.1} / {} ({:.0} ms)",
-                                    self.fps, TARGET_FPS, budget_ms
-                                ))
-                                .strong()
-                                .size(17.0)
-                                .color(egui::Color32::from_rgb(110, 235, 145)),
-                            );
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "Calcolo frame: {:.2} ms / {:.0} ms ({:.1}%)",
-                                    self.avg_calc_ms, budget_ms, calc_pct
-                                ))
-                                .color(egui::Color32::from_rgb(200, 220, 245)),
-                            );
-                            ui.separator();
-                            let pad_label = if pad_connected {
-                                egui::RichText::new("DualSense: Connesso")
-                                    .color(egui::Color32::from_rgb(110, 220, 255))
-                            } else {
-                                egui::RichText::new("DualSense: Non connesso")
-                                    .color(egui::Color32::from_rgb(230, 160, 90))
-                            };
-                            ui.label(pad_label);
-                            if pad_connected {
-                                ui.label(format!(
-                                    "L: ({:+.2}, {:+.2})  R: ({:+.2}, {:+.2})",
-                                    lx, ly, rx, ry
-                                ));
-                                ui.small(format!(
-                                    "Gyro: ({}, {}, {})",
-                                    raw_pad_state.motion.gyro[0],
-                                    raw_pad_state.motion.gyro[1],
-                                    raw_pad_state.motion.gyro[2]
-                                ));
-                            }
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "FPS: {:.1} / {} ({:.0} ms)",
+                                self.fps, TARGET_FPS, budget_ms
+                            ))
+                            .strong()
+                            .size(18.0)
+                            .color(egui::Color32::from_rgb(110, 235, 145)),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Calcolo frame: {:.2} ms / {:.0} ms ({:.1}%)",
+                                self.avg_calc_ms, budget_ms, calc_pct
+                            ))
+                            .color(egui::Color32::from_rgb(200, 220, 245)),
+                        );
+                        ui.separator();
+                        let pad_label = if pad_connected {
+                            egui::RichText::new("DualSense: Connesso")
+                                .color(egui::Color32::from_rgb(110, 220, 255))
+                        } else {
+                            egui::RichText::new("DualSense: Non connesso")
+                                .color(egui::Color32::from_rgb(230, 160, 90))
+                        };
+                        ui.label(pad_label);
+                        if pad_connected {
                             ui.label(format!(
-                                "Pos: ({:.2}, {:.2}, {:.2}) | Accel: {:.2}x",
-                                self.player.pos.x,
-                                self.player.pos.y,
-                                self.player.pos.z,
-                                self.player.move_accel_mult
+                                "L: ({:+.2}, {:+.2})  R: ({:+.2}, {:+.2})",
+                                lx, ly, rx, ry
                             ));
-                            ui.label(format!(
-                                "Yaw: {:.1}° | Pitch: {:.1}° | Roll: {:.1}°",
-                                self.camera.yaw.to_degrees(),
-                                self.camera.pitch.to_degrees(),
-                                self.camera.roll.to_degrees()
+                            ui.small(format!(
+                                "Gyro: ({}, {}, {})",
+                                raw_pad_state.motion.gyro[0],
+                                raw_pad_state.motion.gyro[1],
+                                raw_pad_state.motion.gyro[2]
                             ));
-                            ui.checkbox(&mut self.swap_sticks, "Inverti stick (SX <-> DX)");
-                            ui.checkbox(&mut self.gyro_aim, "Giroscopio visuale (Gyro)");
-                            ui.checkbox(&mut self.show_joystick_widget, "Mostra joystick (basso SX)");
-                            ui.horizontal(|ui| {
-                                ui.checkbox(&mut self.show_grid, "Griglia");
-                                ui.checkbox(&mut self.show_compass, "Bussola");
-                            });
-                            ui.checkbox(
-                                &mut self.flip_nose_winding,
-                                "Inverti verso facce naso (0/1)",
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut self.move_speed_pct, 10.0..=150.0)
-                                    .text("Velocità")
-                                    .suffix("%")
-                                    .step_by(1.0),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut self.rot_speed_pct, 10.0..=150.0)
-                                    .text("Rotazione")
-                                    .suffix("%")
-                                    .step_by(1.0),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut self.sphere_alpha_pct, 0.0..=100.0)
-                                    .text("Opacità cubo")
-                                    .suffix("%")
-                                    .step_by(1.0),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut self.nose_alpha_pct, 10.0..=100.0)
-                                    .text("Opacità naso")
-                                    .suffix("%")
-                                    .step_by(1.0),
-                            );
-                            let (view_text, view_bg) = if self.camera.first_person {
-                                (
-                                    " Vista: 1ª Persona (FPS) ",
-                                    egui::Color32::from_rgb(35, 130, 65),
-                                )
-                            } else {
-                                (
-                                    " Vista: 3ª Persona ",
-                                    egui::Color32::from_rgb(165, 45, 45),
-                                )
-                            };
-                            ui.label(
-                                egui::RichText::new(view_text)
-                                    .strong()
-                                    .color(egui::Color32::WHITE)
-                                    .background_color(view_bg),
-                            );
-                            ui.horizontal(|ui| {
-                                if ui.button("Salva JSON").clicked() {
-                                    save_clicked = true;
-                                }
-                                if ui.button("Reset Pos").clicked() {
-                                    reset_clicked = true;
-                                }
-                            });
-                            ui.small(&self.last_save_status);
-                            ui.separator();
-                            ui.small("Stick SX / WASD: Muovi | Stick DX / Mouse: Guarda");
-                            ui.small("X / Spazio: Salta | △ / V: 1ª/3ª | O / R: Reset | H: Help");
+                        }
+                        ui.label(format!(
+                            "Pos: ({:.2}, {:.2}, {:.2}) | Accel: {:.2}x",
+                            self.player.pos.x,
+                            self.player.pos.y,
+                            self.player.pos.z,
+                            self.player.move_accel_mult
+                        ));
+                        ui.label(format!(
+                            "Yaw: {:.1}° | Pitch: {:.1}° | Roll: {:.1}°",
+                            self.camera.yaw.to_degrees(),
+                            self.camera.pitch.to_degrees(),
+                            self.camera.roll.to_degrees()
+                        ));
+                        ui.add_space(4.0);
+                        ui.checkbox(&mut self.swap_sticks, "Inverti stick (SX <-> DX)");
+                        ui.checkbox(&mut self.gyro_aim, "Giroscopio visuale (Gyro)");
+                        ui.checkbox(&mut self.show_joystick_widget, "Mostra joystick");
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut self.show_grid, "Griglia");
+                            ui.checkbox(&mut self.show_compass, "Bussola");
                         });
+                        ui.checkbox(
+                            &mut self.flip_nose_winding,
+                            "Inverti verso facce naso (0/1)",
+                        );
+                        ui.add_space(4.0);
+                        ui.add(
+                            egui::Slider::new(&mut self.move_speed_pct, 10.0..=150.0)
+                                .text("Velocità")
+                                .suffix("%")
+                                .step_by(1.0),
+                        );
+                        ui.add(
+                            egui::Slider::new(&mut self.rot_speed_pct, 10.0..=150.0)
+                                .text("Rotazione")
+                                .suffix("%")
+                                .step_by(1.0),
+                        );
+                        ui.add(
+                            egui::Slider::new(&mut self.sphere_alpha_pct, 0.0..=100.0)
+                                .text("Opacità cubo")
+                                .suffix("%")
+                                .step_by(1.0),
+                        );
+                        ui.add(
+                            egui::Slider::new(&mut self.nose_alpha_pct, 10.0..=100.0)
+                                .text("Opacità naso")
+                                .suffix("%")
+                                .step_by(1.0),
+                        );
+                        ui.add_space(4.0);
+                        let (view_text, view_bg) = if self.camera.first_person {
+                            (
+                                " Vista: 1ª Persona (FPS) ",
+                                egui::Color32::from_rgb(35, 130, 65),
+                            )
+                        } else {
+                            (
+                                " Vista: 3ª Persona ",
+                                egui::Color32::from_rgb(165, 45, 45),
+                            )
+                        };
+                        ui.label(
+                            egui::RichText::new(view_text)
+                                .strong()
+                                .color(egui::Color32::WHITE)
+                                .background_color(view_bg),
+                        );
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            if ui.button("Salva JSON").clicked() {
+                                save_clicked = true;
+                            }
+                            if ui.button("Reset Pos").clicked() {
+                                reset_clicked = true;
+                            }
+                        });
+                        ui.small(&self.last_save_status);
+                        ui.separator();
+                        ui.small("Stick SX / WASD: Muovi | Stick DX / Mouse 3D: Guarda");
+                        ui.small("X / Spazio: Salta | △ / V: 1ª/3ª | O / R: Reset | H: Help");
+
+                        if self.show_joystick_widget || self.show_compass {
+                            ui.add_space(8.0);
+                            ui.separator();
+                            ui.horizontal_top(|ui| {
+                                if self.show_joystick_widget {
+                                    draw_stylized_joystick(ui, &raw_pad_state, pad_connected);
+                                }
+                                if self.show_compass {
+                                    draw_minimap_square(ui, &self.player);
+                                }
+                            });
+                        }
+                    });
                 });
 
             if self.show_help {
@@ -2392,68 +2493,37 @@ impl App {
                 egui::Window::new("Help — Comandi e HUD (H)")
                     .open(&mut open)
                     .resizable(true)
-                    .default_width(430.0)
-                    .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-12.0, 12.0))
+                    .default_width(350.0)
+                    .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
                     .show(ctx, |ui| {
                         egui::ScrollArea::vertical()
-                            .max_height(520.0)
+                            .max_height(460.0)
                             .show(ui, |ui| {
                                 ui.heading("Movimenti DualSense");
-                                ui.label("• Stick movimento (SX, o DX se invertito): su/giù avanza verso Nord/indietro, sinistra/destra sposta lateralmente (strafe).");
-                                ui.label("• Stick visuale (DX, o SX se invertito): ruota Yaw (destra/sinistra) e Pitch (su/giù).");
+                                ui.label("• Stick movimento (SX, o DX se invertito): in 3ª persona SX/DX ruota, SU/GIÙ avanza/arretra; in 1ª persona movimento FPS.");
+                                ui.label("• Stick visuale (DX, o SX se invertito): ruota Yaw e Pitch.");
                                 ui.label("• L1 / R1: Sprint (raddoppia la velocità).");
                                 ui.label("• X (Croce): Salto verticale con gravità sul piano Y = 0.");
                                 ui.label("• △ (Triangolo): Alterna Vista 1ª Persona (FPS) / 3ª Persona.");
-                                ui.label("• L2 / R2: Zoom avanti/indietro in 3ª persona (1.5 m – 35 m).");
-                                ui.label("• O (Cerchio): Riporta il pallino all'origine (0, 0, 0).");
+                                ui.label("• L2 / R2: Zoom avanti/indietro in 3ª persona (0.5 m – 60 m).");
+                                ui.label("• O (Cerchio): Riporta il cubo all'origine e azzera Roll.");
                                 ui.add_space(6.0);
 
                                 ui.heading("Tastiera e Mouse");
-                                ui.label("• W/A/S/D o Frecce: Movimento sul piano XZ.");
-                                ui.label("• Mouse SX + trascina: Ruota la telecamera (Yaw / Pitch).");
-                                ui.label("• Rotellina Mouse: Zoom in 3ª persona.");
-                                ui.label("• Spazio: Salta | Shift: Sprint | V: 1ª/3ª Persona | R: Reset | H: Help | Esc: Esci.");
+                                ui.label("• W/A/S/D o Frecce: Movimento fluido sul piano XZ.");
+                                ui.label("• Mouse SX + trascina (finestra 3D): Ruota la telecamera.");
+                                ui.label("• Rotellina Mouse (finestra 3D): Zoom in 3ª persona.");
+                                ui.label("• Spazio: Salta | Shift: Sprint | V: 1ª/3ª | R: Reset | H: Help | Esc: Esci.");
                                 ui.add_space(6.0);
 
-                                ui.heading("Flag e campi nel riquadro HUD (egui FPS)");
-                                ui.label("• FPS: frame rate misurato rispetto ai 25 Hz fissi (budget 40 ms).");
-                                ui.label("• Calcolo frame: tempo CPU/GPU usato per costruire il frame e % sul budget di 40 ms.");
-                                ui.label("• DualSense & L/R: stato connessione e assi normalizzati degli stick (-1.00 .. +1.00).");
-                                ui.label("• Pos (X, Y, Z): posizione 3D del pallino (X = Est/Ovest, Y = Altezza, Z = Nord/Sud).");
-                                ui.label("• Yaw / Pitch / Roll: orientamento camera in gradi (Pitch in 3ª persona limitato 3°–98°).");
-                                ui.label("• Inverti stick (SX <-> DX): scambia lo stick di movimento con quello della visuale.");
-                                ui.label("• Giroscopio visuale (Gyro): ruota Yaw/Pitch inclinando il DualSense (scalato da Rotazione).");
-                                ui.label("• Mostra joystick (basso SX): attiva/disattiva il controller stilizzato in basso a sinistra.");
-                                ui.label("• Velocità / Rotazione (10%–150%): moltiplicatori della velocità di movimento e rotazione.");
-                                ui.label("• Badge Vista (Verde / Rosso): Verde = 1ª Persona (FPS), Rosso = 3ª Persona.");
-                                ui.label("• Salva JSON / Reset Pos: salva subito in ~/Downloads/rust_joystick_state.json o resetta all'origine.");
+                                ui.heading("Pannello Controlli");
+                                ui.label("• FPS & Calcolo frame: 25 Hz fissi (budget 40 ms) e tempo di calcolo.");
+                                ui.label("• Gyro: ruota Yaw/Pitch/Roll inclinando il DualSense.");
+                                ui.label("• Opacità cubo (0%–100%) / Opacità naso (10%–100%).");
+                                ui.label("• Griglia / Bussola / Mostra joystick: on/off separati.");
                             });
                     });
                 self.show_help = open;
-            }
-
-            if self.show_joystick_widget {
-                egui::Area::new(egui::Id::new("joystick_widget"))
-                    .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(12.0, -12.0))
-                    .show(ctx, |ui| {
-                        egui::Frame::popup(ui.style())
-                            .fill(egui::Color32::from_rgba_unmultiplied(15, 18, 24, 210))
-                            .show(ui, |ui| {
-                                draw_stylized_joystick(ui, &raw_pad_state, pad_connected);
-                            });
-                    });
-            }
-
-            if self.show_compass {
-                egui::Area::new(egui::Id::new("minimap_square"))
-                    .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-12.0, -12.0))
-                    .show(ctx, |ui| {
-                        egui::Frame::popup(ui.style())
-                            .fill(egui::Color32::from_rgba_unmultiplied(15, 18, 24, 210))
-                            .show(ui, |ui| {
-                                draw_minimap_square(ui, &self.player);
-                            });
-                    });
             }
 
             if self.show_exit_confirm {
@@ -2481,12 +2551,12 @@ impl App {
         });
 
         gpu.egui_state
-            .handle_platform_output(&gpu.window, full_output.platform_output);
+            .handle_platform_output(&gpu.hud_window, full_output.platform_output);
         let paint_jobs = gpu
             .egui_ctx
             .tessellate(full_output.shapes, full_output.pixels_per_point);
         let screen_descriptor = egui_wgpu::ScreenDescriptor {
-            size_in_pixels: [gpu.config.width, gpu.config.height],
+            size_in_pixels: [gpu.hud_config.width, gpu.hud_config.height],
             pixels_per_point: full_output.pixels_per_point,
         };
 
@@ -2508,12 +2578,13 @@ impl App {
             &screen_descriptor,
         );
 
+        // Pass 1: Scena 3D pulita sulla finestra Gioco 3D
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &gpu.msaa_view,
-                    resolve_target: Some(&color_view),
+                    resolve_target: Some(&game_color_view),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
                             r: 0.03,
@@ -2589,14 +2660,23 @@ impl App {
             }
         }
 
-        {
+        // Pass 2: Pannello egui + joystick + minimappa sulla finestra Controlli
+        if let Some(ref hf) = hud_frame {
+            let hud_color_view = hf
+                .texture
+                .create_view(&wgpu::TextureViewDescriptor::default());
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("egui_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &color_view,
+                    view: &hud_color_view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 0.06,
+                            g: 0.07,
+                            b: 0.09,
+                            a: 1.0,
+                        }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -2614,7 +2694,10 @@ impl App {
         }
 
         gpu.queue.submit(std::iter::once(encoder.finish()));
-        frame.present();
+        game_frame.present();
+        if let Some(hf) = hud_frame {
+            hf.present();
+        }
 
         let calc_ms = calc_start.elapsed().as_secs_f64() * 1000.0;
         if self.calc_times_ms.len() == ROLLING_WINDOW {
@@ -2629,6 +2712,7 @@ impl App {
         }
         if reset_clicked {
             self.player = PlayerState::default();
+            self.camera.roll = 0.0;
         }
         if cancel_exit {
             self.show_exit_confirm = false;
@@ -2646,15 +2730,27 @@ impl App {
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.gpu.is_none() {
-            let attrs = Window::default_attributes()
-                .with_title("RUST-JOYSTICK — Base 3D + DualSense (25 FPS)")
-                .with_inner_size(LogicalSize::new(1200.0, 780.0));
-            let window = Arc::new(
+            let hud_attrs = Window::default_attributes()
+                .with_title("RUST-JOYSTICK — Controlli & Telemetria")
+                .with_inner_size(LogicalSize::new(395.0, 760.0))
+                .with_position(LogicalPosition::new(30.0, 60.0));
+            let hud_window = Arc::new(
                 event_loop
-                    .create_window(attrs)
-                    .expect("Impossibile creare la finestra"),
+                    .create_window(hud_attrs)
+                    .expect("Impossibile creare la finestra Controlli"),
             );
-            self.gpu = Some(GpuState::new(window));
+
+            let game_attrs = Window::default_attributes()
+                .with_title("RUST-JOYSTICK — Area Gioco 3D (25 FPS)")
+                .with_inner_size(LogicalSize::new(960.0, 760.0))
+                .with_position(LogicalPosition::new(440.0, 60.0));
+            let game_window = Arc::new(
+                event_loop
+                    .create_window(game_attrs)
+                    .expect("Impossibile creare la finestra 3D"),
+            );
+
+            self.gpu = Some(GpuState::new(game_window, hud_window));
         }
     }
 
@@ -2681,25 +2777,36 @@ impl ApplicationHandler for App {
     fn window_event(
         &mut self,
         _event_loop: &ActiveEventLoop,
-        _window_id: WindowId,
+        window_id: WindowId,
         event: WindowEvent,
     ) {
-        if let Some(gpu) = self.gpu.as_mut() {
-            let _ = gpu.egui_state.on_window_event(&gpu.window, &event);
-        }
+        let (is_game, is_hud) = if let Some(gpu) = self.gpu.as_mut() {
+            let is_hud = window_id == gpu.hud_window.id();
+            let is_game = window_id == gpu.game_window.id();
+            if is_hud {
+                let _ = gpu.egui_state.on_window_event(&gpu.hud_window, &event);
+            }
+            (is_game, is_hud)
+        } else {
+            (false, false)
+        };
 
         match event {
             WindowEvent::CloseRequested => {
-                // Mostra la conferma di uscita anche cliccando il pallino rosso macOS
+                // Chiudendo una qualsiasi delle due finestre, mostra la conferma sulla finestra Controlli
                 self.show_exit_confirm = true;
                 if let Some(gpu) = self.gpu.as_ref() {
-                    gpu.window.set_minimized(false);
-                    gpu.window.focus_window();
+                    gpu.hud_window.set_minimized(false);
+                    gpu.hud_window.focus_window();
                 }
             }
             WindowEvent::Resized(size) => {
                 if let Some(gpu) = self.gpu.as_mut() {
-                    gpu.resize(size.width, size.height);
+                    if is_game {
+                        gpu.resize_game(size.width, size.height);
+                    } else if is_hud {
+                        gpu.resize_hud(size.width, size.height);
+                    }
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
@@ -2738,16 +2845,23 @@ impl ApplicationHandler for App {
                         }
                         KeyCode::KeyR if pressed && !event.repeat => {
                             self.player = PlayerState::default();
+                            self.camera.roll = 0.0;
                         }
                         KeyCode::KeyH if pressed && !event.repeat => {
                             self.show_help = !self.show_help;
+                            if self.show_help {
+                                if let Some(gpu) = self.gpu.as_ref() {
+                                    gpu.hud_window.set_minimized(false);
+                                    gpu.hud_window.focus_window();
+                                }
+                            }
                         }
                         KeyCode::Escape if pressed && !event.repeat => {
                             self.show_exit_confirm = !self.show_exit_confirm;
                             if self.show_exit_confirm {
                                 if let Some(gpu) = self.gpu.as_ref() {
-                                    gpu.window.set_minimized(false);
-                                    gpu.window.focus_window();
+                                    gpu.hud_window.set_minimized(false);
+                                    gpu.hud_window.focus_window();
                                 }
                             }
                         }
@@ -2755,7 +2869,7 @@ impl ApplicationHandler for App {
                     }
                 }
             }
-            WindowEvent::MouseInput { state, button, .. } => {
+            WindowEvent::MouseInput { state, button, .. } if is_game => {
                 if button == MouseButton::Left {
                     self.input.mouse_left_down = state == ElementState::Pressed;
                     if !self.input.mouse_left_down {
@@ -2763,7 +2877,7 @@ impl ApplicationHandler for App {
                     }
                 }
             }
-            WindowEvent::CursorMoved { position, .. } => {
+            WindowEvent::CursorMoved { position, .. } if is_game => {
                 if self.input.mouse_left_down {
                     if let Some((lx, ly)) = self.input.last_mouse_pos {
                         let dx = (position.x - lx) as f32;
@@ -2776,7 +2890,7 @@ impl ApplicationHandler for App {
                     self.input.last_mouse_pos = Some((position.x, position.y));
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } => {
+            WindowEvent::MouseWheel { delta, .. } if is_game => {
                 let scroll = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => (p.y / 40.0) as f32,
@@ -2787,7 +2901,7 @@ impl ApplicationHandler for App {
                         (self.camera.distance - scroll * step).clamp(MIN_ZOOM_DIST, MAX_ZOOM_DIST);
                 }
             }
-            WindowEvent::RedrawRequested => {
+            WindowEvent::RedrawRequested if is_game => {
                 self.render();
             }
             _ => {}
@@ -2822,7 +2936,7 @@ impl ApplicationHandler for App {
         let now = Instant::now();
         if now >= self.next_frame_deadline {
             if let Some(gpu) = self.gpu.as_ref() {
-                gpu.window.request_redraw();
+                gpu.game_window.request_redraw();
             }
             self.next_frame_deadline += FRAME_DURATION;
             if self.next_frame_deadline < now {
