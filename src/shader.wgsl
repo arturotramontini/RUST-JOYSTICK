@@ -39,6 +39,7 @@ struct MeshVertexInput {
 struct SphereInstance {
     @location(2) pos_and_radius: vec4<f32>,
     @location(3) color: vec4<f32>,
+    @location(4) yaw_and_pad: vec4<f32>,
 };
 
 struct MeshVertexOutput {
@@ -51,20 +52,74 @@ struct MeshVertexOutput {
 fn vs_sphere(v: MeshVertexInput, inst: SphereInstance) -> MeshVertexOutput {
     let center = inst.pos_and_radius.xyz;
     let radius = inst.pos_and_radius.w;
-    let world_pos = center + v.local_pos * radius;
+    let yaw = inst.yaw_and_pad.x;
+    let c = cos(yaw);
+    let s = sin(yaw);
+
+    let rot_pos = vec3<f32>(
+        v.local_pos.x * c - v.local_pos.z * s,
+        v.local_pos.y,
+        v.local_pos.x * s + v.local_pos.z * c,
+    );
+    let rot_normal = vec3<f32>(
+        v.local_normal.x * c - v.local_normal.z * s,
+        v.local_normal.y,
+        v.local_normal.x * s + v.local_normal.z * c,
+    );
+    let world_pos = center + rot_pos * radius;
 
     var out: MeshVertexOutput;
     out.clip_position = camera.view_proj * vec4<f32>(world_pos, 1.0);
-    out.world_normal = normalize(v.local_normal);
+    out.world_normal = normalize(rot_normal);
     out.color = inst.color;
     return out;
 }
 
 @fragment
 fn fs_sphere(in: MeshVertexOutput) -> @location(0) vec4<f32> {
-    let light_dir = normalize(vec3<f32>(0.45, 0.85, 0.55));
+    // Luce principale in alto a sinistra + luce di riempimento tenue opposta
+    let key_dir = normalize(vec3<f32>(-0.65, 0.85, 0.45));
+    let fill_dir = normalize(vec3<f32>(0.70, 0.25, -0.55));
     let n = normalize(in.world_normal);
-    let ndotl = max(dot(n, light_dir), 0.0);
-    let shade = 0.35 + 0.65 * ndotl;
+    let key = max(dot(n, key_dir), 0.0);
+    let fill = max(dot(n, fill_dir), 0.0);
+    let shade = 0.26 + 0.62 * key + 0.22 * fill;
     return vec4<f32>(in.color.rgb * shade, in.color.a);
+}
+
+// --- Pipeline 3: Cilindri 3D istanziati (puntatore direzionale) ---
+struct CylinderInstance {
+    @location(2) start_and_radius: vec4<f32>,
+    @location(3) end_and_pad: vec4<f32>,
+    @location(4) color: vec4<f32>,
+};
+
+@vertex
+fn vs_cylinder(v: MeshVertexInput, inst: CylinderInstance) -> MeshVertexOutput {
+    let start_pos = inst.start_and_radius.xyz;
+    let radius = inst.start_and_radius.w;
+    let end_pos = inst.end_and_pad.xyz;
+    let delta = end_pos - start_pos;
+    let len = max(length(delta), 0.0001);
+    let dir = delta / len;
+
+    var up_ref = vec3<f32>(0.0, 1.0, 0.0);
+    if (abs(dir.y) > 0.92) {
+        up_ref = vec3<f32>(0.0, 0.0, 1.0);
+    }
+    let tangent = normalize(cross(up_ref, dir));
+    let bitangent = cross(dir, tangent);
+
+    let world_pos = start_pos
+        + dir * (v.local_pos.y * len)
+        + (tangent * v.local_pos.x + bitangent * v.local_pos.z) * radius;
+    let world_normal = normalize(
+        tangent * v.local_normal.x + dir * v.local_normal.y + bitangent * v.local_normal.z
+    );
+
+    var out: MeshVertexOutput;
+    out.clip_position = camera.view_proj * vec4<f32>(world_pos, 1.0);
+    out.world_normal = world_normal;
+    out.color = inst.color;
+    return out;
 }

@@ -20,6 +20,8 @@ const FRAME_DURATION: Duration = Duration::from_millis(1000 / TARGET_FPS as u64)
 const ROLLING_WINDOW: usize = 25;
 
 const PLAYER_RADIUS: f32 = 0.25;
+const NOSE_RADIUS: f32 = 0.04;
+const NOSE_PROTRUSION: f32 = 0.32;
 const EYE_HEIGHT: f32 = 1.65;
 const GRAVITY: f32 = 18.0;
 const JUMP_SPEED: f32 = 6.8;
@@ -86,6 +88,54 @@ fn default_speed_pct() -> f32 {
 //
 //blk
 //--------------------------------------
+fn default_sphere_subdiv() -> u32 {
+    5
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn default_sphere_alpha_pct() -> f32 {
+    100.0
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
 #[derive(Serialize, Deserialize)]
 struct SavedState {
     player_pos: [f32; 3],
@@ -102,6 +152,12 @@ struct SavedState {
     move_speed_pct: f32,
     #[serde(default = "default_speed_pct")]
     rot_speed_pct: f32,
+    #[serde(default = "default_sphere_subdiv")]
+    sphere_subdiv: u32,
+    #[serde(default = "default_sphere_alpha_pct")]
+    sphere_alpha_pct: f32,
+    #[serde(default)]
+    gyro_aim: bool,
 }
 
 #[repr(C)]
@@ -130,6 +186,15 @@ struct MeshVertex {
 struct SphereInstance {
     pos_and_radius: [f32; 4],
     color: [f32; 4],
+    yaw_and_pad: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+struct CylinderInstance {
+    start_and_radius: [f32; 4],
+    end_and_pad: [f32; 4],
+    color: [f32; 4],
 }
 
 #[derive(Default)]
@@ -138,10 +203,44 @@ struct InputState {
     backward: bool,
     left: bool,
     right: bool,
+    kb_smooth_x: f32,
+    kb_smooth_y: f32,
     sprint: bool,
     jump_pressed: bool,
     mouse_left_down: bool,
     last_mouse_pos: Option<(f64, f64)>,
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn smooth_axis(current: f32, target: f32, dt: f32) -> f32 {
+    let rate = if target.abs() > 0.01 { 4.5 } else { 8.0 };
+    let step = rate * dt;
+    if (target - current).abs() <= step {
+        target
+    } else if target > current {
+        current + step
+    } else {
+        current - step
+    }
 }
 
 struct PlayerState {
@@ -258,9 +357,10 @@ impl CameraState {
 //
 //blk
 //--------------------------------------
-fn build_uv_sphere(stacks: u32, slices: u32) -> (Vec<MeshVertex>, Vec<u16>) {
-    let mut vertices = Vec::new();
-    let mut indices = Vec::new();
+fn build_uv_sphere(subdiv: u32) -> (Vec<MeshVertex>, Vec<u16>) {
+    let stacks = subdiv.clamp(2, 24);
+    let slices = (subdiv * 2).clamp(4, 48);
+    let mut grid = Vec::with_capacity(((stacks + 1) * (slices + 1)) as usize);
 
     for i in 0..=stacks {
         let v = i as f32 / stacks as f32;
@@ -271,28 +371,132 @@ fn build_uv_sphere(stacks: u32, slices: u32) -> (Vec<MeshVertex>, Vec<u16>) {
         for j in 0..=slices {
             let u = j as f32 / slices as f32;
             let theta = u * std::f32::consts::TAU;
-            let x = sin_phi * theta.cos();
-            let y = cos_phi;
-            let z = sin_phi * theta.sin();
-            vertices.push(MeshVertex {
-                local_pos: [x, y, z],
-                local_normal: [x, y, z],
-            });
+            grid.push(Vec3::new(
+                sin_phi * theta.cos(),
+                cos_phi,
+                sin_phi * theta.sin(),
+            ));
         }
     }
 
-    let stride = slices + 1;
-    for i in 0..stacks {
-        for j in 0..slices {
-            let a = (i * stride + j) as u16;
-            let b = ((i + 1) * stride + j) as u16;
-            let c = ((i + 1) * stride + j + 1) as u16;
-            let d = (i * stride + j + 1) as u16;
-            indices.extend_from_slice(&[a, b, d, b, c, d]);
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    let mut push_tri = |p0: Vec3, p1: Vec3, p2: Vec3| {
+        if (p1 - p0).length_squared() < 1e-8
+            || (p2 - p1).length_squared() < 1e-8
+            || (p0 - p2).length_squared() < 1e-8
+        {
+            return;
+        }
+        // Normale piatta per triangolo (flat shading) per evidenziare le faccette poligonali
+        let mut n = (p1 - p0).cross(p2 - p0);
+        if n.length_squared() < 1e-8 {
+            n = p0 + p1 + p2;
+        }
+        let n = n.normalize_or_zero().to_array();
+        let base = vertices.len() as u16;
+        vertices.push(MeshVertex {
+            local_pos: p0.to_array(),
+            local_normal: n,
+        });
+        vertices.push(MeshVertex {
+            local_pos: p1.to_array(),
+            local_normal: n,
+        });
+        vertices.push(MeshVertex {
+            local_pos: p2.to_array(),
+            local_normal: n,
+        });
+        indices.extend_from_slice(&[base, base + 1, base + 2]);
+    };
+
+    let stride = (slices + 1) as usize;
+    for i in 0..stacks as usize {
+        for j in 0..slices as usize {
+            let a = grid[i * stride + j];
+            let b = grid[(i + 1) * stride + j];
+            let c = grid[(i + 1) * stride + j + 1];
+            let d = grid[i * stride + j + 1];
+            push_tri(a, d, b);
+            push_tri(b, d, c);
         }
     }
 
     (vertices, indices)
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn build_cylinder(slices: u32) -> (Vec<MeshVertex>, Vec<u16>, u32) {
+    let slices = slices.clamp(3, 48);
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+
+    let mut push_tri = |p0: Vec3, p1: Vec3, p2: Vec3| {
+        let n = (p1 - p0).cross(p2 - p0).normalize_or_zero().to_array();
+        let base = vertices.len() as u16;
+        vertices.push(MeshVertex {
+            local_pos: p0.to_array(),
+            local_normal: n,
+        });
+        vertices.push(MeshVertex {
+            local_pos: p1.to_array(),
+            local_normal: n,
+        });
+        vertices.push(MeshVertex {
+            local_pos: p2.to_array(),
+            local_normal: n,
+        });
+        indices.extend_from_slice(&[base, base + 1, base + 2]);
+    };
+
+    for i in 0..slices {
+        let a0 = (i as f32 / slices as f32) * std::f32::consts::TAU;
+        let a1 = ((i + 1) as f32 / slices as f32) * std::f32::consts::TAU;
+        let b0 = Vec3::new(a0.cos(), 0.0, a0.sin());
+        let b1 = Vec3::new(a1.cos(), 0.0, a1.sin());
+        let t0 = Vec3::new(a0.cos(), 1.0, a0.sin());
+        let t1 = Vec3::new(a1.cos(), 1.0, a1.sin());
+
+        // Parete laterale (winding esterno)
+        push_tri(b0, t0, b1);
+        push_tri(t0, t1, b1);
+
+        // Tappo inferiore
+        push_tri(Vec3::ZERO, b0, b1);
+    }
+
+    // 3 triangoli per slice (2 parete + 1 tappo inferiore) = 9 indici per slice
+    let open_index_count = slices * 9;
+
+    // Tappo superiore (separato alla fine per poterlo disegnare solo sul tappo grigio)
+    for i in 0..slices {
+        let a0 = (i as f32 / slices as f32) * std::f32::consts::TAU;
+        let a1 = ((i + 1) as f32 / slices as f32) * std::f32::consts::TAU;
+        let t0 = Vec3::new(a0.cos(), 1.0, a0.sin());
+        let t1 = Vec3::new(a1.cos(), 1.0, a1.sin());
+        push_tri(Vec3::Y, t1, t0);
+    }
+
+    (vertices, indices, open_index_count)
 }
 
 //--------------------------------------
@@ -429,8 +633,8 @@ fn build_direction_arrow(player: &PlayerState) -> Vec<LineVertex> {
         });
     };
 
-    // Freccia all'altezza del pallino + proiezione sul piano Y=0.02
-    push_arrow_at_y(&mut verts, player.pos.y, PLAYER_RADIUS * 0.8, 1.05, arrow_col);
+    // Freccia all'altezza del pallino (parte dalla punta del cilindretto) + proiezione sul piano Y=0.02
+    push_arrow_at_y(&mut verts, player.pos.y, PLAYER_RADIUS + NOSE_PROTRUSION, 1.05, arrow_col);
     push_arrow_at_y(&mut verts, 0.02, 0.0, 1.05, ground_col);
 
     // Bussolina stilizzata intorno al pallino sul piano Y=0.025 (N=-Z, E=+X, S=+Z, W=-X)
@@ -461,20 +665,59 @@ fn build_direction_arrow(player: &PlayerState) -> Vec<LineVertex> {
 //--------------------------------------
 fn append_mini_compass(verts: &mut Vec<LineVertex>, center: Vec3) {
     let y = 0.025;
-    let ring_r = 0.55;
-    let ring_col = [0.45, 0.50, 0.60, 0.55];
-    let segments = 16;
+    let half = 0.55;
+    let ring_col = [0.45, 0.50, 0.60, 0.65];
 
-    for i in 0..segments {
-        let a0 = (i as f32 / segments as f32) * std::f32::consts::TAU;
-        let a1 = ((i + 1) as f32 / segments as f32) * std::f32::consts::TAU;
+    // Quadrato attorno al pallino
+    let nw = [center.x - half, y, center.z - half];
+    let ne = [center.x + half, y, center.z - half];
+    let se = [center.x + half, y, center.z + half];
+    let sw = [center.x - half, y, center.z + half];
+    for (a, b) in [(nw, ne), (ne, se), (se, sw), (sw, nw)] {
         verts.push(LineVertex {
-            world_pos: [center.x + ring_r * a0.cos(), y, center.z + ring_r * a0.sin()],
+            world_pos: a,
             color: ring_col,
         });
         verts.push(LineVertex {
-            world_pos: [center.x + ring_r * a1.cos(), y, center.z + ring_r * a1.sin()],
+            world_pos: b,
             color: ring_col,
+        });
+    }
+
+    // Tacchette sui 4 lati in posizione proporzionale a (X, Z) sul piano (±50 m)
+    let nx = (center.x / 50.0).clamp(-1.0, 1.0);
+    let nz = (center.z / 50.0).clamp(-1.0, 1.0);
+    let tx = center.x + nx * half;
+    let tz = center.z + nz * half;
+    let tick_len = 0.09;
+    let tick_col = [0.25, 0.95, 0.60, 0.95];
+    for (a, b) in [
+        // Lato Nord (-Z) e Sud (+Z): scorre lungo X
+        (
+            [tx, y, center.z - half - tick_len],
+            [tx, y, center.z - half + tick_len],
+        ),
+        (
+            [tx, y, center.z + half - tick_len],
+            [tx, y, center.z + half + tick_len],
+        ),
+        // Lato Est (+X) e Ovest (-X): scorre lungo Z
+        (
+            [center.x + half - tick_len, y, tz],
+            [center.x + half + tick_len, y, tz],
+        ),
+        (
+            [center.x - half - tick_len, y, tz],
+            [center.x - half + tick_len, y, tz],
+        ),
+    ] {
+        verts.push(LineVertex {
+            world_pos: a,
+            color: tick_col,
+        });
+        verts.push(LineVertex {
+            world_pos: b,
+            color: tick_col,
         });
     }
 
@@ -798,19 +1041,120 @@ fn draw_stylized_joystick(ui: &mut egui::Ui, st: &DualSenseState, connected: boo
     draw_stick(ox + 146.0, oy + 84.0, rx, ry, st.r3);
 
     p.text(
-        egui::pos2(ox + 82.0, oy + 123.0),
+        egui::pos2(ox + 64.0, oy + 123.0),
         egui::Align2::CENTER_TOP,
-        format!("L3 ({:+.2},{:+.2})", lx, ly),
+        format!("L3({:+.2},{:+.2})", lx, ly),
         mono_font.clone(),
         val_col,
     );
     p.text(
-        egui::pos2(ox + 146.0, oy + 123.0),
+        egui::pos2(ox + 164.0, oy + 123.0),
         egui::Align2::CENTER_TOP,
-        format!("R3 ({:+.2},{:+.2})", rx, ry),
+        format!("R3({:+.2},{:+.2})", rx, ry),
         mono_font,
         val_col,
     );
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn draw_minimap_square(ui: &mut egui::Ui, player: &PlayerState) {
+    let size = egui::vec2(116.0, 116.0);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let p = ui.painter();
+    let center = rect.center();
+    let half = 42.0_f32;
+
+    let sq_rect = egui::Rect::from_center_size(center, egui::vec2(half * 2.0, half * 2.0));
+    p.rect_filled(sq_rect, 2.0, egui::Color32::from_rgba_unmultiplied(18, 22, 30, 225));
+    p.rect_stroke(
+        sq_rect,
+        2.0,
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(100, 115, 140)),
+        egui::StrokeKind::Inside,
+    );
+
+    // Assi X e Z tenui al centro
+    p.line_segment(
+        [egui::pos2(center.x - half, center.y), egui::pos2(center.x + half, center.y)],
+        egui::Stroke::new(0.7_f32, egui::Color32::from_rgba_unmultiplied(180, 70, 70, 90)),
+    );
+    p.line_segment(
+        [egui::pos2(center.x, center.y - half), egui::pos2(center.x, center.y + half)],
+        egui::Stroke::new(0.7_f32, egui::Color32::from_rgba_unmultiplied(70, 135, 220, 90)),
+    );
+
+    // Etichette cardinali N / E / S / O
+    let lbl_font = egui::FontId::proportional(8.5);
+    p.text(
+        egui::pos2(center.x, center.y - half - 3.0),
+        egui::Align2::CENTER_BOTTOM,
+        "N",
+        lbl_font.clone(),
+        egui::Color32::from_rgb(80, 175, 255),
+    );
+    p.text(
+        egui::pos2(center.x, center.y + half + 3.0),
+        egui::Align2::CENTER_TOP,
+        "S",
+        lbl_font.clone(),
+        egui::Color32::from_rgb(160, 168, 182),
+    );
+    p.text(
+        egui::pos2(center.x + half + 4.0, center.y),
+        egui::Align2::LEFT_CENTER,
+        "E",
+        lbl_font.clone(),
+        egui::Color32::from_rgb(230, 90, 90),
+    );
+    p.text(
+        egui::pos2(center.x - half - 4.0, center.y),
+        egui::Align2::RIGHT_CENTER,
+        "O",
+        lbl_font,
+        egui::Color32::from_rgb(160, 168, 182),
+    );
+
+    // Posizione proporzionale sul piano (±50 m)
+    let nx = (player.pos.x / 50.0).clamp(-1.0, 1.0);
+    let nz = (player.pos.z / 50.0).clamp(-1.0, 1.0);
+    let px = center.x + nx * half;
+    let py = center.y + nz * half;
+
+    // 4 tacchette verdi proporzionali sui lati del quadrato
+    let tick = 5.0_f32;
+    let tick_stroke = egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(65, 240, 155));
+    p.line_segment([egui::pos2(px, center.y - half - tick), egui::pos2(px, center.y - half + tick)], tick_stroke);
+    p.line_segment([egui::pos2(px, center.y + half - tick), egui::pos2(px, center.y + half + tick)], tick_stroke);
+    p.line_segment([egui::pos2(center.x + half - tick, py), egui::pos2(center.x + half + tick, py)], tick_stroke);
+    p.line_segment([egui::pos2(center.x - half - tick, py), egui::pos2(center.x - half + tick, py)], tick_stroke);
+
+    // Puntino del personaggio + piccola linea direzionale
+    let dir = egui::vec2(player.facing_yaw.sin(), -player.facing_yaw.cos());
+    let dot_pos = egui::pos2(px, py);
+    p.line_segment(
+        [dot_pos, dot_pos + dir * 8.0],
+        egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(255, 210, 60)),
+    );
+    p.circle_filled(dot_pos, 3.5, egui::Color32::from_rgb(40, 215, 245));
 }
 
 struct GpuState {
@@ -835,6 +1179,13 @@ struct GpuState {
     sphere_index_buffer: wgpu::Buffer,
     sphere_index_count: u32,
     sphere_instance_buffer: wgpu::Buffer,
+
+    cylinder_pipeline: wgpu::RenderPipeline,
+    cylinder_vertex_buffer: wgpu::Buffer,
+    cylinder_index_buffer: wgpu::Buffer,
+    cylinder_index_count: u32,
+    cylinder_open_index_count: u32,
+    cylinder_instance_buffer: wgpu::Buffer,
 
     egui_ctx: egui::Context,
     egui_state: egui_winit::State,
@@ -998,7 +1349,7 @@ impl GpuState {
                     wgpu::VertexBufferLayout {
                         array_stride: std::mem::size_of::<SphereInstance>() as wgpu::BufferAddress,
                         step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4],
+                        attributes: &wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x4],
                     },
                 ],
                 compilation_options: Default::default(),
@@ -1008,7 +1359,52 @@ impl GpuState {
                 entry_point: Some("fs_sphere"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: config.format,
-                    blend: Some(wgpu::BlendState::REPLACE),
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: Some(wgpu::Face::Back),
+                ..Default::default()
+            },
+            depth_stencil: depth_stencil.clone(),
+            multisample: wgpu::MultisampleState {
+                count: MSAA_SAMPLE_COUNT,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview: None,
+            cache: None,
+        });
+
+        let cylinder_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("cylinder_pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_cylinder"),
+                buffers: &[
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<MeshVertex>() as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+                    },
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<CylinderInstance>() as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x4],
+                    },
+                ],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_sphere"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: config.format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: Default::default(),
@@ -1043,7 +1439,7 @@ impl GpuState {
             mapped_at_creation: false,
         });
 
-        let (sphere_verts, sphere_indices) = build_uv_sphere(16, 24);
+        let (sphere_verts, sphere_indices) = build_uv_sphere(default_sphere_subdiv());
         let sphere_index_count = sphere_indices.len() as u32;
         let sphere_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("sphere_vb"),
@@ -1058,6 +1454,26 @@ impl GpuState {
         let sphere_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("sphere_instances"),
             size: (std::mem::size_of::<SphereInstance>() * 16) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let (cyl_verts, cyl_indices, cylinder_open_index_count) =
+            build_cylinder(default_sphere_subdiv().max(3));
+        let cylinder_index_count = cyl_indices.len() as u32;
+        let cylinder_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("cylinder_vb"),
+            contents: bytemuck::cast_slice(&cyl_verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let cylinder_index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("cylinder_ib"),
+            contents: bytemuck::cast_slice(&cyl_indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let cylinder_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("cylinder_instances"),
+            size: (std::mem::size_of::<CylinderInstance>() * 8) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1093,6 +1509,12 @@ impl GpuState {
             sphere_index_buffer,
             sphere_index_count,
             sphere_instance_buffer,
+            cylinder_pipeline,
+            cylinder_vertex_buffer,
+            cylinder_index_buffer,
+            cylinder_index_count,
+            cylinder_open_index_count,
+            cylinder_instance_buffer,
             egui_ctx,
             egui_state,
             egui_renderer,
@@ -1210,6 +1632,63 @@ impl GpuState {
         self.msaa_view = Self::create_msaa_view(&self.device, self.config.format, width, height);
         self.depth_view = Self::create_depth_view(&self.device, width, height);
     }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    fn rebuild_sphere_mesh(&mut self, subdiv: u32) {
+        let (sphere_verts, sphere_indices) = build_uv_sphere(subdiv);
+        self.sphere_index_count = sphere_indices.len() as u32;
+        self.sphere_vertex_buffer =
+            self.device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("sphere_vb"),
+                    contents: bytemuck::cast_slice(&sphere_verts),
+                    usage: wgpu::BufferUsages::VERTEX,
+                });
+        self.sphere_index_buffer =
+            self.device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("sphere_ib"),
+                    contents: bytemuck::cast_slice(&sphere_indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                });
+
+        let (cyl_verts, cyl_indices, cyl_open_count) = build_cylinder(subdiv.max(3));
+        self.cylinder_index_count = cyl_indices.len() as u32;
+        self.cylinder_open_index_count = cyl_open_count;
+        self.cylinder_vertex_buffer =
+            self.device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("cylinder_vb"),
+                    contents: bytemuck::cast_slice(&cyl_verts),
+                    usage: wgpu::BufferUsages::VERTEX,
+                });
+        self.cylinder_index_buffer =
+            self.device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("cylinder_ib"),
+                    contents: bytemuck::cast_slice(&cyl_indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                });
+    }
 }
 
 struct App {
@@ -1228,10 +1707,13 @@ struct App {
     prev_circle: bool,
     prev_cross: bool,
     swap_sticks: bool,
+    gyro_aim: bool,
     show_joystick_widget: bool,
     show_help: bool,
     move_speed_pct: f32,
     rot_speed_pct: f32,
+    sphere_subdiv: u32,
+    sphere_alpha_pct: f32,
     last_save_status: String,
     show_exit_confirm: bool,
     should_exit: bool,
@@ -1244,9 +1726,12 @@ impl App {
         let path = state_json_path();
         let mut last_save_status = String::from("Stato iniziale di default");
         let mut swap_sticks = false;
+        let mut gyro_aim = false;
         let mut show_joystick_widget = true;
         let mut move_speed_pct = 100.0_f32;
         let mut rot_speed_pct = 100.0_f32;
+        let mut sphere_subdiv = default_sphere_subdiv();
+        let mut sphere_alpha_pct = default_sphere_alpha_pct();
 
         if path.exists() {
             if let Ok(raw) = std::fs::read_to_string(&path) {
@@ -1259,9 +1744,12 @@ impl App {
                     camera.first_person = saved.first_person;
                     camera.clamp_pitch();
                     swap_sticks = saved.swap_sticks;
+                    gyro_aim = saved.gyro_aim;
                     show_joystick_widget = saved.show_joystick_widget;
                     move_speed_pct = saved.move_speed_pct.clamp(10.0, 150.0);
                     rot_speed_pct = saved.rot_speed_pct.clamp(10.0, 150.0);
+                    sphere_subdiv = saved.sphere_subdiv.clamp(2, 20);
+                    sphere_alpha_pct = saved.sphere_alpha_pct.clamp(10.0, 100.0);
                     last_save_status = format!("Caricato: {}", path.display());
                     println!("Stato caricato da {}", path.display());
                 }
@@ -1285,10 +1773,13 @@ impl App {
             prev_circle: false,
             prev_cross: false,
             swap_sticks,
+            gyro_aim,
             show_joystick_widget,
             show_help: false,
             move_speed_pct,
             rot_speed_pct,
+            sphere_subdiv,
+            sphere_alpha_pct,
             last_save_status,
             show_exit_confirm: false,
             should_exit: false,
@@ -1331,6 +1822,9 @@ impl App {
             show_joystick_widget: self.show_joystick_widget,
             move_speed_pct: self.move_speed_pct,
             rot_speed_pct: self.rot_speed_pct,
+            sphere_subdiv: self.sphere_subdiv,
+            sphere_alpha_pct: self.sphere_alpha_pct,
+            gyro_aim: self.gyro_aim,
         };
         match serde_json::to_string_pretty(&saved) {
             Ok(json) => {
@@ -1413,13 +1907,36 @@ impl App {
             self.prev_cross = st.cross;
             self.prev_triangle = st.triangle;
             self.prev_circle = st.circle;
+
+            // Mira fine tramite giroscopio integrato DualSense
+            if self.gyro_aim {
+                const GYRO_DEADZONE: i16 = 35;
+                let gx = if st.motion.gyro[0].abs() > GYRO_DEADZONE {
+                    st.motion.gyro[0] as f32
+                } else {
+                    0.0
+                };
+                let gy = if st.motion.gyro[1].abs() > GYRO_DEADZONE {
+                    st.motion.gyro[1] as f32
+                } else {
+                    0.0
+                };
+                if gx != 0.0 || gy != 0.0 {
+                    let gyro_sens = 0.00018 * (self.rot_speed_pct / 100.0);
+                    self.camera.yaw -= gy * gyro_sens * dt;
+                    self.camera.pitch -= gx * gyro_sens * dt;
+                    self.camera.clamp_pitch();
+                }
+            }
         }
 
-        let kb_x = (self.input.right as i32 - self.input.left as i32) as f32;
-        let kb_y = (self.input.forward as i32 - self.input.backward as i32) as f32;
-        let move_x = (lx + kb_x).clamp(-1.0, 1.0);
+        let kb_target_x = (self.input.right as i32 - self.input.left as i32) as f32;
+        let kb_target_y = (self.input.forward as i32 - self.input.backward as i32) as f32;
+        self.input.kb_smooth_x = smooth_axis(self.input.kb_smooth_x, kb_target_x, dt);
+        self.input.kb_smooth_y = smooth_axis(self.input.kb_smooth_y, kb_target_y, dt);
+        let move_x = (lx + self.input.kb_smooth_x).clamp(-1.0, 1.0);
         // In DualSense HID spingere in alto dà ly < 0, quindi neghiamo ly per andare avanti/Nord
-        let move_y = (-ly + kb_y).clamp(-1.0, 1.0);
+        let move_y = (-ly + self.input.kb_smooth_y).clamp(-1.0, 1.0);
 
         if rx.abs() > 0.0 || ry.abs() > 0.0 {
             let rot_mult = self.rot_speed_pct / 100.0;
@@ -1428,24 +1945,48 @@ impl App {
             self.camera.clamp_pitch();
         }
 
-        let fwd_xz = Vec3::new(self.camera.yaw.sin(), 0.0, -self.camera.yaw.cos());
-        let right_xz = Vec3::new(self.camera.yaw.cos(), 0.0, self.camera.yaw.sin());
-        let mut wish_dir = fwd_xz * move_y + right_xz * move_x;
-        let len = wish_dir.length();
-        if len > 1e-4 {
-            if len > 1.0 {
-                wish_dir /= len;
+        if self.camera.first_person {
+            // In 1ª persona (FPS): movimento relativo alla camera (avanti/indietro + strafe)
+            self.player.facing_yaw = self.camera.yaw;
+            let fwd_xz = Vec3::new(self.camera.yaw.sin(), 0.0, -self.camera.yaw.cos());
+            let right_xz = Vec3::new(self.camera.yaw.cos(), 0.0, self.camera.yaw.sin());
+            let mut wish_dir = fwd_xz * move_y + right_xz * move_x;
+            let len = wish_dir.length();
+            if len > 1e-4 {
+                if len > 1.0 {
+                    wish_dir /= len;
+                }
+                self.player.move_accel_mult = (self.player.move_accel_mult + 0.55 * dt).min(2.0);
+                let speed = BASE_MOVE_SPEED
+                    * (self.move_speed_pct / 100.0)
+                    * self.player.move_accel_mult
+                    * if sprint { SPRINT_MULT } else { 1.0 };
+                self.player.pos += wish_dir * speed * dt;
+            } else {
+                self.player.move_accel_mult = 1.0;
             }
-            // Se il movimento resta attivo (anche cambiando direzione), accelera fino a 2x
-            self.player.move_accel_mult = (self.player.move_accel_mult + 0.55 * dt).min(2.0);
-            let speed = BASE_MOVE_SPEED
-                * (self.move_speed_pct / 100.0)
-                * self.player.move_accel_mult
-                * if sprint { SPRINT_MULT } else { 1.0 };
-            self.player.pos += wish_dir * speed * dt;
-            self.player.facing_yaw = wish_dir.x.atan2(-wish_dir.z);
         } else {
-            self.player.move_accel_mult = 1.0;
+            // In 3ª persona: SX/DX ruota il personaggio, SU/GIÙ lo muove lungo il suo facing_yaw
+            // così ripartendo dopo il rilascio continua esattamente da dov'era orientato
+            if move_x.abs() > 1e-4 {
+                let rot_mult = self.rot_speed_pct / 100.0;
+                self.player.facing_yaw += move_x * 2.4 * rot_mult * dt;
+            }
+            if move_y.abs() > 1e-4 {
+                self.player.move_accel_mult = (self.player.move_accel_mult + 0.55 * dt).min(2.0);
+                let fwd = Vec3::new(
+                    self.player.facing_yaw.sin(),
+                    0.0,
+                    -self.player.facing_yaw.cos(),
+                );
+                let speed = BASE_MOVE_SPEED
+                    * (self.move_speed_pct / 100.0)
+                    * self.player.move_accel_mult
+                    * if sprint { SPRINT_MULT } else { 1.0 };
+                self.player.pos += fwd * move_y * speed * dt;
+            } else {
+                self.player.move_accel_mult = 1.0;
+            }
         }
 
         if jump && self.player.on_ground {
@@ -1516,6 +2057,7 @@ impl App {
         let mut reset_clicked = false;
         let mut exit_action: Option<bool> = None;
         let mut cancel_exit = false;
+        let mut sphere_subdiv_changed = false;
 
         let Some(gpu) = self.gpu.as_mut() else {
             return;
@@ -1546,9 +2088,12 @@ impl App {
         let mut instances = vec![SphereInstance {
             pos_and_radius: [0.0, 0.06, 0.0, 0.06],
             color: [0.95, 0.78, 0.25, 1.0],
+            yaw_and_pad: [0.0, 0.0, 0.0, 0.0],
         }];
+        let mut cyl_instances = Vec::new();
         let mut arrow_verts = Vec::new();
         if !self.camera.first_person {
+            let sphere_alpha = (self.sphere_alpha_pct / 100.0).clamp(0.1, 1.0);
             instances.push(SphereInstance {
                 pos_and_radius: [
                     self.player.pos.x,
@@ -1556,18 +2101,42 @@ impl App {
                     self.player.pos.z,
                     PLAYER_RADIUS,
                 ],
-                color: [0.15, 0.85, 0.95, 1.0],
+                color: [0.15, 0.85, 0.95, sphere_alpha],
+                yaw_and_pad: [self.player.facing_yaw, 0.0, 0.0, 0.0],
             });
             let nose_dir = Vec3::new(
                 self.player.facing_yaw.sin(),
                 0.0,
                 -self.player.facing_yaw.cos(),
             );
-            let nose_pos = self.player.pos + nose_dir * (PLAYER_RADIUS * 0.9);
-            instances.push(SphereInstance {
-                pos_and_radius: [nose_pos.x, nose_pos.y, nose_pos.z, 0.08],
+            let nose_radius = NOSE_RADIUS;
+            let nose_protrusion = NOSE_PROTRUSION;
+            let nose_start = self.player.pos;
+            let cap_len = 0.015_f32;
+            let nose_body_end =
+                self.player.pos + nose_dir * (PLAYER_RADIUS + nose_protrusion - cap_len);
+            let nose_tip = self.player.pos + nose_dir * (PLAYER_RADIUS + nose_protrusion);
+            cyl_instances.push(CylinderInstance {
+                start_and_radius: [nose_start.x, nose_start.y, nose_start.z, nose_radius],
+                end_and_pad: [nose_body_end.x, nose_body_end.y, nose_body_end.z, 0.0],
                 color: [1.0, 0.45, 0.15, 1.0],
             });
+            // Tappo frontale in grigio scuro (senza z-fighting con il corpo arancione)
+            cyl_instances.push(CylinderInstance {
+                start_and_radius: [
+                    nose_body_end.x,
+                    nose_body_end.y,
+                    nose_body_end.z,
+                    nose_radius,
+                ],
+                end_and_pad: [nose_tip.x, nose_tip.y, nose_tip.z, 0.0],
+                color: [0.18, 0.20, 0.24, 1.0],
+            });
+            gpu.queue.write_buffer(
+                &gpu.cylinder_instance_buffer,
+                0,
+                bytemuck::cast_slice(&cyl_instances),
+            );
             arrow_verts = build_direction_arrow(&self.player);
             gpu.queue.write_buffer(
                 &gpu.arrow_vertex_buffer,
@@ -1635,6 +2204,12 @@ impl App {
                                     "L: ({:+.2}, {:+.2})  R: ({:+.2}, {:+.2})",
                                     lx, ly, rx, ry
                                 ));
+                                ui.small(format!(
+                                    "Gyro: ({}, {}, {})",
+                                    raw_pad_state.motion.gyro[0],
+                                    raw_pad_state.motion.gyro[1],
+                                    raw_pad_state.motion.gyro[2]
+                                ));
                             }
                             ui.label(format!(
                                 "Pos: ({:.2}, {:.2}, {:.2}) | Accel: {:.2}x",
@@ -1650,6 +2225,7 @@ impl App {
                                 self.camera.roll.to_degrees()
                             ));
                             ui.checkbox(&mut self.swap_sticks, "Inverti stick (SX <-> DX)");
+                            ui.checkbox(&mut self.gyro_aim, "Giroscopio visuale (Gyro)");
                             ui.checkbox(&mut self.show_joystick_widget, "Mostra joystick (basso SX)");
                             ui.add(
                                 egui::Slider::new(&mut self.move_speed_pct, 10.0..=150.0)
@@ -1660,6 +2236,21 @@ impl App {
                             ui.add(
                                 egui::Slider::new(&mut self.rot_speed_pct, 10.0..=150.0)
                                     .text("Rotazione")
+                                    .suffix("%")
+                                    .step_by(1.0),
+                            );
+                            if ui
+                                .add(
+                                    egui::Slider::new(&mut self.sphere_subdiv, 2..=20)
+                                        .text("Faccette (low-poly)"),
+                                )
+                                .changed()
+                            {
+                                sphere_subdiv_changed = true;
+                            }
+                            ui.add(
+                                egui::Slider::new(&mut self.sphere_alpha_pct, 10.0..=100.0)
+                                    .text("Opacità sfera")
                                     .suffix("%")
                                     .step_by(1.0),
                             );
@@ -1730,6 +2321,7 @@ impl App {
                                 ui.label("• Pos (X, Y, Z): posizione 3D del pallino (X = Est/Ovest, Y = Altezza, Z = Nord/Sud).");
                                 ui.label("• Yaw / Pitch / Roll: orientamento camera in gradi (Pitch in 3ª persona limitato 3°–98°).");
                                 ui.label("• Inverti stick (SX <-> DX): scambia lo stick di movimento con quello della visuale.");
+                                ui.label("• Giroscopio visuale (Gyro): ruota Yaw/Pitch inclinando il DualSense (scalato da Rotazione).");
                                 ui.label("• Mostra joystick (basso SX): attiva/disattiva il controller stilizzato in basso a sinistra.");
                                 ui.label("• Velocità / Rotazione (10%–150%): moltiplicatori della velocità di movimento e rotazione.");
                                 ui.label("• Badge Vista (Verde / Rosso): Verde = 1ª Persona (FPS), Rosso = 3ª Persona.");
@@ -1751,6 +2343,16 @@ impl App {
                     });
             }
 
+            egui::Area::new(egui::Id::new("minimap_square"))
+                .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-12.0, -12.0))
+                .show(ctx, |ui| {
+                    egui::Frame::popup(ui.style())
+                        .fill(egui::Color32::from_rgba_unmultiplied(15, 18, 24, 210))
+                        .show(ui, |ui| {
+                            draw_minimap_square(ui, &self.player);
+                        });
+                });
+
             if self.show_exit_confirm {
                 egui::Window::new("Conferma uscita")
                     .collapsible(false)
@@ -1761,13 +2363,13 @@ impl App {
                         ui.small("~/Downloads/rust_joystick_state.json");
                         ui.add_space(8.0);
                         ui.horizontal(|ui| {
-                            if ui.button("Sì (Salva ed esci)").clicked() {
+                            if ui.button("Sì [S] (Salva ed esci)").clicked() {
                                 exit_action = Some(true);
                             }
-                            if ui.button("No (Esci senza salvare)").clicked() {
+                            if ui.button("No [N] (Esci senza salvare)").clicked() {
                                 exit_action = Some(false);
                             }
-                            if ui.button("Cancella").clicked() {
+                            if ui.button("Cancella [Esc]").clicked() {
                                 cancel_exit = true;
                             }
                         });
@@ -1843,7 +2445,25 @@ impl App {
                 pass.draw(0..arrow_verts.len() as u32, 0..1);
             }
 
-            // 3. Pallino e marker origine
+            // 3. Cilindretto direzionale (disegnato prima della sfera per renderlo visibile in trasparenza)
+            if !cyl_instances.is_empty() {
+                pass.set_pipeline(&gpu.cylinder_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.cylinder_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.cylinder_instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.cylinder_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint16,
+                );
+                // Corpo arancione (istanza 0): solo pareti, senza tappo superiore piatto
+                pass.draw_indexed(0..gpu.cylinder_open_index_count, 0, 0..1);
+                // Tappo grigio scuro (istanza 1): con tappo superiore
+                if cyl_instances.len() > 1 {
+                    pass.draw_indexed(0..gpu.cylinder_index_count, 0, 1..2);
+                }
+            }
+
+            // 4. Pallino (con alpha blending) e marker origine
             pass.set_pipeline(&gpu.sphere_pipeline);
             pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
             pass.set_vertex_buffer(0, gpu.sphere_vertex_buffer.slice(..));
@@ -1890,6 +2510,11 @@ impl App {
         if save_clicked {
             self.save_state();
         }
+        if sphere_subdiv_changed {
+            if let Some(gpu) = self.gpu.as_mut() {
+                gpu.rebuild_sphere_mesh(self.sphere_subdiv);
+            }
+        }
         if reset_clicked {
             self.player = PlayerState::default();
         }
@@ -1917,7 +2542,11 @@ impl ApplicationHandler for App {
                     .create_window(attrs)
                     .expect("Impossibile creare la finestra"),
             );
-            self.gpu = Some(GpuState::new(window));
+            let mut gpu = GpuState::new(window);
+            if self.sphere_subdiv != default_sphere_subdiv() {
+                gpu.rebuild_sphere_mesh(self.sphere_subdiv);
+            }
+            self.gpu = Some(gpu);
         }
     }
 
@@ -1968,6 +2597,26 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event, .. } => {
                 let pressed = event.state == ElementState::Pressed;
                 if let PhysicalKey::Code(code) = event.physical_key {
+                    if self.show_exit_confirm {
+                        if pressed && !event.repeat {
+                            match code {
+                                KeyCode::KeyS => {
+                                    self.save_state();
+                                    self.show_exit_confirm = false;
+                                    self.should_exit = true;
+                                }
+                                KeyCode::KeyN => {
+                                    self.show_exit_confirm = false;
+                                    self.should_exit = true;
+                                }
+                                KeyCode::Escape => {
+                                    self.show_exit_confirm = false;
+                                }
+                                _ => {}
+                            }
+                        }
+                        return;
+                    }
                     match code {
                         KeyCode::KeyW | KeyCode::ArrowUp => self.input.forward = pressed,
                         KeyCode::KeyS | KeyCode::ArrowDown => self.input.backward = pressed,
