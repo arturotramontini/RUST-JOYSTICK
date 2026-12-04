@@ -135,6 +135,8 @@ struct SavedState {
     show_grid: bool,
     #[serde(default = "default_true")]
     show_compass: bool,
+    #[serde(default = "default_true")]
+    show_arrow: bool,
     #[serde(default = "default_speed_pct")]
     move_speed_pct: f32,
     #[serde(default = "default_speed_pct")]
@@ -544,63 +546,55 @@ fn build_ground_grid(half_cells: i32, step: f32) -> Vec<LineVertex> {
 //
 //blk
 //--------------------------------------
-fn build_direction_arrow(player: &PlayerState, show_compass: bool) -> Vec<LineVertex> {
+fn build_direction_arrow(
+    player: &PlayerState,
+    show_arrow: bool,
+    show_compass: bool,
+) -> Vec<LineVertex> {
     let fwd = Vec3::new(player.facing_yaw.sin(), 0.0, -player.facing_yaw.cos());
     let right = Vec3::new(player.facing_yaw.cos(), 0.0, player.facing_yaw.sin());
 
     let arrow_col = [1.0, 0.85, 0.15, 1.0];
-    let ground_col = [1.0, 0.55, 0.15, 0.75];
 
-    let mut verts = Vec::with_capacity(16);
+    let mut verts = Vec::with_capacity(64);
 
-    let push_arrow_at_y = |verts: &mut Vec<LineVertex>, y: f32, start_offset: f32, len: f32, col: [f32; 4]| {
-        let base = Vec3::new(player.pos.x, y, player.pos.z) + fwd * start_offset;
-        let tip = Vec3::new(player.pos.x, y, player.pos.z) + fwd * len;
+    // Unica freccia direzionale all'altezza del naso
+    if show_arrow {
+        let y = player.pos.y + NOSE_BASE_OFFSET_Y;
+        let base = Vec3::new(player.pos.x, y, player.pos.z) + fwd * (PLAYER_RADIUS + NOSE_PROTRUSION);
+        let tip = Vec3::new(player.pos.x, y, player.pos.z) + fwd * 1.05;
         let head_len = 0.26;
         let head_w = 0.16;
         let left_wing = tip - fwd * head_len - right * head_w;
         let right_wing = tip - fwd * head_len + right * head_w;
 
-        // Asta principale
         verts.push(LineVertex {
             world_pos: base.to_array(),
-            color: col,
+            color: arrow_col,
         });
         verts.push(LineVertex {
             world_pos: tip.to_array(),
-            color: col,
+            color: arrow_col,
         });
-        // Punta sinistra
         verts.push(LineVertex {
             world_pos: tip.to_array(),
-            color: col,
+            color: arrow_col,
         });
         verts.push(LineVertex {
             world_pos: left_wing.to_array(),
-            color: col,
+            color: arrow_col,
         });
-        // Punta destra
         verts.push(LineVertex {
             world_pos: tip.to_array(),
-            color: col,
+            color: arrow_col,
         });
         verts.push(LineVertex {
             world_pos: right_wing.to_array(),
-            color: col,
+            color: arrow_col,
         });
-    };
+    }
 
-    // Freccia all'altezza del naso + proiezione sul piano Y=0.02
-    push_arrow_at_y(
-        &mut verts,
-        player.pos.y + NOSE_BASE_OFFSET_Y,
-        PLAYER_RADIUS + NOSE_PROTRUSION,
-        1.05,
-        arrow_col,
-    );
-    push_arrow_at_y(&mut verts, 0.02, 0.0, 1.05, ground_col);
-
-    // Bussolina stilizzata intorno al pallino sul piano Y=0.025 (N=-Z, E=+X, S=+Z, W=-X)
+    // Bussolina stilizzata intorno al cubo sul piano Y=0.025 (N=-Z, E=+X, S=+Z, W=-X)
     if show_compass {
         append_mini_compass(&mut verts, player.pos);
     }
@@ -1253,7 +1247,6 @@ struct GpuState {
     sphere_instance_buffer: wgpu::Buffer,
 
     cylinder_pipeline: wgpu::RenderPipeline,
-    cylinder_pipeline_cw: wgpu::RenderPipeline,
     cylinder_vertex_buffer: wgpu::Buffer,
     cylinder_index_buffer: wgpu::Buffer,
     cylinder_index_count: u32,
@@ -1512,52 +1505,6 @@ impl GpuState {
                 cull_mode: Some(wgpu::Face::Back),
                 ..Default::default()
             },
-            depth_stencil: depth_stencil.clone(),
-            multisample: wgpu::MultisampleState {
-                count: MSAA_SAMPLE_COUNT,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
-            multiview: None,
-            cache: None,
-        });
-
-        let cylinder_pipeline_cw = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("cylinder_pipeline_cw"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_cylinder"),
-                buffers: &[
-                    wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<MeshVertex>() as wgpu::BufferAddress,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
-                    },
-                    wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<CylinderInstance>() as wgpu::BufferAddress,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x4],
-                    },
-                ],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_sphere"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: config.format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Cw,
-                cull_mode: Some(wgpu::Face::Back),
-                ..Default::default()
-            },
             depth_stencil,
             multisample: wgpu::MultisampleState {
                 count: MSAA_SAMPLE_COUNT,
@@ -1663,7 +1610,6 @@ impl GpuState {
             sphere_index_count,
             sphere_instance_buffer,
             cylinder_pipeline,
-            cylinder_pipeline_cw,
             cylinder_vertex_buffer,
             cylinder_index_buffer,
             cylinder_index_count,
@@ -1833,12 +1779,13 @@ struct App {
     prev_triangle: bool,
     prev_circle: bool,
     prev_cross: bool,
+    prev_create: bool,
     swap_sticks: bool,
     gyro_aim: bool,
     show_joystick_widget: bool,
     show_grid: bool,
     show_compass: bool,
-    flip_nose_winding: bool,
+    show_arrow: bool,
     show_help: bool,
     move_speed_pct: f32,
     rot_speed_pct: f32,
@@ -1860,6 +1807,7 @@ impl App {
         let mut show_joystick_widget = true;
         let mut show_grid = true;
         let mut show_compass = true;
+        let mut show_arrow = true;
         let mut move_speed_pct = 100.0_f32;
         let mut rot_speed_pct = 100.0_f32;
         let mut sphere_alpha_pct = default_sphere_alpha_pct();
@@ -1881,6 +1829,7 @@ impl App {
                     show_joystick_widget = saved.show_joystick_widget;
                     show_grid = saved.show_grid;
                     show_compass = saved.show_compass;
+                    show_arrow = saved.show_arrow;
                     move_speed_pct = saved.move_speed_pct.clamp(10.0, 150.0);
                     rot_speed_pct = saved.rot_speed_pct.clamp(10.0, 150.0);
                     sphere_alpha_pct = saved.sphere_alpha_pct.clamp(0.0, 100.0);
@@ -1907,12 +1856,13 @@ impl App {
             prev_triangle: false,
             prev_circle: false,
             prev_cross: false,
+            prev_create: false,
             swap_sticks,
             gyro_aim,
             show_joystick_widget,
             show_grid,
             show_compass,
-            flip_nose_winding: false,
+            show_arrow,
             show_help: false,
             move_speed_pct,
             rot_speed_pct,
@@ -1960,6 +1910,7 @@ impl App {
             show_joystick_widget: self.show_joystick_widget,
             show_grid: self.show_grid,
             show_compass: self.show_compass,
+            show_arrow: self.show_arrow,
             move_speed_pct: self.move_speed_pct,
             rot_speed_pct: self.rot_speed_pct,
             sphere_alpha_pct: self.sphere_alpha_pct,
@@ -2049,6 +2000,10 @@ impl App {
             self.prev_cross = st.cross;
             self.prev_triangle = st.triangle;
             self.prev_circle = st.circle;
+            if st.create_button && !self.prev_create {
+                self.reset_view();
+            }
+            self.prev_create = st.create_button;
 
             // Mira fine tramite giroscopio integrato DualSense (Yaw, Pitch e Roll)
             if self.gyro_aim {
@@ -2206,6 +2161,7 @@ impl App {
 
         let mut save_clicked = false;
         let mut reset_clicked = false;
+        let mut reset_view_clicked = false;
         let mut exit_action: Option<bool> = None;
         let mut cancel_exit = false;
 
@@ -2298,12 +2254,14 @@ impl App {
                 0,
                 bytemuck::cast_slice(&cyl_instances),
             );
-            arrow_verts = build_direction_arrow(&self.player, self.show_compass);
-            gpu.queue.write_buffer(
-                &gpu.arrow_vertex_buffer,
-                0,
-                bytemuck::cast_slice(&arrow_verts),
-            );
+            arrow_verts = build_direction_arrow(&self.player, self.show_arrow, self.show_compass);
+            if !arrow_verts.is_empty() {
+                gpu.queue.write_buffer(
+                    &gpu.arrow_vertex_buffer,
+                    0,
+                    bytemuck::cast_slice(&arrow_verts),
+                );
+            }
             outline_verts =
                 build_body_outlines(&self.player, nose_start, nose_body_end, nose_tip, nose_radius);
             gpu.queue.write_buffer(
@@ -2411,11 +2369,8 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.checkbox(&mut self.show_grid, "Griglia");
                             ui.checkbox(&mut self.show_compass, "Bussola");
+                            ui.checkbox(&mut self.show_arrow, "Freccia");
                         });
-                        ui.checkbox(
-                            &mut self.flip_nose_winding,
-                            "Inverti verso facce naso (0/1)",
-                        );
                         ui.add_space(4.0);
                         ui.add(
                             egui::Slider::new(&mut self.move_speed_pct, 10.0..=150.0)
@@ -2466,6 +2421,9 @@ impl App {
                             }
                             if ui.button("Reset Pos").clicked() {
                                 reset_clicked = true;
+                            }
+                            if ui.button("Reset Vista").clicked() {
+                                reset_view_clicked = true;
                             }
                         });
                         ui.small(&self.last_save_status);
@@ -2623,11 +2581,7 @@ impl App {
 
             // 3. Cilindretto direzionale (disegnato prima del cubo per renderlo visibile in trasparenza)
             if !cyl_instances.is_empty() {
-                if self.flip_nose_winding {
-                    pass.set_pipeline(&gpu.cylinder_pipeline_cw);
-                } else {
-                    pass.set_pipeline(&gpu.cylinder_pipeline);
-                }
+                pass.set_pipeline(&gpu.cylinder_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
                 pass.set_vertex_buffer(0, gpu.cylinder_vertex_buffer.slice(..));
                 pass.set_vertex_buffer(1, gpu.cylinder_instance_buffer.slice(..));
@@ -2714,6 +2668,9 @@ impl App {
             self.player = PlayerState::default();
             self.camera.roll = 0.0;
         }
+        if reset_view_clicked {
+            self.reset_view();
+        }
         if cancel_exit {
             self.show_exit_confirm = false;
         }
@@ -2724,6 +2681,38 @@ impl App {
             self.show_exit_confirm = false;
             self.should_exit = true;
         }
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    fn reset_view(&mut self) {
+        let def = CameraState::default();
+        self.camera.yaw = def.yaw;
+        self.camera.pitch = if self.camera.first_person {
+            0.0
+        } else {
+            def.pitch
+        };
+        self.camera.roll = 0.0;
+        self.camera.clamp_pitch();
     }
 }
 
