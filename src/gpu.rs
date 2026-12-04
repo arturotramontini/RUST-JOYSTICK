@@ -1,0 +1,686 @@
+use std::sync::Arc;
+
+use glam::Mat4;
+use wgpu::util::DeviceExt;
+use winit::window::Window;
+
+use crate::geometry::{
+    build_cube, build_cylinder, build_dome_mesh, build_dot_sphere, build_ground_grid,
+    CameraUniform, CylinderInstance, LineVertex, MeshVertex, SphereInstance,
+};
+use crate::state::{
+    DOME_HEIGHT_Y, DOME_RADIUS_XZ, MAX_ARROW_VERTICES, MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES,
+    MAX_OUTLINE_VERTICES, MSAA_SAMPLE_COUNT,
+};
+
+pub struct GpuState {
+    pub game_window: Arc<Window>,
+    pub game_surface: wgpu::Surface<'static>,
+    pub game_config: wgpu::SurfaceConfiguration,
+    pub hud_window: Arc<Window>,
+    pub hud_surface: wgpu::Surface<'static>,
+    pub hud_config: wgpu::SurfaceConfiguration,
+
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    pub msaa_view: wgpu::TextureView,
+    pub depth_view: wgpu::TextureView,
+
+    pub camera_buffer: wgpu::Buffer,
+    pub camera_bind_group: wgpu::BindGroup,
+
+    pub line_pipeline: wgpu::RenderPipeline,
+    pub grid_vertex_buffer: wgpu::Buffer,
+    pub grid_vertex_count: u32,
+    pub arrow_vertex_buffer: wgpu::Buffer,
+    pub outline_vertex_buffer: wgpu::Buffer,
+
+    pub sphere_pipeline: wgpu::RenderPipeline,
+    pub sphere_vertex_buffer: wgpu::Buffer,
+    pub sphere_index_buffer: wgpu::Buffer,
+    pub sphere_index_count: u32,
+    pub sphere_instance_buffer: wgpu::Buffer,
+
+    pub cylinder_pipeline: wgpu::RenderPipeline,
+    pub cylinder_vertex_buffer: wgpu::Buffer,
+    pub cylinder_index_buffer: wgpu::Buffer,
+    pub cylinder_index_count: u32,
+    pub cylinder_open_index_count: u32,
+    pub cylinder_instance_buffer: wgpu::Buffer,
+
+    pub dome_pipeline: wgpu::RenderPipeline,
+    pub dome_vertex_buffer: wgpu::Buffer,
+    pub dome_index_buffer: wgpu::Buffer,
+    pub dome_index_count: u32,
+    pub dome_instance_buffer: wgpu::Buffer,
+    pub dome_wire_vertex_buffer: wgpu::Buffer,
+    pub dome_wire_vertex_count: u32,
+
+    pub dot_vertex_buffer: wgpu::Buffer,
+    pub dot_index_buffer: wgpu::Buffer,
+    pub dot_index_count: u32,
+    pub dot_instance_buffer: wgpu::Buffer,
+
+    pub egui_ctx: egui::Context,
+    pub egui_state: egui_winit::State,
+    pub egui_renderer: egui_wgpu::Renderer,
+}
+
+impl GpuState {
+    pub fn new(game_window: Arc<Window>, hud_window: Arc<Window>) -> Self {
+        let game_size = game_window.inner_size();
+        let hud_size = hud_window.inner_size();
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::all(),
+            ..Default::default()
+        });
+        let game_surface = instance
+            .create_surface(game_window.clone())
+            .expect("Impossibile creare la surface 3D wgpu");
+        let hud_surface = instance
+            .create_surface(hud_window.clone())
+            .expect("Impossibile creare la surface HUD wgpu");
+
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: Some(&game_surface),
+            force_fallback_adapter: false,
+        }))
+        .expect("Nessun adapter GPU trovato");
+
+        let (device, queue) = pollster::block_on(adapter.request_device(
+            &wgpu::DeviceDescriptor {
+                label: Some("device"),
+                required_features: wgpu::Features::empty(),
+                required_limits: wgpu::Limits::default(),
+                memory_hints: wgpu::MemoryHints::default(),
+            },
+            None,
+        ))
+        .expect("Impossibile creare device/queue wgpu");
+
+        let game_caps = game_surface.get_capabilities(&adapter);
+        let format = game_caps
+            .formats
+            .iter()
+            .copied()
+            .find(|f| f.is_srgb())
+            .unwrap_or(game_caps.formats[0]);
+
+        let game_config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            width: game_size.width.max(1),
+            height: game_size.height.max(1),
+            present_mode: wgpu::PresentMode::AutoVsync,
+            alpha_mode: game_caps.alpha_modes[0],
+            view_formats: vec![],
+            desired_maximum_frame_latency: 2,
+        };
+        game_surface.configure(&device, &game_config);
+
+        let hud_caps = hud_surface.get_capabilities(&adapter);
+        let hud_format = hud_caps
+            .formats
+            .iter()
+            .copied()
+            .find(|f| f.is_srgb())
+            .unwrap_or(hud_caps.formats[0]);
+        let hud_config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format: hud_format,
+            width: hud_size.width.max(1),
+            height: hud_size.height.max(1),
+            present_mode: wgpu::PresentMode::AutoVsync,
+            alpha_mode: hud_caps.alpha_modes[0],
+            view_formats: vec![],
+            desired_maximum_frame_latency: 2,
+        };
+        hud_surface.configure(&device, &hud_config);
+
+        let config = &game_config;
+        let msaa_view = Self::create_msaa_view(&device, config.format, config.width, config.height);
+        let depth_view = Self::create_depth_view(&device, config.width, config.height);
+
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
+        });
+
+        let camera_uniform = CameraUniform {
+            view_proj: Mat4::IDENTITY.to_cols_array_2d(),
+            camera_pos: [0.0, 2.0, 5.0, 1.0],
+        };
+        let camera_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("camera_buffer"),
+            contents: bytemuck::cast_slice(&[camera_uniform]),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+
+        let camera_bind_group_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("camera_bgl"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }],
+            });
+
+        let camera_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("camera_bg"),
+            layout: &camera_bind_group_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: camera_buffer.as_entire_binding(),
+            }],
+        });
+
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("pipeline_layout"),
+            bind_group_layouts: &[&camera_bind_group_layout],
+            push_constant_ranges: &[],
+        });
+
+        let depth_stencil = Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: true,
+            depth_compare: wgpu::CompareFunction::Less,
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        });
+
+        let line_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("line_pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_line"),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<LineVertex>() as wgpu::BufferAddress,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
+                }],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_line"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: config.format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::LineList,
+                ..Default::default()
+            },
+            depth_stencil: depth_stencil.clone(),
+            multisample: wgpu::MultisampleState {
+                count: MSAA_SAMPLE_COUNT,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview: None,
+            cache: None,
+        });
+
+        let sphere_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sphere_pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_sphere"),
+                buffers: &[
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<MeshVertex>() as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+                    },
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<SphereInstance>() as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x4],
+                    },
+                ],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_sphere"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: config.format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: Some(wgpu::Face::Back),
+                ..Default::default()
+            },
+            depth_stencil: depth_stencil.clone(),
+            multisample: wgpu::MultisampleState {
+                count: MSAA_SAMPLE_COUNT,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview: None,
+            cache: None,
+        });
+
+        let cylinder_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("cylinder_pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_cylinder"),
+                buffers: &[
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<MeshVertex>() as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+                    },
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<CylinderInstance>() as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x4],
+                    },
+                ],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_sphere"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: config.format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: Some(wgpu::Face::Back),
+                ..Default::default()
+            },
+            depth_stencil,
+            multisample: wgpu::MultisampleState {
+                count: MSAA_SAMPLE_COUNT,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview: None,
+            cache: None,
+        });
+
+        let dome_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("dome_pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_sphere"),
+                buffers: &[
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<MeshVertex>() as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+                    },
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<SphereInstance>() as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x4],
+                    },
+                ],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_dome"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: config.format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: MSAA_SAMPLE_COUNT,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview: None,
+            cache: None,
+        });
+
+        let grid_vertices = build_ground_grid(50, 1.0);
+        let grid_vertex_count = grid_vertices.len() as u32;
+        let grid_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("grid_vb"),
+            contents: bytemuck::cast_slice(&grid_vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+
+        let arrow_vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("arrow_vb"),
+            size: (std::mem::size_of::<LineVertex>() * MAX_ARROW_VERTICES) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let outline_vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("outline_vb"),
+            size: (std::mem::size_of::<LineVertex>() * MAX_OUTLINE_VERTICES) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let (sphere_verts, sphere_indices) = build_cube();
+        let sphere_index_count = sphere_indices.len() as u32;
+        let sphere_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("sphere_vb"),
+            contents: bytemuck::cast_slice(&sphere_verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let sphere_index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("sphere_ib"),
+            contents: bytemuck::cast_slice(&sphere_indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let sphere_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("sphere_instances"),
+            size: (std::mem::size_of::<SphereInstance>() * 16) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let (cyl_verts, cyl_indices, cylinder_open_index_count) = build_cylinder(4);
+        let cylinder_index_count = cyl_indices.len() as u32;
+        let cylinder_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("cylinder_vb"),
+            contents: bytemuck::cast_slice(&cyl_verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let cylinder_index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("cylinder_ib"),
+            contents: bytemuck::cast_slice(&cyl_indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let cylinder_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("cylinder_instances"),
+            size: (std::mem::size_of::<CylinderInstance>() * MAX_CYLINDER_INSTANCES) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let (dome_verts, dome_indices, dome_wire_verts) =
+            build_dome_mesh(DOME_RADIUS_XZ, DOME_HEIGHT_Y, 6, 16);
+        let dome_index_count = dome_indices.len() as u32;
+        let dome_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("dome_vb"),
+            contents: bytemuck::cast_slice(&dome_verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let dome_index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("dome_ib"),
+            contents: bytemuck::cast_slice(&dome_indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        // Colore vetri mezza cupola: #00404030
+        let dome_instance = SphereInstance {
+            pos_and_radius: [0.0, 0.0, 0.0, 1.0],
+            color: [0.0, 64.0 / 255.0, 64.0 / 255.0, 48.0 / 255.0],
+            yaw_and_pad: [0.0, 0.0, 0.0, 0.0],
+        };
+        let dome_instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("dome_instance"),
+            contents: bytemuck::cast_slice(&[dome_instance]),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let dome_wire_vertex_count = dome_wire_verts.len() as u32;
+        let dome_wire_vertex_buffer =
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("dome_wire_vb"),
+                contents: bytemuck::cast_slice(&dome_wire_verts),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+
+        let (dot_verts, dot_indices) = build_dot_sphere(10, 16);
+        let dot_index_count = dot_indices.len() as u32;
+        let dot_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("dot_vb"),
+            contents: bytemuck::cast_slice(&dot_verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let dot_index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("dot_ib"),
+            contents: bytemuck::cast_slice(&dot_indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let dot_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("dot_instances"),
+            size: (std::mem::size_of::<SphereInstance>() * MAX_DOT_INSTANCES) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let egui_ctx = egui::Context::default();
+        let egui_viewport_id = egui_ctx.viewport_id();
+        let egui_state = egui_winit::State::new(
+            egui_ctx.clone(),
+            egui_viewport_id,
+            &hud_window,
+            Some(hud_window.scale_factor() as f32),
+            None,
+            None,
+        );
+        let egui_renderer = egui_wgpu::Renderer::new(&device, hud_config.format, None, 1, false);
+
+        Self {
+            game_window,
+            game_surface,
+            game_config,
+            hud_window,
+            hud_surface,
+            hud_config,
+            device,
+            queue,
+            msaa_view,
+            depth_view,
+            camera_buffer,
+            camera_bind_group,
+            line_pipeline,
+            grid_vertex_buffer,
+            grid_vertex_count,
+            arrow_vertex_buffer,
+            outline_vertex_buffer,
+            sphere_pipeline,
+            sphere_vertex_buffer,
+            sphere_index_buffer,
+            sphere_index_count,
+            sphere_instance_buffer,
+            cylinder_pipeline,
+            cylinder_vertex_buffer,
+            cylinder_index_buffer,
+            cylinder_index_count,
+            cylinder_open_index_count,
+            cylinder_instance_buffer,
+            dome_pipeline,
+            dome_vertex_buffer,
+            dome_index_buffer,
+            dome_index_count,
+            dome_instance_buffer,
+            dome_wire_vertex_buffer,
+            dome_wire_vertex_count,
+            dot_vertex_buffer,
+            dot_index_buffer,
+            dot_index_count,
+            dot_instance_buffer,
+            egui_ctx,
+            egui_state,
+            egui_renderer,
+        }
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn create_msaa_view(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+    ) -> wgpu::TextureView {
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("msaa_tex"),
+            size: wgpu::Extent3d {
+                width: width.max(1),
+                height: height.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: MSAA_SAMPLE_COUNT,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        tex.create_view(&wgpu::TextureViewDescriptor::default())
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn create_depth_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("depth_tex"),
+            size: wgpu::Extent3d {
+                width: width.max(1),
+                height: height.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: MSAA_SAMPLE_COUNT,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        tex.create_view(&wgpu::TextureViewDescriptor::default())
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn resize_game(&mut self, width: u32, height: u32) {
+        if width == 0 || height == 0 {
+            return;
+        }
+        self.game_config.width = width;
+        self.game_config.height = height;
+        self.game_surface.configure(&self.device, &self.game_config);
+        self.msaa_view =
+            Self::create_msaa_view(&self.device, self.game_config.format, width, height);
+        self.depth_view = Self::create_depth_view(&self.device, width, height);
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn resize_hud(&mut self, width: u32, height: u32) {
+        if width == 0 || height == 0 {
+            return;
+        }
+        self.hud_config.width = width;
+        self.hud_config.height = height;
+        self.hud_surface.configure(&self.device, &self.hud_config);
+    }
+}
