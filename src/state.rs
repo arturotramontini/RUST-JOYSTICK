@@ -4,6 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+pub const APP_VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 pub const TARGET_FPS: u32 = 25;
 pub const FRAME_DURATION: Duration = Duration::from_millis(1000 / TARGET_FPS as u64); // 40 ms
 pub const ROLLING_WINDOW: usize = 25;

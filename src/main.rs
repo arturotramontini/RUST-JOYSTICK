@@ -29,7 +29,7 @@ use crate::state::{
     segment_hits_sphere, smooth_axis, spawn_disintegration_burst, spawn_enemy_on_dome,
     state_json_path, step_toward_delta, BurstParticle, CameraState, ControlDevice, DomeHitDot,
     Enemy, EnemyKind, InputState, LaserShot, MatchPhase, PlayerState, SavedState, SimpleRng,
-    BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, ENEMY_HIT_RADIUS, FRAME_DURATION, GRAVITY,
+    APP_VERSION, BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, ENEMY_HIT_RADIUS, FRAME_DURATION, GRAVITY,
     JUMP_SPEED, LASER_SPEED, MAST_RADIUS, MAX_ACTIVE_ENEMIES, MAX_CYLINDER_INSTANCES,
     MAX_DOT_INSTANCES, MAX_ZOOM_DIST, MIN_NOSE_PITCH_RAD, MIN_ZOOM_DIST, ROLLING_WINDOW,
     TARGET_FPS,
@@ -1606,7 +1606,7 @@ impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.gpu.is_none() {
             let hud_attrs = Window::default_attributes()
-                .with_title("RUST-JOYSTICK — Controlli & Telemetria")
+                .with_title(format!("RUST-JOYSTICK {} — Controlli & Telemetria", APP_VERSION))
                 .with_inner_size(LogicalSize::new(395.0, 760.0))
                 .with_position(LogicalPosition::new(30.0, 60.0));
             let hud_window = Arc::new(
@@ -1616,7 +1616,7 @@ impl ApplicationHandler for App {
             );
 
             let game_attrs = Window::default_attributes()
-                .with_title("RUST-JOYSTICK — Area Gioco 3D (25 FPS)")
+                .with_title(format!("RUST-JOYSTICK {} — Area Gioco 3D (25 FPS)", APP_VERSION))
                 .with_inner_size(LogicalSize::new(960.0, 760.0))
                 .with_position(LogicalPosition::new(440.0, 60.0));
             let game_window = Arc::new(

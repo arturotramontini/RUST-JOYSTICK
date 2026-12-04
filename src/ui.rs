@@ -3,7 +3,7 @@ use glam::Vec3;
 
 use crate::state::{
     ray_hit_dome, CameraState, ControlDevice, Enemy, EnemyKind, LaserShot, MatchPhase, PlayerState,
-    BARRIER_RADIUS, MAX_ACTIVE_ENEMIES, TARGET_FPS,
+    APP_VERSION, BARRIER_RADIUS, MAX_ACTIVE_ENEMIES, TARGET_FPS,
 };
 
 #[derive(Default)]
@@ -515,38 +515,51 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
     if *state.show_help {
         let mut open = *state.show_help;
-        egui::Window::new("Help — Comandi e HUD (H)")
+        egui::Window::new(format!("Help — Guida completa {} (H)", APP_VERSION))
             .open(&mut open)
             .resizable(true)
-            .default_width(350.0)
+            .default_width(370.0)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical()
-                    .max_height(460.0)
+                    .max_height(500.0)
                     .show(ui, |ui| {
-                        ui.heading("Comandi DualSense");
-                        ui.label("• Stick SX (laterale): ruota la visione del mondo (piano, cupola, personaggio).");
-                        ui.label("• Stick DX: laterale ruota il personaggio, su/giù regola l'alzo cannone (0°–89°, invertibile dal pannello).");
-                        ui.label("• R1: raffiche continue di laser rosso (#ff0000ff).");
-                        ui.label("• L2 / R2: Zoom avanti/indietro in 3ª persona (0.5 m – 130 m).");
-                        ui.label("• X (Croce): Salto verticale | △ (Triangolo): 1ª/3ª Persona.");
-                        ui.label("• Create: Reset Vista | O (Cerchio): Reset Posizione.");
+                        ui.heading("Torretta 1 / 2 Giocatori");
+                        ui.label("• Due cannoni sovrapposti sul tubo verticale centrale:");
+                        ui.label("  - Giocatore 1 (sotto, alzo max 65°): laser rosso, mirino verde.");
+                        ui.label("  - Giocatore 2 (sopra, alzo max 89°): laser e mirino ciano.");
+                        ui.label("• Scegli un dispositivo nei riquadri Giocatore 1 / 2 (Nessuno, Joystick 1/2, Mouse, Tastiera) con controllo anti-accavallamento.");
+                        ui.label("• Raggio mirino: On/Off solo dalla checkbox nel riquadro del giocatore. Quando aggancia un nemico (LOCK), la torretta lo insegue automaticamente con doppio cerchio 3D.");
                         ui.add_space(6.0);
 
-                        ui.heading("Tastiera e Mouse (finestra 3D)");
-                        ui.label("• Mouse SX / Spazio (tenuto premuto): raffiche continue laser rosso.");
-                        ui.label("• Mouse Centrale (premuto + laterale): ruota la visione del mondo.");
-                        ui.label("• Mouse DX (premuto + movimento): rotazione + alzo cannone (0°–89°).");
-                        ui.label("• W/S o ↑/↓ (e Q/E): pitch cannone (0°–89°) | A/D o ←/→: rotazione personaggio.");
-                        ui.label("• Shift + Frecce / WASD: ruota e inclina la visione del mondo (anche la minimappa).");
-                        ui.label("• Rotellina Mouse: Zoom | V/C: 1ª/3ª | R: Reset | H: Help | Esc: Esci.");
+                        ui.heading("Nemici, Barriera e Partita");
+                        ui.label("• Fino a 6 nemici attivi in ondate casuali (1–3 alla volta), più scuri vicino alla camera e più chiari lontano:");
+                        ui.label("  - Sonda (sfera arancione, veloce): 150 pt");
+                        ui.label("  - Caccia (ottaedro magenta, medio): 100 pt");
+                        ui.label("  - Corazzato (cubo indaco, lento): 200 pt");
+                        ui.label("• Cupola protezione interna (4.5 m): disintegra chi si avvicina troppo (mostra/nascondi in rosa dal pannello).");
+                        ui.label("• Countdown (10–300 s): premi \"Avvia / Nuova partita\" per partire da zero; allo 00:00 appare il vincitore nella finestra 3D. \"Azzera punteggi\" (in FPS) azzera e riparte.");
                         ui.add_space(6.0);
 
-                        ui.heading("Pannello Controlli");
-                        ui.label("• Raggio verde mirino: on/off gestito solo dalla checkbox in questo pannello.");
-                        ui.label("• FPS & Calcolo frame: 25 Hz fissi (budget 40 ms) e tempo di calcolo.");
-                        ui.label("• Opacità cubo (0%–100%) / Opacità naso (10%–100%).");
-                        ui.label("• Griglia / Bussola / Freccia / Mostra joystick: on/off separati.");
+                        ui.heading("Comandi Cannone (per dispositivo)");
+                        ui.label("• Mouse: DX premuto + movimento = rotazione/alzo diretto | SX = sparo continuo.");
+                        ui.label("• Tastiera: A/D o ←/→ = rotazione | W/S, ↑/↓, Q/E = alzo | Spazio / F = sparo continuo.");
+                        ui.label("• DualSense (Joystick 1): Stick DX = rotazione + alzo (invertibile) | R1 = sparo | X = salto.");
+                        ui.add_space(6.0);
+
+                        ui.heading("Vista Mondo & Scorciatoie");
+                        ui.label("• Stick SX (laterale) / Mouse Centrale + laterale: ruota mondo e minimappa.");
+                        ui.label("• Shift + Frecce / WASD: ruota e inclina la vista del mondo.");
+                        ui.label("• Rotellina Mouse / L2–R2: Zoom in 3ª persona (0.5 m – 130 m).");
+                        ui.label("• V / C / △: 1ª/3ª Persona | Create: Reset Vista | R / ○: Reset Posizione.");
+                        ui.label("• H: apri/chiudi Help | Esc: conferma uscita (S salva, N esci, Esc annulla).");
+                        ui.add_space(6.0);
+
+                        ui.heading("Pannelli, Minimappa & Audio");
+                        ui.label("• Riquadri minimizzabili: FPS & Telemetria, Countdown, Giocatore 1/2, Audio.");
+                        ui.label("• Audio: on/off, volume 0–100%, 4 esplosioni casuali + scarica barriera e pulsanti Test.");
+                        ui.label("• Slider: Velocità, Rotazione, Sensibilità mouse, Opacità cubo/naso, Torretta e cannone (1x–5x).");
+                        ui.label("• Finestra GPU 3D: punteggi/countdown in alto a SX; minimappa radar rotante in basso a DX (nemici, burst laser, crocette e cerchi LOCK).");
                     });
             });
         *state.show_help = open;
