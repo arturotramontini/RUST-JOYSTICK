@@ -111,7 +111,8 @@ struct CylinderInstance {
 @vertex
 fn vs_cylinder(v: MeshVertexInput, inst: CylinderInstance) -> MeshVertexOutput {
     let start_pos = inst.start_and_radius.xyz;
-    let r_start = inst.start_and_radius.w;
+    let is_solid_shaded = inst.start_and_radius.w < 0.0;
+    let r_start = abs(inst.start_and_radius.w);
     let end_pos = inst.end_and_pad.xyz;
     let is_emissive = inst.end_and_pad.w < 0.0;
     let raw_r_end = abs(inst.end_and_pad.w);
@@ -139,10 +140,12 @@ fn vs_cylinder(v: MeshVertexInput, inst: CylinderInstance) -> MeshVertexOutput {
         tangent * v.local_normal.x + dir * adj_ny + bitangent * v.local_normal.z
     );
 
-    // Colore distinto per ciascuna delle 6 facce del naso, oppure colore pieno emissivo (laser)
+    // Colore distinto per ciascuna delle 6 facce del naso, pieno illuminato (tubo/G2) o emissivo (laser)
     var face_rgb = inst.color.rgb;
     if (is_emissive) {
         world_normal = normalize(vec3<f32>(-0.65, 0.85, 0.45));
+    } else if (is_solid_shaded) {
+        face_rgb = inst.color.rgb;
     } else if (inst.color.r > 0.5) {
         // Corpo (parallelepipedo)
         if (v.local_normal.z > 0.5) {

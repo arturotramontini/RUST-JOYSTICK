@@ -397,49 +397,40 @@ pub fn build_direction_arrow(
     player: &PlayerState,
     show_arrow: bool,
     show_compass: bool,
+    active_slots: [bool; 2],
 ) -> Vec<LineVertex> {
-    let fwd = player.nose_dir();
-    let right = fwd.cross(Vec3::Y).normalize_or_zero();
+    let mut verts = Vec::with_capacity(80);
 
-    let arrow_col = [1.0, 0.85, 0.15, 1.0];
-
-    let mut verts = Vec::with_capacity(64);
-
-    // Unica freccia direzionale allineata all'alzo del naso
+    // Frecce direzionali allineate all'alzo dei due cannoni attivi (G1 giallo, G2 ciano)
     if show_arrow {
         let s = player.scale;
-        let nose_base = player.nose_base();
-        let base = player.nose_tip();
-        let tip = nose_base + fwd * (1.05 * s);
-        let head_len = 0.26 * s;
-        let head_w = 0.16 * s;
-        let left_wing = tip - fwd * head_len - right * head_w;
-        let right_wing = tip - fwd * head_len + right * head_w;
+        let colors = [[1.0, 0.85, 0.15, 1.0], [0.20, 0.90, 1.0, 1.0]];
+        for slot in 0..2 {
+            if !active_slots[slot] {
+                continue;
+            }
+            let fwd = player.cannon_dir(slot);
+            let right = fwd.cross(Vec3::Y).normalize_or_zero();
+            let arrow_col = colors[slot];
+            let nose_base = player.cannon_base(slot);
+            let base = player.cannon_tip(slot);
+            let tip = nose_base + fwd * (1.05 * s);
+            let head_len = 0.26 * s;
+            let head_w = 0.16 * s;
+            let left_wing = tip - fwd * head_len - right * head_w;
+            let right_wing = tip - fwd * head_len + right * head_w;
 
-        verts.push(LineVertex {
-            world_pos: base.to_array(),
-            color: arrow_col,
-        });
-        verts.push(LineVertex {
-            world_pos: tip.to_array(),
-            color: arrow_col,
-        });
-        verts.push(LineVertex {
-            world_pos: tip.to_array(),
-            color: arrow_col,
-        });
-        verts.push(LineVertex {
-            world_pos: left_wing.to_array(),
-            color: arrow_col,
-        });
-        verts.push(LineVertex {
-            world_pos: tip.to_array(),
-            color: arrow_col,
-        });
-        verts.push(LineVertex {
-            world_pos: right_wing.to_array(),
-            color: arrow_col,
-        });
+            for (a, b) in [(base, tip), (tip, left_wing), (tip, right_wing)] {
+                verts.push(LineVertex {
+                    world_pos: a.to_array(),
+                    color: arrow_col,
+                });
+                verts.push(LineVertex {
+                    world_pos: b.to_array(),
+                    color: arrow_col,
+                });
+            }
+        }
     }
 
     // Bussolina stilizzata intorno al cubo sul piano Y=0.025 (N=-Z, E=+X, S=+Z, W=-X)
@@ -611,19 +602,13 @@ pub fn append_mini_compass(verts: &mut Vec<LineVertex>, center: Vec3, scale: f32
 //--------------------------------------
 pub fn build_body_outlines(
     player: &PlayerState,
-    nose_start: Vec3,
-    nose_body_end: Vec3,
-    nose_tip: Vec3,
+    cannons: &[(Vec3, Vec3, Vec3)],
     nose_radius: f32,
 ) -> Vec<LineVertex> {
-    let mut verts = Vec::with_capacity(64);
+    let mut verts = Vec::with_capacity(128);
     let edge_col = [0.06, 0.08, 0.12, 0.95];
 
-    let c = player.facing_yaw.cos();
-    let s = player.facing_yaw.sin();
-    let rot_y = |v: Vec3| Vec3::new(v.x * c - v.z * s, v.y, v.x * s + v.z * c);
-
-    // 1. Contorni dello scafo (12 spigoli, altezza dimezzata, leggermente scostati per evitare z-fighting)
+    // 1. Contorni dello scafo base (fisso, sostiene il tubo verticale centrale e i 2 cannoni)
     let pad = 0.002 * player.scale;
     let h = player.radius() + pad;
     let hy = player.half_height() + pad;
@@ -653,50 +638,52 @@ pub fn build_body_outlines(
     ];
     for (i0, i1) in cube_edges {
         verts.push(LineVertex {
-            world_pos: (player.pos + rot_y(corners[i0])).to_array(),
+            world_pos: (player.pos + corners[i0]).to_array(),
             color: edge_col,
         });
         verts.push(LineVertex {
-            world_pos: (player.pos + rot_y(corners[i1])).to_array(),
+            world_pos: (player.pos + corners[i1]).to_array(),
             color: edge_col,
         });
     }
 
-    // 2. Contorni del parallelepipedo + piramide tronca (stessa base destrorsa di vs_cylinder)
-    let dir = (nose_tip - nose_start).normalize_or_zero();
-    let up_ref = if dir.y.abs() > 0.92 { Vec3::Z } else { Vec3::Y };
-    let tangent = dir.cross(up_ref).normalize_or_zero();
-    let bitangent = tangent.cross(dir);
-    let ring_pts = |center: Vec3, r: f32| -> [Vec3; 4] {
-        let mut pts = [Vec3::ZERO; 4];
-        for (i, pt) in pts.iter_mut().enumerate() {
-            let a = std::f32::consts::FRAC_PI_4 + (i as f32) * std::f32::consts::FRAC_PI_2;
-            *pt = center + (tangent * a.cos() + bitangent * a.sin()) * r;
-        }
-        pts
-    };
+    // 2. Contorni di ciascun cannone (parallelepipedo + piramide tronca)
+    for &(nose_start, nose_body_end, nose_tip) in cannons {
+        let dir = (nose_tip - nose_start).normalize_or_zero();
+        let up_ref = if dir.y.abs() > 0.92 { Vec3::Z } else { Vec3::Y };
+        let tangent = dir.cross(up_ref).normalize_or_zero();
+        let bitangent = tangent.cross(dir);
+        let ring_pts = |center: Vec3, r: f32| -> [Vec3; 4] {
+            let mut pts = [Vec3::ZERO; 4];
+            for (i, pt) in pts.iter_mut().enumerate() {
+                let a = std::f32::consts::FRAC_PI_4 + (i as f32) * std::f32::consts::FRAC_PI_2;
+                *pt = center + (tangent * a.cos() + bitangent * a.sin()) * r;
+            }
+            pts
+        };
 
-    let r0 = ring_pts(nose_start, nose_radius + pad);
-    let r1 = ring_pts(nose_body_end, nose_radius + pad);
-    let r2 = ring_pts(nose_tip, nose_radius * 0.45 + pad);
+        let r0 = ring_pts(nose_start, nose_radius + pad);
+        let r1 = ring_pts(nose_body_end, nose_radius + pad);
+        let r2 = ring_pts(nose_tip, nose_radius * 0.45 + pad);
 
-    for i in 0..4 {
-        let j = (i + 1) % 4;
-        for (p0, p1) in [
-            (r0[i], r0[j]),
-            (r1[i], r1[j]),
-            (r2[i], r2[j]),
-            (r0[i], r1[i]),
-            (r1[i], r2[i]),
-        ] {
-            verts.push(LineVertex {
-                world_pos: p0.to_array(),
-                color: edge_col,
-            });
-            verts.push(LineVertex {
-                world_pos: p1.to_array(),
-                color: edge_col,
-            });
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            for (p0, p1) in [
+                (r0[i], r0[j]),
+                (r1[i], r1[j]),
+                (r2[i], r2[j]),
+                (r0[i], r1[i]),
+                (r1[i], r2[i]),
+            ] {
+                verts.push(LineVertex {
+                    world_pos: p0.to_array(),
+                    color: edge_col,
+                });
+                verts.push(LineVertex {
+                    world_pos: p1.to_array(),
+                    color: edge_col,
+                });
+            }
         }
     }
 

@@ -12,9 +12,11 @@ pub const PLAYER_RADIUS: f32 = 0.125;
 pub const PLAYER_HALF_HEIGHT: f32 = PLAYER_RADIUS * 0.5;
 pub const NOSE_RADIUS: f32 = 0.04;
 pub const NOSE_PROTRUSION: f32 = 0.32;
-// Altezza asse del naso sopra il centro dello scafo: faccia superiore + metà altezza prisma + 8mm stacco
+// Altezza asse del cannone inferiore sopra il centro dello scafo + distanza al cannone superiore
 pub const NOSE_BASE_OFFSET_Y: f32 =
     PLAYER_HALF_HEIGHT + NOSE_RADIUS * std::f32::consts::FRAC_1_SQRT_2 + 0.008;
+pub const CANNON_SPACING_Y: f32 = 0.35; // Distanza verticale tra cannone 1 (sotto) e 2 (sopra) a scala 1x
+pub const MAST_RADIUS: f32 = 0.024;
 pub const MIN_ZOOM_DIST: f32 = 0.5;
 pub const MAX_ZOOM_DIST: f32 = 60.0;
 pub const EYE_HEIGHT: f32 = 1.65;
@@ -26,8 +28,8 @@ pub const BASE_MOVE_SPEED: f32 = 5.5;
 pub const SPRINT_MULT: f32 = 2.0;
 
 pub const MAX_ARROW_VERTICES: usize = 128;
-pub const MAX_OUTLINE_VERTICES: usize = 256;
-pub const MAX_CYLINDER_INSTANCES: usize = 64;
+pub const MAX_OUTLINE_VERTICES: usize = 512;
+pub const MAX_CYLINDER_INSTANCES: usize = 96;
 pub const MAX_DOT_INSTANCES: usize = 128;
 pub const MSAA_SAMPLE_COUNT: u32 = 4;
 
@@ -47,7 +49,37 @@ pub const DOME_HEIGHT_Y: f32 = DOME_RADIUS_XZ * 0.35;
 pub const MIN_PITCH_RAD: f32 = 3.0 * std::f32::consts::PI / 180.0;
 pub const MAX_PITCH_RAD: f32 = 98.0 * std::f32::consts::PI / 180.0;
 pub const MIN_NOSE_PITCH_RAD: f32 = 0.0;
+pub const MAX_LOWER_CANNON_PITCH_RAD: f32 = 65.0 * std::f32::consts::PI / 180.0;
 pub const MAX_NOSE_PITCH_RAD: f32 = 89.0 * std::f32::consts::PI / 180.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ControlDevice {
+    None,
+    Joystick1,
+    Joystick2,
+    Mouse,
+    Keyboard,
+}
+
+impl ControlDevice {
+    pub const ALL: [ControlDevice; 5] = [
+        ControlDevice::None,
+        ControlDevice::Joystick1,
+        ControlDevice::Joystick2,
+        ControlDevice::Mouse,
+        ControlDevice::Keyboard,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ControlDevice::None => "Nessuno",
+            ControlDevice::Joystick1 => "Joystick 1",
+            ControlDevice::Joystick2 => "Joystick 2",
+            ControlDevice::Mouse => "Mouse",
+            ControlDevice::Keyboard => "Tastiera",
+        }
+    }
+}
 
 pub fn state_json_path() -> PathBuf {
     std::env::var("HOME")
@@ -176,10 +208,84 @@ pub fn default_audio_volume_pct() -> f32 {
     70.0
 }
 
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn default_p1_device() -> ControlDevice {
+    ControlDevice::Mouse
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn default_p2_device() -> ControlDevice {
+    ControlDevice::Keyboard
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn default_p2_yaw() -> f32 {
+    std::f32::consts::PI
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct SavedState {
     pub player_pos: [f32; 3],
     pub player_facing_yaw: f32,
+    #[serde(default = "default_p2_yaw")]
+    pub player2_facing_yaw: f32,
     pub camera_yaw: f32,
     pub camera_pitch: f32,
     pub camera_distance: f32,
@@ -198,6 +304,12 @@ pub struct SavedState {
     pub show_arrow: bool,
     #[serde(default = "default_true")]
     pub sight_laser_on: bool,
+    #[serde(default = "default_true")]
+    pub p2_sight_laser_on: bool,
+    #[serde(default = "default_p1_device")]
+    pub p1_device: ControlDevice,
+    #[serde(default = "default_p2_device")]
+    pub p2_device: ControlDevice,
     #[serde(default = "default_true")]
     pub show_barrier_dome: bool,
     #[serde(default = "default_true")]
@@ -238,7 +350,8 @@ pub struct InputState {
     pub mouse_middle_down: bool,
     pub mouse_right_down: bool,
     pub last_mouse_pos: Option<(f64, f64)>,
-    pub mouse_dragged_this_frame: bool,
+    pub mouse_aim_dx: f32,
+    pub mouse_aim_dy: f32,
 }
 
 //--------------------------------------
@@ -309,6 +422,7 @@ pub fn step_toward_delta(delta: &mut f32, max_speed: f32, gain: f32, dt: f32) ->
 }
 
 pub struct LaserShot {
+    pub owner: u8,
     pub pos: Vec3,
     pub dir: Vec3,
     pub speed: f32,
@@ -328,6 +442,8 @@ pub struct PlayerState {
     pub on_ground: bool,
     pub facing_yaw: f32,
     pub nose_pitch: f32,
+    pub cannon2_yaw: f32,
+    pub cannon2_pitch: f32,
     pub move_accel_mult: f32,
     pub scale: f32,
 }
@@ -340,6 +456,8 @@ impl Default for PlayerState {
             on_ground: true,
             facing_yaw: 0.0,
             nose_pitch: 0.0,
+            cannon2_yaw: std::f32::consts::PI,
+            cannon2_pitch: 0.0,
             move_accel_mult: 1.0,
             scale: 1.0,
         }
@@ -443,11 +561,97 @@ impl PlayerState {
     //
     //blk
     //--------------------------------------
-    pub fn nose_dir(&self) -> Vec3 {
+    pub fn cannon_yaw(&self, slot: usize) -> f32 {
+        if slot == 0 {
+            self.facing_yaw
+        } else {
+            self.cannon2_yaw
+        }
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn cannon_pitch(&self, slot: usize) -> f32 {
+        if slot == 0 {
+            self.nose_pitch
+        } else {
+            self.cannon2_pitch
+        }
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn max_pitch_for(slot: usize) -> f32 {
+        if slot == 0 {
+            MAX_LOWER_CANNON_PITCH_RAD
+        } else {
+            MAX_NOSE_PITCH_RAD
+        }
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn cannon_dir(&self, slot: usize) -> Vec3 {
+        let yaw = self.cannon_yaw(slot);
+        let pitch = self.cannon_pitch(slot);
         Vec3::new(
-            self.facing_yaw.sin() * self.nose_pitch.cos(),
-            self.nose_pitch.sin(),
-            -self.facing_yaw.cos() * self.nose_pitch.cos(),
+            yaw.sin() * pitch.cos(),
+            pitch.sin(),
+            -yaw.cos() * pitch.cos(),
         )
         .normalize()
     }
@@ -472,8 +676,9 @@ impl PlayerState {
     //
     //blk
     //--------------------------------------
-    pub fn nose_base(&self) -> Vec3 {
-        self.pos + Vec3::Y * (NOSE_BASE_OFFSET_Y * self.scale)
+    pub fn cannon_base(&self, slot: usize) -> Vec3 {
+        let extra_y = if slot == 0 { 0.0 } else { CANNON_SPACING_Y };
+        self.pos + Vec3::Y * ((NOSE_BASE_OFFSET_Y + extra_y) * self.scale)
     }
 
     //--------------------------------------
@@ -496,8 +701,32 @@ impl PlayerState {
     //
     //blk
     //--------------------------------------
-    pub fn nose_tip(&self) -> Vec3 {
-        self.nose_base() + self.nose_dir() * self.nose_front_len()
+    pub fn cannon_tip(&self, slot: usize) -> Vec3 {
+        self.cannon_base(slot) + self.cannon_dir(slot) * self.nose_front_len()
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn mast_top(&self) -> Vec3 {
+        self.cannon_base(1) + Vec3::Y * (NOSE_RADIUS * 1.35 * self.scale)
     }
 }
 
