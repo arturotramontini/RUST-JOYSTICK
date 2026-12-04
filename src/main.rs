@@ -24,16 +24,19 @@ use crate::geometry::{
 };
 use crate::gpu::GpuState;
 use crate::state::{
-    default_audio_volume_pct, default_p1_device, default_p2_device, default_sphere_alpha_pct,
-    default_turret_scale, find_locked_enemy, ray_hit_dome, segment_hits_sphere, smooth_axis,
-    spawn_disintegration_burst, spawn_enemy_on_dome, state_json_path, step_toward_delta,
-    BurstParticle, CameraState, ControlDevice, DomeHitDot, Enemy, EnemyKind, InputState, LaserShot,
-    PlayerState, SavedState, SimpleRng, BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ,
-    ENEMY_HIT_RADIUS, FRAME_DURATION, GRAVITY, JUMP_SPEED, LASER_SPEED, MAST_RADIUS,
-    MAX_ACTIVE_ENEMIES, MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES, MAX_ZOOM_DIST,
-    MIN_NOSE_PITCH_RAD, MIN_ZOOM_DIST, ROLLING_WINDOW, TARGET_FPS,
+    default_audio_volume_pct, default_match_duration_secs, default_p1_device, default_p2_device,
+    default_sphere_alpha_pct, default_turret_scale, find_locked_enemy, ray_hit_dome,
+    segment_hits_sphere, smooth_axis, spawn_disintegration_burst, spawn_enemy_on_dome,
+    state_json_path, step_toward_delta, BurstParticle, CameraState, ControlDevice, DomeHitDot,
+    Enemy, EnemyKind, InputState, LaserShot, MatchPhase, PlayerState, SavedState, SimpleRng,
+    BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, ENEMY_HIT_RADIUS, FRAME_DURATION, GRAVITY,
+    JUMP_SPEED, LASER_SPEED, MAST_RADIUS, MAX_ACTIVE_ENEMIES, MAX_CYLINDER_INSTANCES,
+    MAX_DOT_INSTANCES, MAX_ZOOM_DIST, MIN_NOSE_PITCH_RAD, MIN_ZOOM_DIST, ROLLING_WINDOW,
+    TARGET_FPS,
 };
-use crate::ui::{draw_game_minimap_overlay, draw_hud_ui, UiStateMut};
+use crate::ui::{
+    draw_game_minimap_overlay, draw_game_scores_overlay, draw_hud_ui, UiStateMut,
+};
 
 struct App {
     gpu: Option<GpuState>,
@@ -64,6 +67,9 @@ struct App {
     player_sight_on: [bool; 2],
     player_scores: [u32; 2],
     player_kills: [u32; 2],
+    match_phase: MatchPhase,
+    match_duration_secs: u32,
+    match_time_left: f32,
     swap_sticks: bool,
     invert_cannon_y: bool,
     gyro_aim: bool,
@@ -105,6 +111,7 @@ impl App {
         let mut show_barrier_dome = true;
         let mut audio_enabled = true;
         let mut audio_volume_pct = default_audio_volume_pct();
+        let mut match_duration_secs = default_match_duration_secs();
         let mut move_speed_pct = 100.0_f32;
         let mut rot_speed_pct = 100.0_f32;
         let mut mouse_sens_pct = 100.0_f32;
@@ -143,6 +150,7 @@ impl App {
                     show_barrier_dome = saved.show_barrier_dome;
                     audio_enabled = saved.audio_enabled;
                     audio_volume_pct = saved.audio_volume_pct.clamp(0.0, 100.0);
+                    match_duration_secs = saved.match_duration_secs.clamp(10, 300);
                     move_speed_pct = saved.move_speed_pct.clamp(10.0, 150.0);
                     rot_speed_pct = saved.rot_speed_pct.clamp(10.0, 150.0);
                     mouse_sens_pct = saved.mouse_sens_pct.clamp(10.0, 200.0);
@@ -184,6 +192,9 @@ impl App {
             player_sight_on,
             player_scores: [0, 0],
             player_kills: [0, 0],
+            match_phase: MatchPhase::Idle,
+            match_duration_secs,
+            match_time_left: match_duration_secs as f32,
             swap_sticks,
             invert_cannon_y,
             gyro_aim,
@@ -254,6 +265,7 @@ impl App {
             show_barrier_dome: self.show_barrier_dome,
             audio_enabled: self.audio_enabled,
             audio_volume_pct: self.audio_volume_pct,
+            match_duration_secs: self.match_duration_secs,
             move_speed_pct: self.move_speed_pct,
             rot_speed_pct: self.rot_speed_pct,
             mouse_sens_pct: self.mouse_sens_pct,
@@ -316,6 +328,14 @@ impl App {
         self.input.mouse_aim_dy = 0.0;
         for cd in &mut self.fire_cooldown {
             *cd = (*cd - dt).max(0.0);
+        }
+
+        // Aggiornamento countdown partita
+        if self.match_phase == MatchPhase::Running {
+            self.match_time_left = (self.match_time_left - dt).max(0.0);
+            if self.match_time_left <= 0.0 {
+                self.match_phase = MatchPhase::Finished;
+            }
         }
 
         let pad_connected = self.pad.is_connected();
@@ -563,10 +583,12 @@ impl App {
             }
             if let Some(idx) = hit_enemy_idx {
                 let enemy = self.enemies.remove(idx);
-                self.enemies_shot_down += 1;
-                let owner = (laser.owner as usize).min(1);
-                self.player_scores[owner] += enemy.value;
-                self.player_kills[owner] += 1;
+                if self.match_phase != MatchPhase::Finished {
+                    self.enemies_shot_down += 1;
+                    let owner = (laser.owner as usize).min(1);
+                    self.player_scores[owner] += enemy.value;
+                    self.player_kills[owner] += 1;
+                }
                 self.audio.play(
                     SoundEffect::EnemyShotDown,
                     self.audio_enabled,
@@ -1132,6 +1154,9 @@ impl App {
                 locked_enemy_idx: locked_idx,
                 player_scores: self.player_scores,
                 player_kills: self.player_kills,
+                match_phase: self.match_phase,
+                match_duration_secs: &mut self.match_duration_secs,
+                match_time_left: self.match_time_left,
                 enemies_shot_down: self.enemies_shot_down,
                 enemies_barrier_destroyed: self.enemies_barrier_destroyed,
                 swap_sticks: &mut self.swap_sticks,
@@ -1167,7 +1192,7 @@ impl App {
             pixels_per_point: full_output.pixels_per_point,
         };
 
-        let game_overlay = if self.show_compass {
+        let game_overlay = {
             let game_ppp = gpu.game_window.scale_factor() as f32;
             let game_logical_w = gpu.game_config.width as f32 / game_ppp;
             let game_logical_h = gpu.game_config.height as f32 / game_ppp;
@@ -1184,16 +1209,27 @@ impl App {
                 .or_default()
                 .native_pixels_per_point = Some(game_ppp);
             let game_full_output = gpu.game_egui_ctx.run(game_raw_input, |ctx| {
-                draw_game_minimap_overlay(
+                draw_game_scores_overlay(
                     ctx,
-                    &self.player,
-                    self.camera.yaw,
-                    &self.enemies,
-                    &self.lasers,
-                    active_slots,
-                    locked_idx,
-                    crosshair_world_pos,
+                    self.player_devices,
+                    self.player_scores,
+                    self.player_kills,
+                    self.enemies_barrier_destroyed,
+                    self.match_phase,
+                    self.match_time_left,
                 );
+                if self.show_compass {
+                    draw_game_minimap_overlay(
+                        ctx,
+                        &self.player,
+                        self.camera.yaw,
+                        &self.enemies,
+                        &self.lasers,
+                        active_slots,
+                        locked_idx,
+                        crosshair_world_pos,
+                    );
+                }
             });
             let game_paint_jobs = gpu.game_egui_ctx.tessellate(
                 game_full_output.shapes,
@@ -1208,8 +1244,6 @@ impl App {
                 game_screen_desc,
                 game_full_output.textures_delta,
             ))
-        } else {
-            None
         };
 
         let mut encoder = gpu
@@ -1490,6 +1524,22 @@ impl App {
             self.player_kills = [0, 0];
             self.enemies_shot_down = 0;
             self.enemies_barrier_destroyed = 0;
+            self.match_time_left = self.match_duration_secs as f32;
+            if self.match_phase == MatchPhase::Finished {
+                self.match_phase = MatchPhase::Running;
+            }
+        }
+        if ui_actions.start_match_clicked {
+            self.player_scores = [0, 0];
+            self.player_kills = [0, 0];
+            self.enemies_shot_down = 0;
+            self.enemies_barrier_destroyed = 0;
+            self.match_time_left = self.match_duration_secs as f32;
+            self.match_phase = MatchPhase::Running;
+        }
+        if ui_actions.stop_match_clicked {
+            self.match_phase = MatchPhase::Idle;
+            self.match_time_left = self.match_duration_secs as f32;
         }
         if ui_actions.test_shot_sound {
             self.audio.play(

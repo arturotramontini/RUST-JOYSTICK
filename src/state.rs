@@ -18,7 +18,7 @@ pub const NOSE_BASE_OFFSET_Y: f32 =
 pub const CANNON_SPACING_Y: f32 = 0.35; // Distanza verticale tra cannone 1 (sotto) e 2 (sopra) a scala 1x
 pub const MAST_RADIUS: f32 = 0.024;
 pub const MIN_ZOOM_DIST: f32 = 0.5;
-pub const MAX_ZOOM_DIST: f32 = 60.0;
+pub const MAX_ZOOM_DIST: f32 = 130.0;
 pub const EYE_HEIGHT: f32 = 1.65;
 pub const GRAVITY: f32 = 18.0;
 pub const JUMP_SPEED: f32 = 6.8;
@@ -51,6 +51,13 @@ pub const MAX_PITCH_RAD: f32 = 98.0 * std::f32::consts::PI / 180.0;
 pub const MIN_NOSE_PITCH_RAD: f32 = 0.0;
 pub const MAX_LOWER_CANNON_PITCH_RAD: f32 = 65.0 * std::f32::consts::PI / 180.0;
 pub const MAX_NOSE_PITCH_RAD: f32 = 89.0 * std::f32::consts::PI / 180.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MatchPhase {
+    Idle,
+    Running,
+    Finished,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ControlDevice {
@@ -280,6 +287,30 @@ pub fn default_p2_yaw() -> f32 {
     std::f32::consts::PI
 }
 
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn default_match_duration_secs() -> u32 {
+    60
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct SavedState {
     pub player_pos: [f32; 3],
@@ -316,6 +347,8 @@ pub struct SavedState {
     pub audio_enabled: bool,
     #[serde(default = "default_audio_volume_pct")]
     pub audio_volume_pct: f32,
+    #[serde(default = "default_match_duration_secs")]
+    pub match_duration_secs: u32,
     #[serde(default = "default_speed_pct")]
     pub move_speed_pct: f32,
     #[serde(default = "default_speed_pct")]

@@ -2,7 +2,7 @@ use dualsense_mac::DualSenseState;
 use glam::Vec3;
 
 use crate::state::{
-    ray_hit_dome, CameraState, ControlDevice, Enemy, EnemyKind, LaserShot, PlayerState,
+    ray_hit_dome, CameraState, ControlDevice, Enemy, EnemyKind, LaserShot, MatchPhase, PlayerState,
     BARRIER_RADIUS, MAX_ACTIVE_ENEMIES, TARGET_FPS,
 };
 
@@ -12,6 +12,8 @@ pub struct UiActions {
     pub reset_clicked: bool,
     pub reset_view_clicked: bool,
     pub reset_scores_clicked: bool,
+    pub start_match_clicked: bool,
+    pub stop_match_clicked: bool,
     pub test_shot_sound: bool,
     pub test_barrier_sound: bool,
     pub exit_action: Option<bool>,
@@ -34,6 +36,9 @@ pub struct UiStateMut<'a> {
     pub locked_enemy_idx: [Option<usize>; 2],
     pub player_scores: [u32; 2],
     pub player_kills: [u32; 2],
+    pub match_phase: MatchPhase,
+    pub match_duration_secs: &'a mut u32,
+    pub match_time_left: f32,
     pub enemies_shot_down: u32,
     pub enemies_barrier_destroyed: u32,
     pub swap_sticks: &'a mut bool,
@@ -163,6 +168,84 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                 "Totale abbattuti: {} | Barriera: {}",
                                 state.enemies_shot_down, state.enemies_barrier_destroyed
                             ));
+                            ui.add_space(4.0);
+                            if ui.button("Azzera punteggi").clicked() {
+                                actions.reset_scores_clicked = true;
+                            }
+                        });
+                    });
+
+                ui.add_space(6.0);
+
+                // Riquadro Countdown / Partita (impostabile e minimizzabile)
+                let shown_secs = match state.match_phase {
+                    MatchPhase::Idle => *state.match_duration_secs,
+                    MatchPhase::Running => state.match_time_left.ceil().max(0.0) as u32,
+                    MatchPhase::Finished => 0,
+                };
+                let mm = shown_secs / 60;
+                let ss = shown_secs % 60;
+                let countdown_hdr = match state.match_phase {
+                    MatchPhase::Idle => format!("Countdown — {:02}:{:02} (Pronto)", mm, ss),
+                    MatchPhase::Running => format!("Countdown — {:02}:{:02} (In corso)", mm, ss),
+                    MatchPhase::Finished => String::from("Countdown — 00:00 (Terminato!)"),
+                };
+                let countdown_col = match state.match_phase {
+                    MatchPhase::Idle => egui::Color32::from_rgb(200, 215, 240),
+                    MatchPhase::Running if shown_secs <= 5 => egui::Color32::from_rgb(255, 85, 85),
+                    MatchPhase::Running if shown_secs <= 15 => {
+                        egui::Color32::from_rgb(255, 195, 70)
+                    }
+                    MatchPhase::Running => egui::Color32::from_rgb(110, 235, 145),
+                    MatchPhase::Finished => egui::Color32::from_rgb(250, 205, 55),
+                };
+                egui::Frame::group(ui.style())
+                    .fill(egui::Color32::from_rgb(20, 24, 33))
+                    .show(ui, |ui| {
+                        egui::CollapsingHeader::new(
+                            egui::RichText::new(countdown_hdr)
+                                .strong()
+                                .color(countdown_col),
+                        )
+                        .id_salt("match_countdown_box")
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            ui.label(
+                                egui::RichText::new(format!("{:02}:{:02}", mm, ss))
+                                    .strong()
+                                    .size(22.0)
+                                    .color(countdown_col),
+                            );
+                            let mut dur = *state.match_duration_secs;
+                            ui.add(
+                                egui::Slider::new(&mut dur, 10..=300)
+                                    .text("Durata")
+                                    .suffix(" s")
+                                    .step_by(5.0),
+                            );
+                            *state.match_duration_secs = dur;
+                            ui.horizontal(|ui| {
+                                for preset in [30_u32, 60, 120] {
+                                    if ui.small_button(format!("{}s", preset)).clicked() {
+                                        *state.match_duration_secs = preset;
+                                    }
+                                }
+                            });
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                if ui.button("Avvia / Nuova partita").clicked() {
+                                    actions.start_match_clicked = true;
+                                }
+                                if ui
+                                    .add_enabled(
+                                        state.match_phase != MatchPhase::Idle,
+                                        egui::Button::new("Stop"),
+                                    )
+                                    .clicked()
+                                {
+                                    actions.stop_match_clicked = true;
+                                }
+                            });
                         });
                     });
 
@@ -287,10 +370,6 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     && state.player_devices[0] == state.player_devices[1]
                 {
                     state.player_devices[1] = ControlDevice::None;
-                }
-
-                if ui.small_button("Azzera punteggi").clicked() {
-                    actions.reset_scores_clicked = true;
                 }
 
                 ui.add_space(6.0);
@@ -449,7 +528,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         ui.label("• Stick SX (laterale): ruota la visione del mondo (piano, cupola, personaggio).");
                         ui.label("• Stick DX: laterale ruota il personaggio, su/giù regola l'alzo cannone (0°–89°, invertibile dal pannello).");
                         ui.label("• R1: raffiche continue di laser rosso (#ff0000ff).");
-                        ui.label("• L2 / R2: Zoom avanti/indietro in 3ª persona (0.5 m – 60 m).");
+                        ui.label("• L2 / R2: Zoom avanti/indietro in 3ª persona (0.5 m – 130 m).");
                         ui.label("• X (Croce): Salto verticale | △ (Triangolo): 1ª/3ª Persona.");
                         ui.label("• Create: Reset Vista | O (Cerchio): Reset Posizione.");
                         ui.add_space(6.0);
@@ -777,6 +856,210 @@ pub fn draw_stylized_joystick(ui: &mut egui::Ui, st: &DualSenseState, connected:
         mono_font,
         val_col,
     );
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+#[allow(clippy::too_many_arguments)]
+pub fn draw_game_scores_overlay(
+    ctx: &egui::Context,
+    player_devices: [ControlDevice; 2],
+    player_scores: [u32; 2],
+    player_kills: [u32; 2],
+    barrier_destroyed: u32,
+    match_phase: MatchPhase,
+    match_time_left: f32,
+) {
+    let leader: Option<usize> = if player_scores[0] > player_scores[1] {
+        Some(0)
+    } else if player_scores[1] > player_scores[0] {
+        Some(1)
+    } else {
+        None
+    };
+
+    egui::Area::new(egui::Id::new("game_scores_overlay"))
+        .anchor(egui::Align2::LEFT_TOP, egui::vec2(14.0, 14.0))
+        .interactable(false)
+        .show(ctx, |ui| {
+            egui::Frame::NONE
+                .fill(egui::Color32::from_rgba_unmultiplied(10, 14, 22, 185))
+                .stroke(egui::Stroke::new(
+                    1.1_f32,
+                    egui::Color32::from_rgba_unmultiplied(95, 115, 145, 175),
+                ))
+                .corner_radius(6.0)
+                .inner_margin(egui::Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    if match_phase != MatchPhase::Idle {
+                        let secs = match_time_left.ceil().max(0.0) as u32;
+                        let (t_text, t_col) = if match_phase == MatchPhase::Finished {
+                            (
+                                String::from("TEMPO: 00:00 — FINE PARTITA"),
+                                egui::Color32::from_rgb(250, 205, 55),
+                            )
+                        } else {
+                            let col = if secs <= 5 {
+                                egui::Color32::from_rgb(255, 85, 85)
+                            } else if secs <= 15 {
+                                egui::Color32::from_rgb(255, 195, 70)
+                            } else {
+                                egui::Color32::from_rgb(230, 240, 255)
+                            };
+                            (format!("TEMPO {:02}:{:02}", secs / 60, secs % 60), col)
+                        };
+                        ui.label(egui::RichText::new(t_text).strong().size(16.0).color(t_col));
+                        ui.separator();
+                    }
+
+                    let palette = [
+                        (
+                            "G1",
+                            egui::Color32::from_rgb(100, 240, 120),
+                            egui::Color32::from_rgb(255, 85, 85),
+                        ),
+                        (
+                            "G2",
+                            egui::Color32::from_rgb(75, 225, 255),
+                            egui::Color32::from_rgb(75, 225, 255),
+                        ),
+                    ];
+                    for slot in 0..2 {
+                        let active = player_devices[slot] != ControlDevice::None;
+                        let (tag, name_col, score_col) = palette[slot];
+                        let row_name_col = if active {
+                            name_col
+                        } else {
+                            egui::Color32::from_rgb(120, 128, 140)
+                        };
+                        let row_score_col = if active {
+                            score_col
+                        } else {
+                            egui::Color32::from_rgb(120, 128, 140)
+                        };
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{} ({})",
+                                    tag,
+                                    player_devices[slot].label()
+                                ))
+                                .strong()
+                                .size(13.5)
+                                .color(row_name_col),
+                            );
+                            ui.label(
+                                egui::RichText::new(format!("{} pt", player_scores[slot]))
+                                    .strong()
+                                    .size(15.5)
+                                    .color(row_score_col),
+                            );
+                            ui.label(
+                                egui::RichText::new(format!("({} abb.)", player_kills[slot]))
+                                    .size(11.5)
+                                    .color(egui::Color32::from_rgb(170, 180, 195)),
+                            );
+                            if leader == Some(slot) {
+                                ui.label(
+                                    egui::RichText::new(" ★ IN TESTA ")
+                                        .strong()
+                                        .size(11.0)
+                                        .color(egui::Color32::BLACK)
+                                        .background_color(egui::Color32::from_rgb(250, 205, 55)),
+                                );
+                            }
+                        });
+                    }
+                    ui.label(
+                        egui::RichText::new(format!("Barriera: {}", barrier_destroyed))
+                            .size(11.0)
+                            .color(egui::Color32::from_rgb(225, 165, 195)),
+                    );
+                });
+        });
+
+    // Notifica grande del vincitore al centro della finestra GPU quando il countdown arriva a 0
+    if match_phase == MatchPhase::Finished {
+        let (headline, accent) = match leader {
+            Some(0) => (
+                "★ GIOCATORE 1 VINCE! ★",
+                egui::Color32::from_rgb(100, 240, 120),
+            ),
+            Some(1) => (
+                "★ GIOCATORE 2 VINCE! ★",
+                egui::Color32::from_rgb(75, 225, 255),
+            ),
+            None => ("PAREGGIO!", egui::Color32::from_rgb(250, 205, 55)),
+            _ => ("PARTITA TERMINATA", egui::Color32::WHITE),
+        };
+
+        egui::Area::new(egui::Id::new("game_winner_banner"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .interactable(false)
+            .show(ctx, |ui| {
+                egui::Frame::NONE
+                    .fill(egui::Color32::from_rgba_unmultiplied(8, 12, 20, 225))
+                    .stroke(egui::Stroke::new(2.2_f32, accent))
+                    .corner_radius(10.0)
+                    .inner_margin(egui::Margin::symmetric(28, 20))
+                    .show(ui, |ui| {
+                        ui.vertical_centered(|ui| {
+                            ui.label(
+                                egui::RichText::new("TEMPO SCADUTO!")
+                                    .strong()
+                                    .size(16.0)
+                                    .color(egui::Color32::from_rgb(250, 205, 55)),
+                            );
+                            ui.add_space(6.0);
+                            ui.label(
+                                egui::RichText::new(headline)
+                                    .strong()
+                                    .size(30.0)
+                                    .color(accent),
+                            );
+                            ui.add_space(10.0);
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "G1: {} pt ({} abb.)   —   G2: {} pt ({} abb.)",
+                                    player_scores[0],
+                                    player_kills[0],
+                                    player_scores[1],
+                                    player_kills[1]
+                                ))
+                                .strong()
+                                .size(16.0)
+                                .color(egui::Color32::WHITE),
+                            );
+                            ui.add_space(8.0);
+                            ui.label(
+                                egui::RichText::new(
+                                    "Premi \"Azzera punteggi\" o \"Avvia / Nuova partita\" per ricominciare",
+                                )
+                                .size(12.5)
+                                .color(egui::Color32::from_rgb(175, 190, 210)),
+                            );
+                        });
+                    });
+            });
+    }
 }
 
 //--------------------------------------
