@@ -20,25 +20,34 @@ const FRAME_DURATION: Duration = Duration::from_millis(1000 / TARGET_FPS as u64)
 const ROLLING_WINDOW: usize = 25;
 
 const PLAYER_RADIUS: f32 = 0.125;
+const PLAYER_HALF_HEIGHT: f32 = PLAYER_RADIUS * 0.5;
 const NOSE_RADIUS: f32 = 0.04;
 const NOSE_PROTRUSION: f32 = 0.32;
-// Altezza asse del naso sopra il centro del cubo: faccia superiore cubo + metà altezza prisma + 8mm stacco
+// Altezza asse del naso sopra il centro dello scafo: faccia superiore + metà altezza prisma + 8mm stacco
 const NOSE_BASE_OFFSET_Y: f32 =
-    PLAYER_RADIUS + NOSE_RADIUS * std::f32::consts::FRAC_1_SQRT_2 + 0.008;
+    PLAYER_HALF_HEIGHT + NOSE_RADIUS * std::f32::consts::FRAC_1_SQRT_2 + 0.008;
 const MIN_ZOOM_DIST: f32 = 0.5;
 const MAX_ZOOM_DIST: f32 = 60.0;
 const EYE_HEIGHT: f32 = 1.65;
 const GRAVITY: f32 = 18.0;
 const JUMP_SPEED: f32 = 6.8;
+#[allow(dead_code)]
 const BASE_MOVE_SPEED: f32 = 5.5;
+#[allow(dead_code)]
 const SPRINT_MULT: f32 = 2.0;
 
 const MAX_ARROW_VERTICES: usize = 128;
 const MAX_OUTLINE_VERTICES: usize = 128;
+const MAX_CYLINDER_INSTANCES: usize = 64;
+const MAX_DOT_INSTANCES: usize = 64;
 const MSAA_SAMPLE_COUNT: u32 = 4;
+// Mezza cupola schiacciata: diametro = 90% del lato del piano (90 m -> raggio 45 m), ancora più bassa
+const DOME_RADIUS_XZ: f32 = 50.0 * 0.90;
+const DOME_HEIGHT_Y: f32 = DOME_RADIUS_XZ * 0.35;
 const MIN_PITCH_RAD: f32 = 3.0 * std::f32::consts::PI / 180.0;
 const MAX_PITCH_RAD: f32 = 98.0 * std::f32::consts::PI / 180.0;
-const MAX_ROLL_RAD: f32 = 60.0 * std::f32::consts::PI / 180.0;
+const MIN_NOSE_PITCH_RAD: f32 = 0.0;
+const MAX_NOSE_PITCH_RAD: f32 = 89.0 * std::f32::consts::PI / 180.0;
 
 fn state_json_path() -> PathBuf {
     std::env::var("HOME")
@@ -193,10 +202,13 @@ struct InputState {
     left: bool,
     right: bool,
     kb_smooth_x: f32,
-    kb_smooth_y: f32,
+    pitch_up: bool,
+    pitch_down: bool,
     sprint: bool,
     jump_pressed: bool,
+    fire_pressed: bool,
     mouse_left_down: bool,
+    mouse_right_down: bool,
     last_mouse_pos: Option<(f64, f64)>,
 }
 
@@ -232,23 +244,74 @@ fn smooth_axis(current: f32, target: f32, dt: f32) -> f32 {
     }
 }
 
+struct LaserShot {
+    pos: Vec3,
+    dir: Vec3,
+    speed: f32,
+    length: f32,
+    ttl: f32,
+}
+
+struct DomeHitDot {
+    pos: Vec3,
+    ttl: f32,
+    max_ttl: f32,
+}
+
 struct PlayerState {
     pos: Vec3,
     vel_y: f32,
     on_ground: bool,
     facing_yaw: f32,
+    nose_pitch: f32,
     move_accel_mult: f32,
 }
 
 impl Default for PlayerState {
     fn default() -> Self {
         Self {
-            pos: Vec3::new(0.0, PLAYER_RADIUS, 0.0),
+            pos: Vec3::new(0.0, PLAYER_HALF_HEIGHT, 0.0),
             vel_y: 0.0,
             on_ground: true,
             facing_yaw: 0.0,
+            nose_pitch: 0.0,
             move_accel_mult: 1.0,
         }
+    }
+}
+
+impl PlayerState {
+    fn nose_dir(&self) -> Vec3 {
+        Vec3::new(
+            self.facing_yaw.sin() * self.nose_pitch.cos(),
+            self.nose_pitch.sin(),
+            -self.facing_yaw.cos() * self.nose_pitch.cos(),
+        )
+        .normalize()
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    fn nose_base(&self) -> Vec3 {
+        self.pos + Vec3::Y * NOSE_BASE_OFFSET_Y
     }
 }
 
@@ -347,19 +410,21 @@ impl CameraState {
 //blk
 //--------------------------------------
 fn build_cube() -> (Vec<MeshVertex>, Vec<u16>) {
+    // Scafo basso: larghezza/profondità ±1.0, altezza dimezzata ±0.5
+    let hy = 0.5_f32;
     let faces: [([f32; 3], [[f32; 3]; 4]); 6] = [
         // +Z (fronte)
-        ([0.0, 0.0, 1.0], [[-1.0, -1.0, 1.0], [1.0, -1.0, 1.0], [1.0, 1.0, 1.0], [-1.0, 1.0, 1.0]]),
+        ([0.0, 0.0, 1.0], [[-1.0, -hy, 1.0], [1.0, -hy, 1.0], [1.0, hy, 1.0], [-1.0, hy, 1.0]]),
         // -Z (retro)
-        ([0.0, 0.0, -1.0], [[1.0, -1.0, -1.0], [-1.0, -1.0, -1.0], [-1.0, 1.0, -1.0], [1.0, 1.0, -1.0]]),
+        ([0.0, 0.0, -1.0], [[1.0, -hy, -1.0], [-1.0, -hy, -1.0], [-1.0, hy, -1.0], [1.0, hy, -1.0]]),
         // +X (destra)
-        ([1.0, 0.0, 0.0], [[1.0, -1.0, 1.0], [1.0, -1.0, -1.0], [1.0, 1.0, -1.0], [1.0, 1.0, 1.0]]),
+        ([1.0, 0.0, 0.0], [[1.0, -hy, 1.0], [1.0, -hy, -1.0], [1.0, hy, -1.0], [1.0, hy, 1.0]]),
         // -X (sinistra)
-        ([-1.0, 0.0, 0.0], [[-1.0, -1.0, -1.0], [-1.0, -1.0, 1.0], [-1.0, 1.0, 1.0], [-1.0, 1.0, -1.0]]),
+        ([-1.0, 0.0, 0.0], [[-1.0, -hy, -1.0], [-1.0, -hy, 1.0], [-1.0, hy, 1.0], [-1.0, hy, -1.0]]),
         // +Y (alto)
-        ([0.0, 1.0, 0.0], [[-1.0, 1.0, 1.0], [1.0, 1.0, 1.0], [1.0, 1.0, -1.0], [-1.0, 1.0, -1.0]]),
+        ([0.0, 1.0, 0.0], [[-1.0, hy, 1.0], [1.0, hy, 1.0], [1.0, hy, -1.0], [-1.0, hy, -1.0]]),
         // -Y (basso)
-        ([0.0, -1.0, 0.0], [[-1.0, -1.0, -1.0], [1.0, -1.0, -1.0], [1.0, -1.0, 1.0], [-1.0, -1.0, 1.0]]),
+        ([0.0, -1.0, 0.0], [[-1.0, -hy, -1.0], [1.0, -hy, -1.0], [1.0, -hy, 1.0], [-1.0, -hy, 1.0]]),
     ];
 
     let mut vertices = Vec::with_capacity(24);
@@ -376,6 +441,209 @@ fn build_cube() -> (Vec<MeshVertex>, Vec<u16>) {
     }
 
     (vertices, indices)
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn build_dome_mesh(
+    radius_xz: f32,
+    height_y: f32,
+    rings: u32,
+    slices: u32,
+) -> (Vec<MeshVertex>, Vec<u16>, Vec<LineVertex>) {
+    let mut vertices = Vec::with_capacity(((rings + 1) * (slices + 1)) as usize);
+    let mut indices = Vec::with_capacity((rings * slices * 6) as usize);
+    let mut grid_pos = Vec::with_capacity(((rings + 1) * (slices + 1)) as usize);
+
+    for i in 0..=rings {
+        // phi da 0 (zenit) a PI/2 (equatore sul piano Y=0)
+        let v = i as f32 / rings as f32;
+        let phi = v * std::f32::consts::FRAC_PI_2;
+        let sin_phi = phi.sin();
+        let cos_phi = phi.cos();
+
+        for j in 0..=slices {
+            let u = j as f32 / slices as f32;
+            let theta = u * std::f32::consts::TAU;
+            let x = radius_xz * sin_phi * theta.cos();
+            let y = height_y * cos_phi;
+            let z = radius_xz * sin_phi * theta.sin();
+            let normal = Vec3::new(
+                x / (radius_xz * radius_xz),
+                y / (height_y * height_y),
+                z / (radius_xz * radius_xz),
+            )
+            .normalize_or_zero();
+            grid_pos.push([x, y, z]);
+            vertices.push(MeshVertex {
+                local_pos: [x, y, z],
+                local_normal: normal.to_array(),
+            });
+        }
+    }
+
+    let stride = slices + 1;
+    let mut wire_verts = Vec::with_capacity((rings * slices * 4) as usize);
+    // Colore bordi intelaiatura: #30303050
+    let wire_col = [48.0 / 255.0, 48.0 / 255.0, 48.0 / 255.0, 80.0 / 255.0];
+
+    for i in 0..rings {
+        for j in 0..slices {
+            let a = (i * stride + j) as u16;
+            let b = ((i + 1) * stride + j) as u16;
+            let c = ((i + 1) * stride + j + 1) as u16;
+            let d = (i * stride + j + 1) as u16;
+            indices.extend_from_slice(&[a, d, b, b, d, c]);
+
+            // Archi meridiani (verticali)
+            wire_verts.push(LineVertex {
+                world_pos: grid_pos[a as usize],
+                color: wire_col,
+            });
+            wire_verts.push(LineVertex {
+                world_pos: grid_pos[b as usize],
+                color: wire_col,
+            });
+
+            // Anelli paralleli (orizzontali) sul bordo inferiore del pannello
+            wire_verts.push(LineVertex {
+                world_pos: grid_pos[b as usize],
+                color: wire_col,
+            });
+            wire_verts.push(LineVertex {
+                world_pos: grid_pos[c as usize],
+                color: wire_col,
+            });
+        }
+    }
+
+    (vertices, indices, wire_verts)
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn build_dot_sphere(stacks: u32, slices: u32) -> (Vec<MeshVertex>, Vec<u16>) {
+    let mut vertices = Vec::with_capacity(((stacks + 1) * (slices + 1)) as usize);
+    let mut indices = Vec::with_capacity((stacks * slices * 6) as usize);
+
+    for i in 0..=stacks {
+        let v = i as f32 / stacks as f32;
+        let phi = v * std::f32::consts::PI;
+        let sin_phi = phi.sin();
+        let cos_phi = phi.cos();
+
+        for j in 0..=slices {
+            let u = j as f32 / slices as f32;
+            let theta = u * std::f32::consts::TAU;
+            let x = sin_phi * theta.cos();
+            let y = cos_phi;
+            let z = sin_phi * theta.sin();
+            vertices.push(MeshVertex {
+                local_pos: [x, y, z],
+                local_normal: [x, y, z],
+            });
+        }
+    }
+
+    let stride = slices + 1;
+    for i in 0..stacks {
+        for j in 0..slices {
+            let a = (i * stride + j) as u16;
+            let b = ((i + 1) * stride + j) as u16;
+            let c = ((i + 1) * stride + j + 1) as u16;
+            let d = (i * stride + j + 1) as u16;
+            indices.extend_from_slice(&[a, d, b, b, d, c]);
+        }
+    }
+
+    (vertices, indices)
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn ray_hit_dome(origin: Vec3, dir: Vec3) -> Option<(f32, Vec3)> {
+    let ox = origin.x / DOME_RADIUS_XZ;
+    let oy = origin.y / DOME_HEIGHT_Y;
+    let oz = origin.z / DOME_RADIUS_XZ;
+    let dx = dir.x / DOME_RADIUS_XZ;
+    let dy = dir.y / DOME_HEIGHT_Y;
+    let dz = dir.z / DOME_RADIUS_XZ;
+
+    let a = dx * dx + dy * dy + dz * dz;
+    let b = 2.0 * (ox * dx + oy * dy + oz * dz);
+    let c = ox * ox + oy * oy + oz * oz - 1.0;
+    let disc = b * b - 4.0 * a * c;
+    if disc < 0.0 || a < 1e-8 {
+        return None;
+    }
+
+    let sqrt_d = disc.sqrt();
+    let t1 = (-b - sqrt_d) / (2.0 * a);
+    let t2 = (-b + sqrt_d) / (2.0 * a);
+
+    for t in [t1, t2] {
+        if t > 0.01 {
+            let hit = origin + dir * t;
+            if hit.y >= -0.05 {
+                return Some((t, Vec3::new(hit.x, hit.y.max(0.0), hit.z)));
+            }
+        }
+    }
+    None
 }
 
 //--------------------------------------
@@ -551,18 +819,18 @@ fn build_direction_arrow(
     show_arrow: bool,
     show_compass: bool,
 ) -> Vec<LineVertex> {
-    let fwd = Vec3::new(player.facing_yaw.sin(), 0.0, -player.facing_yaw.cos());
-    let right = Vec3::new(player.facing_yaw.cos(), 0.0, player.facing_yaw.sin());
+    let fwd = player.nose_dir();
+    let right = fwd.cross(Vec3::Y).normalize_or_zero();
 
     let arrow_col = [1.0, 0.85, 0.15, 1.0];
 
     let mut verts = Vec::with_capacity(64);
 
-    // Unica freccia direzionale all'altezza del naso
+    // Unica freccia direzionale allineata all'alzo del naso
     if show_arrow {
-        let y = player.pos.y + NOSE_BASE_OFFSET_Y;
-        let base = Vec3::new(player.pos.x, y, player.pos.z) + fwd * (PLAYER_RADIUS + NOSE_PROTRUSION);
-        let tip = Vec3::new(player.pos.x, y, player.pos.z) + fwd * 1.05;
+        let nose_base = player.nose_base();
+        let base = nose_base + fwd * (PLAYER_RADIUS + NOSE_PROTRUSION);
+        let tip = nose_base + fwd * 1.05;
         let head_len = 0.26;
         let head_w = 0.16;
         let left_wing = tip - fwd * head_len - right * head_w;
@@ -777,17 +1045,18 @@ fn build_body_outlines(
     let s = player.facing_yaw.sin();
     let rot_y = |v: Vec3| Vec3::new(v.x * c - v.z * s, v.y, v.x * s + v.z * c);
 
-    // 1. Contorni del cubo (12 spigoli, leggermente scostati per evitare z-fighting)
+    // 1. Contorni dello scafo (12 spigoli, altezza dimezzata, leggermente scostati per evitare z-fighting)
     let h = PLAYER_RADIUS + 0.002;
+    let hy = PLAYER_HALF_HEIGHT + 0.002;
     let corners = [
-        Vec3::new(-h, -h, -h),
-        Vec3::new(h, -h, -h),
-        Vec3::new(h, -h, h),
-        Vec3::new(-h, -h, h),
-        Vec3::new(-h, h, -h),
-        Vec3::new(h, h, -h),
-        Vec3::new(h, h, h),
-        Vec3::new(-h, h, h),
+        Vec3::new(-h, -hy, -h),
+        Vec3::new(h, -hy, -h),
+        Vec3::new(h, -hy, h),
+        Vec3::new(-h, -hy, h),
+        Vec3::new(-h, hy, -h),
+        Vec3::new(h, hy, -h),
+        Vec3::new(h, hy, h),
+        Vec3::new(-h, hy, h),
     ];
     let cube_edges = [
         (0, 1), (1, 2), (2, 3), (3, 0),
@@ -805,10 +1074,15 @@ fn build_body_outlines(
         });
     }
 
-    // 2. Contorni del parallelepipedo + piramide tronca (sezione quadrata a 45°)
+    // 2. Contorni del parallelepipedo + piramide tronca (stessa base destrorsa di vs_cylinder)
     let dir = (nose_tip - nose_start).normalize_or_zero();
-    let tangent = Vec3::new(dir.z, 0.0, -dir.x).normalize_or_zero();
-    let bitangent = Vec3::Y;
+    let up_ref = if dir.y.abs() > 0.92 {
+        Vec3::Z
+    } else {
+        Vec3::Y
+    };
+    let tangent = dir.cross(up_ref).normalize_or_zero();
+    let bitangent = tangent.cross(dir);
     let ring_pts = |center: Vec3, r: f32| -> [Vec3; 4] {
         let mut pts = [Vec3::ZERO; 4];
         for (i, pt) in pts.iter_mut().enumerate() {
@@ -1194,6 +1468,13 @@ fn draw_minimap_square(ui: &mut egui::Ui, player: &PlayerState) {
         egui::Color32::from_rgb(160, 168, 182),
     );
 
+    // Cerchio della cupola in scala (90% del lato del piano)
+    p.circle_stroke(
+        center,
+        half * 0.90,
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(60, 150, 150, 120)),
+    );
+
     // Posizione proporzionale sul piano (±50 m)
     let nx = (player.pos.x / 50.0).clamp(-1.0, 1.0);
     let nz = (player.pos.z / 50.0).clamp(-1.0, 1.0);
@@ -1208,13 +1489,23 @@ fn draw_minimap_square(ui: &mut egui::Ui, player: &PlayerState) {
     p.line_segment([egui::pos2(center.x + half - tick, py), egui::pos2(center.x + half + tick, py)], tick_stroke);
     p.line_segment([egui::pos2(center.x - half - tick, py), egui::pos2(center.x - half + tick, py)], tick_stroke);
 
-    // Puntino del personaggio + piccola linea direzionale
-    let dir = egui::vec2(player.facing_yaw.sin(), -player.facing_yaw.cos());
+    // Direzione e punto di impatto sulla cupola del mirino laser verde (sempre visibile)
     let dot_pos = egui::pos2(px, py);
+    let aim_dir = player.nose_dir();
+    let aim_end = if let Some((_, hit)) = ray_hit_dome(player.nose_base(), aim_dir) {
+        egui::pos2(
+            center.x + (hit.x / 50.0).clamp(-1.0, 1.0) * half,
+            center.y + (hit.z / 50.0).clamp(-1.0, 1.0) * half,
+        )
+    } else {
+        let dir2d = egui::vec2(player.facing_yaw.sin(), -player.facing_yaw.cos());
+        dot_pos + dir2d * (half * 0.90)
+    };
     p.line_segment(
-        [dot_pos, dot_pos + dir * 8.0],
-        egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(255, 210, 60)),
+        [dot_pos, aim_end],
+        egui::Stroke::new(1.4_f32, egui::Color32::from_rgb(45, 220, 95)),
     );
+    p.circle_filled(aim_end, 2.5, egui::Color32::from_rgb(80, 255, 120));
     p.circle_filled(dot_pos, 3.5, egui::Color32::from_rgb(40, 215, 245));
 }
 
@@ -1252,6 +1543,19 @@ struct GpuState {
     cylinder_index_count: u32,
     cylinder_open_index_count: u32,
     cylinder_instance_buffer: wgpu::Buffer,
+
+    dome_pipeline: wgpu::RenderPipeline,
+    dome_vertex_buffer: wgpu::Buffer,
+    dome_index_buffer: wgpu::Buffer,
+    dome_index_count: u32,
+    dome_instance_buffer: wgpu::Buffer,
+    dome_wire_vertex_buffer: wgpu::Buffer,
+    dome_wire_vertex_count: u32,
+
+    dot_vertex_buffer: wgpu::Buffer,
+    dot_index_buffer: wgpu::Buffer,
+    dot_index_count: u32,
+    dot_instance_buffer: wgpu::Buffer,
 
     egui_ctx: egui::Context,
     egui_state: egui_winit::State,
@@ -1505,7 +1809,58 @@ impl GpuState {
                 cull_mode: Some(wgpu::Face::Back),
                 ..Default::default()
             },
-            depth_stencil,
+            depth_stencil: depth_stencil.clone(),
+            multisample: wgpu::MultisampleState {
+                count: MSAA_SAMPLE_COUNT,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview: None,
+            cache: None,
+        });
+
+        let dome_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("dome_pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_sphere"),
+                buffers: &[
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<MeshVertex>() as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+                    },
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<SphereInstance>() as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x4],
+                    },
+                ],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_dome"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: config.format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
             multisample: wgpu::MultisampleState {
                 count: MSAA_SAMPLE_COUNT,
                 mask: !0,
@@ -1569,7 +1924,58 @@ impl GpuState {
         });
         let cylinder_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("cylinder_instances"),
-            size: (std::mem::size_of::<CylinderInstance>() * 8) as u64,
+            size: (std::mem::size_of::<CylinderInstance>() * MAX_CYLINDER_INSTANCES) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let (dome_verts, dome_indices, dome_wire_verts) =
+            build_dome_mesh(DOME_RADIUS_XZ, DOME_HEIGHT_Y, 6, 16);
+        let dome_index_count = dome_indices.len() as u32;
+        let dome_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("dome_vb"),
+            contents: bytemuck::cast_slice(&dome_verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let dome_index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("dome_ib"),
+            contents: bytemuck::cast_slice(&dome_indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        // Colore vetri mezza cupola: #00404030
+        let dome_instance = SphereInstance {
+            pos_and_radius: [0.0, 0.0, 0.0, 1.0],
+            color: [0.0, 64.0 / 255.0, 64.0 / 255.0, 48.0 / 255.0],
+            yaw_and_pad: [0.0, 0.0, 0.0, 0.0],
+        };
+        let dome_instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("dome_instance"),
+            contents: bytemuck::cast_slice(&[dome_instance]),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let dome_wire_vertex_count = dome_wire_verts.len() as u32;
+        let dome_wire_vertex_buffer =
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("dome_wire_vb"),
+                contents: bytemuck::cast_slice(&dome_wire_verts),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+
+        let (dot_verts, dot_indices) = build_dot_sphere(10, 16);
+        let dot_index_count = dot_indices.len() as u32;
+        let dot_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("dot_vb"),
+            contents: bytemuck::cast_slice(&dot_verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let dot_index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("dot_ib"),
+            contents: bytemuck::cast_slice(&dot_indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let dot_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("dot_instances"),
+            size: (std::mem::size_of::<SphereInstance>() * MAX_DOT_INSTANCES) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1615,6 +2021,17 @@ impl GpuState {
             cylinder_index_count,
             cylinder_open_index_count,
             cylinder_instance_buffer,
+            dome_pipeline,
+            dome_vertex_buffer,
+            dome_index_buffer,
+            dome_index_count,
+            dome_instance_buffer,
+            dome_wire_vertex_buffer,
+            dome_wire_vertex_count,
+            dot_vertex_buffer,
+            dot_index_buffer,
+            dot_index_count,
+            dot_instance_buffer,
             egui_ctx,
             egui_state,
             egui_renderer,
@@ -1780,6 +2197,10 @@ struct App {
     prev_circle: bool,
     prev_cross: bool,
     prev_create: bool,
+    lasers: Vec<LaserShot>,
+    dome_hits: Vec<DomeHitDot>,
+    fire_cooldown: f32,
+    pad_sight_active: bool,
     swap_sticks: bool,
     gyro_aim: bool,
     show_joystick_widget: bool,
@@ -1816,8 +2237,8 @@ impl App {
         if path.exists() {
             if let Ok(raw) = std::fs::read_to_string(&path) {
                 if let Ok(saved) = serde_json::from_str::<SavedState>(&raw) {
-                    player.pos = Vec3::from_array(saved.player_pos);
-                    player.pos.y = PLAYER_RADIUS;
+                    // Personaggio sempre al centro del piano
+                    player.pos = Vec3::new(0.0, PLAYER_HALF_HEIGHT, 0.0);
                     player.facing_yaw = saved.player_facing_yaw;
                     camera.yaw = saved.camera_yaw;
                     camera.pitch = saved.camera_pitch;
@@ -1857,6 +2278,10 @@ impl App {
             prev_circle: false,
             prev_cross: false,
             prev_create: false,
+            lasers: Vec::new(),
+            dome_hits: Vec::new(),
+            fire_cooldown: 0.0,
+            pad_sight_active: false,
             swap_sticks,
             gyro_aim,
             show_joystick_widget,
@@ -1959,11 +2384,14 @@ impl App {
         let mut ly = 0.0f32;
         let mut rx = 0.0f32;
         let mut ry = 0.0f32;
-        let mut sprint = self.input.sprint;
         let mut jump = self.input.jump_pressed;
+        let mut fire_laser = self.input.fire_pressed || self.input.mouse_left_down;
         self.input.jump_pressed = false;
+        self.input.fire_pressed = false;
+        self.fire_cooldown = (self.fire_cooldown - dt).max(0.0);
 
         let pad_connected = self.pad.is_connected();
+        self.pad_sight_active = false;
         if pad_connected {
             let st = self.pad.state();
             let (raw_lx, raw_ly) = st.left_stick(0.10);
@@ -1976,8 +2404,11 @@ impl App {
                 (rx, ry) = (raw_rx, raw_ry);
             }
 
-            if st.l1 || st.r1 {
-                sprint = true;
+            if st.r1 {
+                fire_laser = true;
+            }
+            if st.l1 {
+                self.pad_sight_active = true;
             }
             if st.cross && !self.prev_cross {
                 jump = true;
@@ -2004,96 +2435,44 @@ impl App {
                 self.reset_view();
             }
             self.prev_create = st.create_button;
+        }
 
-            // Mira fine tramite giroscopio integrato DualSense (Yaw, Pitch e Roll)
-            if self.gyro_aim {
-                const GYRO_DEADZONE: i16 = 20;
-                let gx = if st.motion.gyro[0].abs() > GYRO_DEADZONE {
-                    st.motion.gyro[0] as f32
-                } else {
-                    0.0
-                };
-                let gy = if st.motion.gyro[1].abs() > GYRO_DEADZONE {
-                    st.motion.gyro[1] as f32
-                } else {
-                    0.0
-                };
-                let gz = if st.motion.gyro[2].abs() > GYRO_DEADZONE {
-                    st.motion.gyro[2] as f32
-                } else {
-                    0.0
-                };
-                if gx != 0.0 || gy != 0.0 || gz != 0.0 {
-                    let gyro_sens = 0.0014 * (self.rot_speed_pct / 100.0);
-                    self.camera.yaw -= gy * gyro_sens * dt;
-                    self.camera.pitch -= gx * gyro_sens * dt;
-                    self.camera.roll =
-                        (self.camera.roll - gz * gyro_sens * dt).clamp(-MAX_ROLL_RAD, MAX_ROLL_RAD);
-                    self.camera.clamp_pitch();
-                }
-            } else if self.camera.roll.abs() > 1e-5 {
-                self.camera.roll = 0.0;
-            }
+        // Fallback tastiera Q/E per alzo del naso
+        let kb_pitch = (self.input.pitch_up as i32 - self.input.pitch_down as i32) as f32;
+        if kb_pitch != 0.0 {
+            let rot_mult = self.rot_speed_pct / 100.0;
+            self.player.nose_pitch = (self.player.nose_pitch + kb_pitch * 1.4 * rot_mult * dt)
+                .clamp(MIN_NOSE_PITCH_RAD, MAX_NOSE_PITCH_RAD);
         }
 
         let kb_target_x = (self.input.right as i32 - self.input.left as i32) as f32;
-        let kb_target_y = (self.input.forward as i32 - self.input.backward as i32) as f32;
         self.input.kb_smooth_x = smooth_axis(self.input.kb_smooth_x, kb_target_x, dt);
-        self.input.kb_smooth_y = smooth_axis(self.input.kb_smooth_y, kb_target_y, dt);
-        let move_x = (lx + self.input.kb_smooth_x).clamp(-1.0, 1.0);
-        // In DualSense HID spingere in alto dà ly < 0, quindi neghiamo ly per andare avanti/Nord
-        let move_y = (-ly + self.input.kb_smooth_y).clamp(-1.0, 1.0);
+        let orbit_x = (lx + self.input.kb_smooth_x).clamp(-1.0, 1.0);
+        let rot_mult = self.rot_speed_pct / 100.0;
 
+        // Stick sinistro (solo laterale, su/giù non fa niente): ruota la visione del mondo
+        if orbit_x.abs() > 1e-4 {
+            self.camera.yaw += orbit_x * 2.4 * rot_mult * dt;
+        }
+
+        // Stick destro: laterale ruota il personaggio, su/giù regola l'alzo del cannone (0°..89°)
         if rx.abs() > 0.0 || ry.abs() > 0.0 {
-            let rot_mult = self.rot_speed_pct / 100.0;
-            self.camera.yaw += rx * 2.4 * rot_mult * dt;
-            self.camera.pitch -= ry * 1.8 * rot_mult * dt;
-            self.camera.clamp_pitch();
+            if self.camera.first_person {
+                self.camera.yaw += rx * 2.4 * rot_mult * dt;
+                self.camera.pitch += ry * 1.8 * rot_mult * dt;
+                self.camera.clamp_pitch();
+                self.player.facing_yaw = self.camera.yaw;
+            } else {
+                self.player.facing_yaw += rx * 2.4 * rot_mult * dt;
+                self.player.nose_pitch = (self.player.nose_pitch - ry * 1.8 * rot_mult * dt)
+                    .clamp(MIN_NOSE_PITCH_RAD, MAX_NOSE_PITCH_RAD);
+            }
         }
 
-        if self.camera.first_person {
-            // In 1ª persona (FPS): movimento relativo alla camera (avanti/indietro + strafe)
-            self.player.facing_yaw = self.camera.yaw;
-            let fwd_xz = Vec3::new(self.camera.yaw.sin(), 0.0, -self.camera.yaw.cos());
-            let right_xz = Vec3::new(self.camera.yaw.cos(), 0.0, self.camera.yaw.sin());
-            let mut wish_dir = fwd_xz * move_y + right_xz * move_x;
-            let len = wish_dir.length();
-            if len > 1e-4 {
-                if len > 1.0 {
-                    wish_dir /= len;
-                }
-                self.player.move_accel_mult = (self.player.move_accel_mult + 0.55 * dt).min(2.0);
-                let speed = BASE_MOVE_SPEED
-                    * (self.move_speed_pct / 100.0)
-                    * self.player.move_accel_mult
-                    * if sprint { SPRINT_MULT } else { 1.0 };
-                self.player.pos += wish_dir * speed * dt;
-            } else {
-                self.player.move_accel_mult = 1.0;
-            }
-        } else {
-            // In 3ª persona: SX/DX ruota il personaggio, SU/GIÙ lo muove lungo il suo facing_yaw
-            // così ripartendo dopo il rilascio continua esattamente da dov'era orientato
-            if move_x.abs() > 1e-4 {
-                let rot_mult = self.rot_speed_pct / 100.0;
-                self.player.facing_yaw += move_x * 2.4 * rot_mult * dt;
-            }
-            if move_y.abs() > 1e-4 {
-                self.player.move_accel_mult = (self.player.move_accel_mult + 0.55 * dt).min(2.0);
-                let fwd = Vec3::new(
-                    self.player.facing_yaw.sin(),
-                    0.0,
-                    -self.player.facing_yaw.cos(),
-                );
-                let speed = BASE_MOVE_SPEED
-                    * (self.move_speed_pct / 100.0)
-                    * self.player.move_accel_mult
-                    * if sprint { SPRINT_MULT } else { 1.0 };
-                self.player.pos += fwd * move_y * speed * dt;
-            } else {
-                self.player.move_accel_mult = 1.0;
-            }
-        }
+        // Personaggio sempre al centro (X=0, Z=0)
+        self.player.pos.x = 0.0;
+        self.player.pos.z = 0.0;
+        self.player.move_accel_mult = 1.0;
 
         if jump && self.player.on_ground {
             self.player.vel_y = JUMP_SPEED;
@@ -2102,12 +2481,68 @@ impl App {
         if !self.player.on_ground {
             self.player.vel_y -= GRAVITY * dt;
             self.player.pos.y += self.player.vel_y * dt;
-            if self.player.pos.y <= PLAYER_RADIUS {
-                self.player.pos.y = PLAYER_RADIUS;
+            if self.player.pos.y <= PLAYER_HALF_HEIGHT {
+                self.player.pos.y = PLAYER_HALF_HEIGHT;
                 self.player.vel_y = 0.0;
                 self.player.on_ground = true;
             }
         }
+
+        // Lancio raggio laser (R1 DualSense o tasto F)
+        if fire_laser && self.fire_cooldown <= 0.0 && self.lasers.len() < MAX_CYLINDER_INSTANCES - 4
+        {
+            let (spawn_pos, shot_dir) = if self.camera.first_person {
+                let (eye, target) = self.camera.eye_and_target(&self.player);
+                let dir = (target - eye).normalize();
+                (eye - Vec3::Y * 0.14 + dir * 0.45, dir)
+            } else {
+                let dir = self.player.nose_dir();
+                let tip = self.player.nose_base() + dir * (PLAYER_RADIUS + NOSE_PROTRUSION);
+                (tip, dir)
+            };
+            self.lasers.push(LaserShot {
+                pos: spawn_pos,
+                dir: shot_dir,
+                speed: 38.0,
+                length: 1.35,
+                ttl: 4.5,
+            });
+            self.fire_cooldown = 0.14;
+        }
+
+        // Avanzamento dei raggi laser + rilevamento impatto sulla mezza cupola
+        let mut surviving_lasers = Vec::with_capacity(self.lasers.len());
+        for mut laser in self.lasers.drain(..) {
+            let prev_pos = laser.pos;
+            let step = laser.speed * dt;
+            let next_pos = prev_pos + laser.dir * step;
+            laser.ttl -= dt;
+
+            let hit_dome = ray_hit_dome(prev_pos, laser.dir)
+                .filter(|(t, _)| *t <= step + 0.08);
+            if let Some((_, hit_pos)) = hit_dome {
+                if self.dome_hits.len() >= MAX_DOT_INSTANCES - 4 {
+                    self.dome_hits.remove(0);
+                }
+                self.dome_hits.push(DomeHitDot {
+                    pos: hit_pos,
+                    ttl: 2.5,
+                    max_ttl: 2.5,
+                });
+                continue;
+            }
+
+            laser.pos = next_pos;
+            if laser.ttl > 0.0 && laser.pos.y > -0.05 {
+                surviving_lasers.push(laser);
+            }
+        }
+        self.lasers = surviving_lasers;
+
+        for hit in &mut self.dome_hits {
+            hit.ttl -= dt;
+        }
+        self.dome_hits.retain(|h| h.ttl > 0.0);
 
         (pad_connected, (lx, ly), (rx, ry))
     }
@@ -2181,7 +2616,7 @@ impl App {
         if self.camera.roll.abs() > 1e-5 {
             view = Mat4::from_axis_angle(Vec3::Z, self.camera.roll) * view;
         }
-        let proj = Mat4::perspective_rh(60.0_f32.to_radians(), aspect, 0.05, 300.0);
+        let proj = Mat4::perspective_rh(60.0_f32.to_radians(), aspect, 0.05, 400.0);
         let view_proj = proj * view;
 
         let cam_uniform = CameraUniform {
@@ -2192,11 +2627,12 @@ impl App {
             .write_buffer(&gpu.camera_buffer, 0, bytemuck::cast_slice(&[cam_uniform]));
 
         let mut instances = vec![SphereInstance {
-            pos_and_radius: [0.0, 0.06, 0.0, 0.06],
+            pos_and_radius: [0.0, 0.03, 0.0, 0.06],
             color: [0.95, 0.78, 0.25, 1.0],
             yaw_and_pad: [0.0, 0.0, 0.0, 0.0],
         }];
         let mut cyl_instances = Vec::new();
+        let mut nose_cyl_count: usize = 0;
         let mut arrow_verts = Vec::new();
         let mut outline_verts = Vec::new();
         if !self.camera.first_person {
@@ -2213,17 +2649,13 @@ impl App {
                     yaw_and_pad: [self.player.facing_yaw, 0.0, 0.0, 0.0],
                 });
             }
-            let nose_dir = Vec3::new(
-                self.player.facing_yaw.sin(),
-                0.0,
-                -self.player.facing_yaw.cos(),
-            );
+            let nose_dir = self.player.nose_dir();
             let nose_radius = NOSE_RADIUS;
             let nose_protrusion = NOSE_PROTRUSION;
             let front_len = PLAYER_RADIUS + nose_protrusion;
             let rear_overhang = 0.04_f32;
             let cone_len = front_len * 0.2;
-            let nose_base = self.player.pos + Vec3::Y * NOSE_BASE_OFFSET_Y;
+            let nose_base = self.player.nose_base();
             let nose_start = nose_base - nose_dir * (PLAYER_RADIUS + rear_overhang);
             let nose_body_end = nose_base + nose_dir * (front_len - cone_len);
             let nose_tip = nose_base + nose_dir * front_len;
@@ -2249,11 +2681,7 @@ impl App {
                 end_and_pad: [nose_tip.x, nose_tip.y, nose_tip.z, nose_radius * 0.45],
                 color: [0.18, 0.20, 0.24, nose_alpha],
             });
-            gpu.queue.write_buffer(
-                &gpu.cylinder_instance_buffer,
-                0,
-                bytemuck::cast_slice(&cyl_instances),
-            );
+            nose_cyl_count = 2;
             arrow_verts = build_direction_arrow(&self.player, self.show_arrow, self.show_compass);
             if !arrow_verts.is_empty() {
                 gpu.queue.write_buffer(
@@ -2264,10 +2692,124 @@ impl App {
             }
             outline_verts =
                 build_body_outlines(&self.player, nose_start, nose_body_end, nose_tip, nose_radius);
+        }
+
+        let mut dot_instances: Vec<SphereInstance> = Vec::with_capacity(MAX_DOT_INSTANCES);
+
+        // Calcolo punto di arrivo del mirino sulla cupola (sempre visibile come crocetta verde)
+        let (sight_start, sight_dir) = if self.camera.first_person {
+            let dir = (target - eye).normalize();
+            (eye - Vec3::Y * 0.14 + dir * 0.45, dir)
+        } else {
+            let dir = self.player.nose_dir();
+            let tip = self.player.nose_base() + dir * (PLAYER_RADIUS + NOSE_PROTRUSION);
+            (tip, dir)
+        };
+        let dome_hit = ray_hit_dome(sight_start, sight_dir);
+        let sight_green = [0.0, 240.0 / 255.0, 0.0, 1.0]; // #00F000FF
+
+        // Crocetta verde piccolina tangente alla superficie della cupola
+        if let Some((_, hit_pos)) = dome_hit {
+            let n = Vec3::new(
+                hit_pos.x / (DOME_RADIUS_XZ * DOME_RADIUS_XZ),
+                hit_pos.y / (DOME_HEIGHT_Y * DOME_HEIGHT_Y),
+                hit_pos.z / (DOME_RADIUS_XZ * DOME_RADIUS_XZ),
+            )
+            .normalize_or_zero();
+            let up_ref = if n.y.abs() > 0.92 { Vec3::Z } else { Vec3::Y };
+            let t1 = n.cross(up_ref).normalize_or_zero();
+            let t2 = n.cross(t1).normalize_or_zero();
+            let p = hit_pos - n * 0.06;
+            let cross_r = 0.60_f32;
+            for (a, b) in [
+                (p - t1 * cross_r, p + t1 * cross_r),
+                (p - t2 * cross_r, p + t2 * cross_r),
+            ] {
+                outline_verts.push(LineVertex {
+                    world_pos: a.to_array(),
+                    color: sight_green,
+                });
+                outline_verts.push(LineVertex {
+                    world_pos: b.to_array(),
+                    color: sight_green,
+                });
+            }
+        }
+        if !outline_verts.is_empty() {
             gpu.queue.write_buffer(
                 &gpu.outline_vertex_buffer,
                 0,
                 bytemuck::cast_slice(&outline_verts),
+            );
+        }
+
+        // Raggio mirino laser verde (#00F000FF) finché Mouse DX o L1 è premuto
+        if (self.input.mouse_right_down || self.pad_sight_active)
+            && cyl_instances.len() < MAX_CYLINDER_INSTANCES
+        {
+            let max_len = if let Some((t_dome, _)) = dome_hit {
+                t_dome
+            } else if sight_dir.y < -1e-4 {
+                (-sight_start.y / sight_dir.y).clamp(0.2, 160.0)
+            } else {
+                160.0
+            };
+            let sight_end = sight_start + sight_dir * max_len;
+            let sight_r = 0.0045_f32;
+            cyl_instances.push(CylinderInstance {
+                start_and_radius: [sight_start.x, sight_start.y, sight_start.z, sight_r],
+                end_and_pad: [sight_end.x, sight_end.y, sight_end.z, -sight_r],
+                color: sight_green,
+            });
+            // Puntino verde luminoso sulla cupola dove arriva il mirino
+            if let Some((_, hit_pos)) = dome_hit {
+                dot_instances.push(SphereInstance {
+                    pos_and_radius: [hit_pos.x, hit_pos.y, hit_pos.z, 0.24],
+                    color: sight_green,
+                    yaw_and_pad: [0.0, 1.0, 0.0, 0.0],
+                });
+            }
+        }
+
+        // Punti rossi (un pelino più grandi del mirino verde) dove i burst colpiscono la cupola
+        for hit in &self.dome_hits {
+            if dot_instances.len() >= MAX_DOT_INSTANCES {
+                break;
+            }
+            let fade = (hit.ttl / hit.max_ttl).clamp(0.0, 1.0);
+            dot_instances.push(SphereInstance {
+                pos_and_radius: [hit.pos.x, hit.pos.y, hit.pos.z, 0.42],
+                color: [1.0, 0.0, 0.0, fade],
+                yaw_and_pad: [0.0, 1.0, 0.0, 0.0],
+            });
+        }
+        if !dot_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.dot_instance_buffer,
+                0,
+                bytemuck::cast_slice(&dot_instances),
+            );
+        }
+
+        // Raggi laser emissivi (#ff0000ff)
+        for laser in &self.lasers {
+            if cyl_instances.len() >= MAX_CYLINDER_INSTANCES {
+                break;
+            }
+            let tail = laser.pos;
+            let head = laser.pos + laser.dir * laser.length;
+            let laser_r = 0.013_f32;
+            cyl_instances.push(CylinderInstance {
+                start_and_radius: [tail.x, tail.y, tail.z, laser_r],
+                end_and_pad: [head.x, head.y, head.z, -laser_r],
+                color: [1.0, 0.0, 0.0, 1.0],
+            });
+        }
+        if !cyl_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.cylinder_instance_buffer,
+                0,
+                bytemuck::cast_slice(&cyl_instances),
             );
         }
         gpu.queue.write_buffer(
@@ -2362,9 +2904,13 @@ impl App {
                             self.camera.pitch.to_degrees(),
                             self.camera.roll.to_degrees()
                         ));
+                        ui.label(format!(
+                            "Alzo naso: {:.1}° | Laser attivi: {}",
+                            self.player.nose_pitch.to_degrees(),
+                            self.lasers.len()
+                        ));
                         ui.add_space(4.0);
                         ui.checkbox(&mut self.swap_sticks, "Inverti stick (SX <-> DX)");
-                        ui.checkbox(&mut self.gyro_aim, "Giroscopio visuale (Gyro)");
                         ui.checkbox(&mut self.show_joystick_widget, "Mostra joystick");
                         ui.horizontal(|ui| {
                             ui.checkbox(&mut self.show_grid, "Griglia");
@@ -2428,8 +2974,9 @@ impl App {
                         });
                         ui.small(&self.last_save_status);
                         ui.separator();
-                        ui.small("Stick SX / WASD: Muovi | Stick DX / Mouse 3D: Guarda");
-                        ui.small("X / Spazio: Salta | △ / V: 1ª/3ª | O / R: Reset | H: Help");
+                        ui.small("Mouse SX / R1 / F: Raffiche continue laser rosso");
+                        ui.small("Mouse DX / L1: Mirino verde | Stick DX: Ruota + Alzo (0°–89°)");
+                        ui.small("Stick SX (SX/DX) / A-D: Ruota mondo | △ / V: 1ª/3ª | H: Help");
 
                         if self.show_joystick_widget || self.show_compass {
                             ui.add_space(8.0);
@@ -2579,7 +3126,7 @@ impl App {
                 pass.draw(0..arrow_verts.len() as u32, 0..1);
             }
 
-            // 3. Cilindretto direzionale (disegnato prima del cubo per renderlo visibile in trasparenza)
+            // 3. Naso (parallelepipedo + piramide) e raggi laser
             if !cyl_instances.is_empty() {
                 pass.set_pipeline(&gpu.cylinder_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
@@ -2589,11 +3136,21 @@ impl App {
                     gpu.cylinder_index_buffer.slice(..),
                     wgpu::IndexFormat::Uint16,
                 );
-                // Corpo arancione (istanza 0): solo pareti, senza tappo superiore piatto
-                pass.draw_indexed(0..gpu.cylinder_open_index_count, 0, 0..1);
-                // Tappo grigio scuro (istanza 1): con tappo superiore
-                if cyl_instances.len() > 1 {
+                if nose_cyl_count >= 1 {
+                    // Corpo (istanza 0): solo pareti, senza tappo superiore piatto
+                    pass.draw_indexed(0..gpu.cylinder_open_index_count, 0, 0..1);
+                }
+                if nose_cyl_count >= 2 {
+                    // Punta piramide tronca (istanza 1): chiusa
                     pass.draw_indexed(0..gpu.cylinder_index_count, 0, 1..2);
+                }
+                if cyl_instances.len() > nose_cyl_count {
+                    // Raggi laser (da nose_cyl_count in poi): chiusi ed emissivi
+                    pass.draw_indexed(
+                        0..gpu.cylinder_index_count,
+                        0,
+                        nose_cyl_count as u32..cyl_instances.len() as u32,
+                    );
                 }
             }
 
@@ -2611,6 +3168,29 @@ impl App {
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
                 pass.set_vertex_buffer(0, gpu.outline_vertex_buffer.slice(..));
                 pass.draw(0..outline_verts.len() as u32, 0..1);
+            }
+
+            // 6. Intelaiatura (#30303050) + vetri trasparenti (#00404030) della mezza cupola
+            pass.set_pipeline(&gpu.line_pipeline);
+            pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+            pass.set_vertex_buffer(0, gpu.dome_wire_vertex_buffer.slice(..));
+            pass.draw(0..gpu.dome_wire_vertex_count, 0..1);
+
+            pass.set_pipeline(&gpu.dome_pipeline);
+            pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+            pass.set_vertex_buffer(0, gpu.dome_vertex_buffer.slice(..));
+            pass.set_vertex_buffer(1, gpu.dome_instance_buffer.slice(..));
+            pass.set_index_buffer(gpu.dome_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw_indexed(0..gpu.dome_index_count, 0, 0..1);
+
+            // 7. Puntino mirino verde e punti di impatto rossi sulla cupola
+            if !dot_instances.is_empty() {
+                pass.set_pipeline(&gpu.sphere_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.dot_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.dot_instance_buffer.slice(..));
+                pass.set_index_buffer(gpu.dot_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                pass.draw_indexed(0..gpu.dot_index_count, 0, 0..dot_instances.len() as u32);
             }
         }
 
@@ -2712,6 +3292,7 @@ impl App {
             def.pitch
         };
         self.camera.roll = 0.0;
+        self.player.nose_pitch = 0.0;
         self.camera.clamp_pitch();
     }
 }
@@ -2827,6 +3408,9 @@ impl ApplicationHandler for App {
                         KeyCode::KeyA | KeyCode::ArrowLeft => self.input.left = pressed,
                         KeyCode::KeyD | KeyCode::ArrowRight => self.input.right = pressed,
                         KeyCode::ShiftLeft | KeyCode::ShiftRight => self.input.sprint = pressed,
+                        KeyCode::KeyE => self.input.pitch_up = pressed,
+                        KeyCode::KeyQ => self.input.pitch_down = pressed,
+                        KeyCode::KeyF if pressed => self.input.fire_pressed = true,
                         KeyCode::Space if pressed => self.input.jump_pressed = true,
                         KeyCode::KeyV if pressed && !event.repeat => {
                             self.camera.first_person = !self.camera.first_person;
@@ -2859,22 +3443,36 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::MouseInput { state, button, .. } if is_game => {
-                if button == MouseButton::Left {
-                    self.input.mouse_left_down = state == ElementState::Pressed;
-                    if !self.input.mouse_left_down {
-                        self.input.last_mouse_pos = None;
+                match button {
+                    MouseButton::Left => {
+                        self.input.mouse_left_down = state == ElementState::Pressed;
+                        if self.input.mouse_left_down {
+                            self.input.fire_pressed = true;
+                        }
                     }
+                    MouseButton::Right => {
+                        self.input.mouse_right_down = state == ElementState::Pressed;
+                        if !self.input.mouse_right_down {
+                            self.input.last_mouse_pos = None;
+                        }
+                    }
+                    MouseButton::Middle if state == ElementState::Pressed => {
+                        self.input.fire_pressed = true;
+                    }
+                    _ => {}
                 }
             }
             WindowEvent::CursorMoved { position, .. } if is_game => {
-                if self.input.mouse_left_down {
+                if self.input.mouse_right_down {
                     if let Some((lx, ly)) = self.input.last_mouse_pos {
                         let dx = (position.x - lx) as f32;
                         let dy = (position.y - ly) as f32;
                         let rot_mult = self.rot_speed_pct / 100.0;
-                        self.camera.yaw += dx * 0.005 * rot_mult;
-                        self.camera.pitch += dy * 0.005 * rot_mult;
-                        self.camera.clamp_pitch();
+                        // Tasto destro: mirino laser verde + rotazione personaggio (orario/antiorario) + alzo (0°..89°)
+                        self.player.facing_yaw += dx * 0.005 * rot_mult;
+                        self.player.nose_pitch =
+                            (self.player.nose_pitch - dy * 0.006 * rot_mult)
+                                .clamp(MIN_NOSE_PITCH_RAD, MAX_NOSE_PITCH_RAD);
                     }
                     self.input.last_mouse_pos = Some((position.x, position.y));
                 }

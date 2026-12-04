@@ -53,6 +53,7 @@ fn vs_sphere(v: MeshVertexInput, inst: SphereInstance) -> MeshVertexOutput {
     let center = inst.pos_and_radius.xyz;
     let radius = inst.pos_and_radius.w;
     let yaw = inst.yaw_and_pad.x;
+    let is_emissive = inst.yaw_and_pad.y > 0.5;
     let c = cos(yaw);
     let s = sin(yaw);
 
@@ -61,11 +62,14 @@ fn vs_sphere(v: MeshVertexInput, inst: SphereInstance) -> MeshVertexOutput {
         v.local_pos.y,
         v.local_pos.x * s + v.local_pos.z * c,
     );
-    let rot_normal = vec3<f32>(
+    var rot_normal = vec3<f32>(
         v.local_normal.x * c - v.local_normal.z * s,
         v.local_normal.y,
         v.local_normal.x * s + v.local_normal.z * c,
     );
+    if (is_emissive) {
+        rot_normal = normalize(vec3<f32>(-0.65, 0.85, 0.45));
+    }
     let world_pos = center + rot_pos * radius;
 
     var out: MeshVertexOutput;
@@ -87,6 +91,16 @@ fn fs_sphere(in: MeshVertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(in.color.rgb * shade, in.color.a);
 }
 
+@fragment
+fn fs_dome(in: MeshVertexOutput) -> @location(0) vec4<f32> {
+    // Illuminazione morbida bilaterale per la mezza cupola trasparente vista dall'interno
+    let key_dir = normalize(vec3<f32>(-0.65, 0.85, 0.45));
+    let n = normalize(in.world_normal);
+    let ndotl = abs(dot(n, key_dir));
+    let shade = 0.72 + 0.28 * ndotl;
+    return vec4<f32>(in.color.rgb * shade, in.color.a);
+}
+
 // --- Pipeline 3: Cilindri 3D istanziati (puntatore direzionale) ---
 struct CylinderInstance {
     @location(2) start_and_radius: vec4<f32>,
@@ -99,7 +113,9 @@ fn vs_cylinder(v: MeshVertexInput, inst: CylinderInstance) -> MeshVertexOutput {
     let start_pos = inst.start_and_radius.xyz;
     let r_start = inst.start_and_radius.w;
     let end_pos = inst.end_and_pad.xyz;
-    let r_end = select(r_start, inst.end_and_pad.w, inst.end_and_pad.w > 0.0);
+    let is_emissive = inst.end_and_pad.w < 0.0;
+    let raw_r_end = abs(inst.end_and_pad.w);
+    let r_end = select(r_start, raw_r_end, raw_r_end > 0.0);
     let delta = end_pos - start_pos;
     let len = max(length(delta), 0.0001);
     let dir = delta / len;
@@ -119,13 +135,15 @@ fn vs_cylinder(v: MeshVertexInput, inst: CylinderInstance) -> MeshVertexOutput {
     let world_pos = start_pos
         + dir * (v.local_pos.y * len)
         + (tangent * v.local_pos.x + bitangent * v.local_pos.z) * r;
-    let world_normal = normalize(
+    var world_normal = normalize(
         tangent * v.local_normal.x + dir * adj_ny + bitangent * v.local_normal.z
     );
 
-    // Colore distinto per ciascuna delle 6 facce del parallelepipedo e della piramide tronca
+    // Colore distinto per ciascuna delle 6 facce del naso, oppure colore pieno emissivo (laser)
     var face_rgb = inst.color.rgb;
-    if (inst.color.r > 0.5) {
+    if (is_emissive) {
+        world_normal = normalize(vec3<f32>(-0.65, 0.85, 0.45));
+    } else if (inst.color.r > 0.5) {
         // Corpo (parallelepipedo)
         if (v.local_normal.z > 0.5) {
             face_rgb = vec3<f32>(1.00, 0.52, 0.14); // Superiore: arancione
