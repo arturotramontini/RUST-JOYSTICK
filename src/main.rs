@@ -27,9 +27,9 @@ use crate::state::{
     default_audio_volume_pct, default_sphere_alpha_pct, default_turret_scale, find_locked_enemy,
     ray_hit_dome, segment_hits_sphere, smooth_axis, spawn_disintegration_burst,
     spawn_enemy_on_dome, state_json_path, step_toward_delta, BurstParticle, CameraState,
-    DomeHitDot, Enemy, InputState, LaserShot, PlayerState, SavedState, SimpleRng, BARRIER_RADIUS,
-    DOME_HEIGHT_Y, DOME_RADIUS_XZ, ENEMY_HIT_RADIUS, ENEMY_RESPAWN_DELAY, ENEMY_SPEED,
-    FRAME_DURATION, GRAVITY, JUMP_SPEED, LASER_SPEED, MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES,
+    DomeHitDot, Enemy, EnemyKind, InputState, LaserShot, PlayerState, SavedState, SimpleRng,
+    BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, ENEMY_HIT_RADIUS, FRAME_DURATION, GRAVITY,
+    JUMP_SPEED, LASER_SPEED, MAX_ACTIVE_ENEMIES, MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES,
     MAX_NOSE_PITCH_RAD, MAX_ZOOM_DIST, MIN_NOSE_PITCH_RAD, MIN_ZOOM_DIST, ROLLING_WINDOW,
     TARGET_FPS,
 };
@@ -410,14 +410,25 @@ impl App {
             }
         }
 
-        // Spawn del primo nemico sulla cupola esterna (uno alla volta)
-        if self.enemies.is_empty() {
+        // Spawn ondate nemici sulla cupola esterna: fino a 6 attivi, 1–3 alla volta a intervalli variabili
+        if self.enemies.len() < MAX_ACTIVE_ENEMIES {
             self.enemy_spawn_timer -= dt;
             if self.enemy_spawn_timer <= 0.0 {
                 let target_pos = self.player.pos + Vec3::Y * 0.15;
-                let enemy = spawn_enemy_on_dome(&mut self.rng, target_pos);
-                self.enemies.push(enemy);
-                self.enemy_spawn_timer = ENEMY_RESPAWN_DELAY;
+                let roll = self.rng.next_f32();
+                let batch = if roll < 0.55 {
+                    1
+                } else if roll < 0.85 {
+                    2
+                } else {
+                    3
+                };
+                let slots = MAX_ACTIVE_ENEMIES - self.enemies.len();
+                for _ in 0..batch.min(slots) {
+                    let enemy = spawn_enemy_on_dome(&mut self.rng, target_pos);
+                    self.enemies.push(enemy);
+                }
+                self.enemy_spawn_timer = self.rng.range_f32(1.4, 3.8);
             }
         }
 
@@ -506,7 +517,8 @@ impl App {
             // 1. Impatto sul nemico
             let mut hit_enemy_idx = None;
             for (idx, enemy) in self.enemies.iter().enumerate() {
-                if segment_hits_sphere(prev_pos, seg_end, enemy.pos, ENEMY_HIT_RADIUS) {
+                let hit_r = (enemy.radius + 0.50).max(ENEMY_HIT_RADIUS);
+                if segment_hits_sphere(prev_pos, seg_end, enemy.pos, hit_r) {
                     hit_enemy_idx = Some(idx);
                     break;
                 }
@@ -519,8 +531,12 @@ impl App {
                     self.audio_enabled,
                     self.audio_volume_pct,
                 );
-                let burst =
-                    spawn_disintegration_burst(&mut self.rng, enemy.pos, [1.0, 0.35, 0.05], 14);
+                let burst = spawn_disintegration_burst(
+                    &mut self.rng,
+                    enemy.pos,
+                    enemy.kind.explosion_rgb(),
+                    14,
+                );
                 self.particles.extend(burst);
                 continue;
             }
@@ -566,8 +582,9 @@ impl App {
                 self.particles.extend(burst);
                 continue;
             }
-            enemy.vel = (to_player / dist) * ENEMY_SPEED;
+            enemy.vel = (to_player / dist) * enemy.speed;
             enemy.pos += enemy.vel * dt;
+            enemy.spin_yaw += enemy.kind.spin_speed() * dt;
             if (player_center - enemy.pos).length() <= BARRIER_RADIUS {
                 self.enemies_barrier_destroyed += 1;
                 self.audio.play(
@@ -853,11 +870,12 @@ impl App {
             }
         }
 
-        // Nemici attivi: luminosità dal più scuro (vicino alla camera/schermo) al più chiaro (lontano)
+        // Nemici attivi (3 categorie/forme): luminosità dal più scuro (vicino allo schermo) al più chiaro (lontano)
+        let mut enemy_octa_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_ACTIVE_ENEMIES);
+        let mut enemy_cube_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_ACTIVE_ENEMIES);
         for (idx, enemy) in self.enemies.iter().enumerate() {
-            if dot_instances.len() >= MAX_DOT_INSTANCES {
-                break;
-            }
             let is_locked = locked_idx == Some(idx);
             let dist_from_screen = (enemy.pos - eye).length();
             let far_t = ((dist_from_screen - 6.0) / 70.0).clamp(0.0, 1.0);
@@ -870,24 +888,49 @@ impl App {
                     1.0,
                 ]
             } else {
-                // Arancione: più scuro vicino allo schermo -> più chiaro e brillante lontano
-                [
-                    0.48 + 0.52 * far_t,
-                    0.22 + 0.62 * far_t,
-                    0.02 + 0.46 * far_t,
-                    1.0,
-                ]
+                enemy.kind.color_for_far_t(far_t)
             };
             let r = if is_locked {
                 enemy.radius * 1.15
             } else {
                 enemy.radius
             };
-            dot_instances.push(SphereInstance {
+            let inst = SphereInstance {
                 pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, r],
                 color: col,
-                yaw_and_pad: [0.0, 1.0, 0.0, 0.0],
-            });
+                yaw_and_pad: [enemy.spin_yaw, 0.0, 0.0, 0.0],
+            };
+            match enemy.kind {
+                EnemyKind::Scout => {
+                    if dot_instances.len() < MAX_DOT_INSTANCES {
+                        dot_instances.push(inst);
+                    }
+                }
+                EnemyKind::Striker => {
+                    if enemy_octa_instances.len() < MAX_ACTIVE_ENEMIES.max(16) {
+                        enemy_octa_instances.push(inst);
+                    }
+                }
+                EnemyKind::Heavy => {
+                    if enemy_cube_instances.len() < MAX_ACTIVE_ENEMIES.max(16) {
+                        enemy_cube_instances.push(inst);
+                    }
+                }
+            }
+        }
+        if !enemy_octa_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.enemy_octa_instance_buffer,
+                0,
+                bytemuck::cast_slice(&enemy_octa_instances),
+            );
+        }
+        if !enemy_cube_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.enemy_cube_instance_buffer,
+                0,
+                bytemuck::cast_slice(&enemy_cube_instances),
+            );
         }
 
         // Scintille di esplosione / disintegrazione sulla barriera
@@ -997,7 +1040,7 @@ impl App {
                 active_lasers: self.lasers.len(),
                 enemies: &self.enemies,
                 sight_laser_on: &mut self.sight_laser_on,
-                enemy_locked: locked_idx.is_some(),
+                locked_enemy_idx: locked_idx,
                 enemies_shot_down: self.enemies_shot_down,
                 enemies_barrier_destroyed: self.enemies_barrier_destroyed,
                 swap_sticks: &mut self.swap_sticks,
@@ -1059,7 +1102,7 @@ impl App {
                     self.camera.yaw,
                     &self.enemies,
                     &self.lasers,
-                    locked_idx.is_some(),
+                    locked_idx,
                     crosshair_world_pos,
                 );
             });
@@ -1228,7 +1271,7 @@ impl App {
             pass.set_index_buffer(gpu.dome_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
             pass.draw_indexed(0..gpu.dome_index_count, 0, 0..1);
 
-            // 7. Puntino mirino verde e punti di impatto rossi sulla cupola
+            // 7. Puntini/sfere (Sonda, scintille, impatti cupola) + nemici Caccia (ottaedro) e Corazzato (cubo)
             if !dot_instances.is_empty() {
                 pass.set_pipeline(&gpu.sphere_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
@@ -1236,6 +1279,36 @@ impl App {
                 pass.set_vertex_buffer(1, gpu.dot_instance_buffer.slice(..));
                 pass.set_index_buffer(gpu.dot_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
                 pass.draw_indexed(0..gpu.dot_index_count, 0, 0..dot_instances.len() as u32);
+            }
+            if !enemy_octa_instances.is_empty() {
+                pass.set_pipeline(&gpu.sphere_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.enemy_octa_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.enemy_octa_instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.enemy_octa_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint16,
+                );
+                pass.draw_indexed(
+                    0..gpu.enemy_octa_index_count,
+                    0,
+                    0..enemy_octa_instances.len() as u32,
+                );
+            }
+            if !enemy_cube_instances.is_empty() {
+                pass.set_pipeline(&gpu.sphere_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.enemy_cube_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.enemy_cube_instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.enemy_cube_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint16,
+                );
+                pass.draw_indexed(
+                    0..gpu.enemy_cube_index_count,
+                    0,
+                    0..enemy_cube_instances.len() as u32,
+                );
             }
         }
 

@@ -31,12 +31,11 @@ pub const MAX_CYLINDER_INSTANCES: usize = 64;
 pub const MAX_DOT_INSTANCES: usize = 128;
 pub const MSAA_SAMPLE_COUNT: u32 = 4;
 
-// Parametri laser, primo nemico, barriera invisibile e aggancio automatico
+// Parametri laser, nemici (6 attivi, 3 categorie), barriera protettiva e aggancio automatico
 pub const LASER_SPEED: f32 = 38.0;
-pub const ENEMY_SPEED: f32 = 0.38; // 1/10 della velocità precedente (3.8 -> 0.38 m/s)
-pub const ENEMY_RADIUS: f32 = 0.45;
+pub const ENEMY_SPEED: f32 = 0.38; // velocità base di riferimento
+pub const MAX_ACTIVE_ENEMIES: usize = 6;
 pub const BARRIER_RADIUS: f32 = 4.5;
-pub const ENEMY_RESPAWN_DELAY: f32 = 1.6;
 pub const ENEMY_LOCK_TAN: f32 = 0.66; // ~33.4° (3x) -> ~30 m di raggio aggancio sulla cupola
 pub const ENEMY_LOCK_MIN_RADIUS: f32 = 10.5;
 pub const ENEMY_HIT_RADIUS: f32 = 0.95;
@@ -627,10 +626,246 @@ pub fn ray_hit_dome(origin: Vec3, dir: Vec3) -> Option<(f32, Vec3)> {
     None
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EnemyKind {
+    /// Sfera arancione: più piccola e veloce
+    Scout,
+    /// Ottaedro (diamante) magenta: bilanciato
+    Striker,
+    /// Cubo indaco-azzurro: più grande e lento
+    Heavy,
+}
+
+impl EnemyKind {
+    pub fn radius(self) -> f32 {
+        match self {
+            EnemyKind::Scout => 0.40,
+            EnemyKind::Striker => 0.50,
+            EnemyKind::Heavy => 0.62,
+        }
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn speed(self) -> f32 {
+        match self {
+            EnemyKind::Scout => ENEMY_SPEED * 1.22,
+            EnemyKind::Striker => ENEMY_SPEED,
+            EnemyKind::Heavy => ENEMY_SPEED * 0.78,
+        }
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn value(self) -> u32 {
+        match self {
+            EnemyKind::Scout => 150,
+            EnemyKind::Striker => 100,
+            EnemyKind::Heavy => 200,
+        }
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn label(self) -> &'static str {
+        match self {
+            EnemyKind::Scout => "Sonda",
+            EnemyKind::Striker => "Caccia",
+            EnemyKind::Heavy => "Corazzato",
+        }
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn spin_speed(self) -> f32 {
+        match self {
+            EnemyKind::Scout => 0.0,
+            EnemyKind::Striker => 1.5,
+            EnemyKind::Heavy => 0.85,
+        }
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn color_for_far_t(self, far_t: f32) -> [f32; 4] {
+        // Più scuro vicino allo schermo (far_t = 0) -> più chiaro lontano (far_t = 1)
+        match self {
+            EnemyKind::Scout => [
+                0.48 + 0.52 * far_t,
+                0.22 + 0.62 * far_t,
+                0.02 + 0.46 * far_t,
+                1.0,
+            ],
+            EnemyKind::Striker => [
+                0.52 + 0.48 * far_t,
+                0.10 + 0.48 * far_t,
+                0.44 + 0.52 * far_t,
+                1.0,
+            ],
+            EnemyKind::Heavy => [
+                0.22 + 0.48 * far_t,
+                0.34 + 0.52 * far_t,
+                0.60 + 0.40 * far_t,
+                1.0,
+            ],
+        }
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn explosion_rgb(self) -> [f32; 3] {
+        match self {
+            EnemyKind::Scout => [1.0, 0.40, 0.05],
+            EnemyKind::Striker => [1.0, 0.25, 0.78],
+            EnemyKind::Heavy => [0.45, 0.65, 1.0],
+        }
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn minimap_rgb(self) -> (u8, u8, u8) {
+        match self {
+            EnemyKind::Scout => (255, 145, 25),
+            EnemyKind::Striker => (240, 85, 220),
+            EnemyKind::Heavy => (115, 165, 255),
+        }
+    }
+}
+
 pub struct Enemy {
+    pub kind: EnemyKind,
     pub pos: Vec3,
     pub vel: Vec3,
     pub radius: f32,
+    pub speed: f32,
+    pub value: u32,
+    pub spin_yaw: f32,
 }
 
 pub struct BurstParticle {
@@ -756,6 +991,11 @@ impl SimpleRng {
 //blk
 //--------------------------------------
 pub fn spawn_enemy_on_dome(rng: &mut SimpleRng, target_pos: Vec3) -> Enemy {
+    let kind = match rng.next_u64() % 3 {
+        0 => EnemyKind::Scout,
+        1 => EnemyKind::Striker,
+        _ => EnemyKind::Heavy,
+    };
     let theta = rng.range_f32(0.0, std::f32::consts::TAU);
     let phi = rng.range_f32(10.0_f32.to_radians(), 68.0_f32.to_radians());
     let pos = Vec3::new(
@@ -763,11 +1003,16 @@ pub fn spawn_enemy_on_dome(rng: &mut SimpleRng, target_pos: Vec3) -> Enemy {
         (DOME_HEIGHT_Y * phi.sin()).max(1.2),
         -DOME_RADIUS_XZ * phi.cos() * theta.cos(),
     );
+    let speed = kind.speed();
     let dir = (target_pos - pos).normalize_or_zero();
     Enemy {
+        kind,
         pos,
-        vel: dir * ENEMY_SPEED,
-        radius: ENEMY_RADIUS,
+        vel: dir * speed,
+        radius: kind.radius(),
+        speed,
+        value: kind.value(),
+        spin_yaw: rng.range_f32(0.0, std::f32::consts::TAU),
     }
 }
 

@@ -5,12 +5,13 @@ use wgpu::util::DeviceExt;
 use winit::window::Window;
 
 use crate::geometry::{
-    build_cube, build_cylinder, build_dome_mesh, build_dot_sphere, build_ground_grid,
-    CameraUniform, CylinderInstance, LineVertex, MeshVertex, SphereInstance,
+    build_cube, build_cylinder, build_dome_mesh, build_dot_sphere, build_enemy_cube,
+    build_ground_grid, build_octahedron, CameraUniform, CylinderInstance, LineVertex, MeshVertex,
+    SphereInstance,
 };
 use crate::state::{
-    BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, MAX_ARROW_VERTICES, MAX_CYLINDER_INSTANCES,
-    MAX_DOT_INSTANCES, MAX_OUTLINE_VERTICES, MSAA_SAMPLE_COUNT,
+    BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, MAX_ACTIVE_ENEMIES, MAX_ARROW_VERTICES,
+    MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES, MAX_OUTLINE_VERTICES, MSAA_SAMPLE_COUNT,
 };
 
 pub struct GpuState {
@@ -67,6 +68,16 @@ pub struct GpuState {
     pub dot_index_buffer: wgpu::Buffer,
     pub dot_index_count: u32,
     pub dot_instance_buffer: wgpu::Buffer,
+
+    pub enemy_octa_vertex_buffer: wgpu::Buffer,
+    pub enemy_octa_index_buffer: wgpu::Buffer,
+    pub enemy_octa_index_count: u32,
+    pub enemy_octa_instance_buffer: wgpu::Buffer,
+
+    pub enemy_cube_vertex_buffer: wgpu::Buffer,
+    pub enemy_cube_index_buffer: wgpu::Buffer,
+    pub enemy_cube_index_count: u32,
+    pub enemy_cube_instance_buffer: wgpu::Buffer,
 
     pub egui_ctx: egui::Context,
     pub egui_state: egui_winit::State,
@@ -536,6 +547,48 @@ impl GpuState {
             mapped_at_creation: false,
         });
 
+        let (octa_verts, octa_indices) = build_octahedron();
+        let enemy_octa_index_count = octa_indices.len() as u32;
+        let enemy_octa_vertex_buffer =
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("enemy_octa_vb"),
+                contents: bytemuck::cast_slice(&octa_verts),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+        let enemy_octa_index_buffer =
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("enemy_octa_ib"),
+                contents: bytemuck::cast_slice(&octa_indices),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+        let enemy_octa_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("enemy_octa_instances"),
+            size: (std::mem::size_of::<SphereInstance>() * MAX_ACTIVE_ENEMIES.max(16)) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let (ecube_verts, ecube_indices) = build_enemy_cube();
+        let enemy_cube_index_count = ecube_indices.len() as u32;
+        let enemy_cube_vertex_buffer =
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("enemy_cube_vb"),
+                contents: bytemuck::cast_slice(&ecube_verts),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+        let enemy_cube_index_buffer =
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("enemy_cube_ib"),
+                contents: bytemuck::cast_slice(&ecube_indices),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+        let enemy_cube_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("enemy_cube_instances"),
+            size: (std::mem::size_of::<SphereInstance>() * MAX_ACTIVE_ENEMIES.max(16)) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
         let egui_ctx = egui::Context::default();
         let egui_viewport_id = egui_ctx.viewport_id();
         let egui_state = egui_winit::State::new(
@@ -597,6 +650,14 @@ impl GpuState {
             dot_index_buffer,
             dot_index_count,
             dot_instance_buffer,
+            enemy_octa_vertex_buffer,
+            enemy_octa_index_buffer,
+            enemy_octa_index_count,
+            enemy_octa_instance_buffer,
+            enemy_cube_vertex_buffer,
+            enemy_cube_index_buffer,
+            enemy_cube_index_count,
+            enemy_cube_instance_buffer,
             egui_ctx,
             egui_state,
             egui_renderer,

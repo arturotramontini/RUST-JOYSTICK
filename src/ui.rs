@@ -2,7 +2,8 @@ use dualsense_mac::DualSenseState;
 use glam::Vec3;
 
 use crate::state::{
-    ray_hit_dome, CameraState, Enemy, LaserShot, PlayerState, BARRIER_RADIUS, TARGET_FPS,
+    ray_hit_dome, CameraState, Enemy, EnemyKind, LaserShot, PlayerState, BARRIER_RADIUS,
+    MAX_ACTIVE_ENEMIES, TARGET_FPS,
 };
 
 #[derive(Default)]
@@ -28,7 +29,7 @@ pub struct UiStateMut<'a> {
     pub active_lasers: usize,
     pub enemies: &'a [Enemy],
     pub sight_laser_on: &'a mut bool,
-    pub enemy_locked: bool,
+    pub locked_enemy_idx: Option<usize>,
     pub enemies_shot_down: u32,
     pub enemies_barrier_destroyed: u32,
     pub swap_sticks: &'a mut bool,
@@ -137,26 +138,40 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                 state.player.nose_pitch.to_degrees(),
                                 state.active_lasers
                             ));
-                            let enemy_info = if let Some(e) = state.enemies.first() {
-                                let dist = (e.pos - state.player.pos).length();
-                                format!("Nemico: {:.1} m", dist)
+                            let enemy_info = if let Some(min_dist) = state
+                                .enemies
+                                .iter()
+                                .map(|e| (e.pos - state.player.pos).length())
+                                .reduce(f32::min)
+                            {
+                                format!(
+                                    "Nemici: {}/{} (vicino: {:.1} m)",
+                                    state.enemies.len(),
+                                    MAX_ACTIVE_ENEMIES,
+                                    min_dist
+                                )
                             } else {
-                                String::from("Nemico: in arrivo...")
+                                format!("Nemici: 0/{} (in arrivo...)", MAX_ACTIVE_ENEMIES)
                             };
+                            ui.label(enemy_info);
                             ui.horizontal(|ui| {
                                 ui.label(format!(
-                                    "{} | Abbattuti: {} | Barriera: {}",
-                                    enemy_info,
-                                    state.enemies_shot_down,
-                                    state.enemies_barrier_destroyed
+                                    "Abbattuti: {} | Barriera: {}",
+                                    state.enemies_shot_down, state.enemies_barrier_destroyed
                                 ));
-                                if state.enemy_locked {
-                                    ui.label(
-                                        egui::RichText::new(" LOCK ")
+                                if let Some(idx) = state.locked_enemy_idx {
+                                    if let Some(e) = state.enemies.get(idx) {
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                " LOCK: {} ({}) ",
+                                                e.kind.label(),
+                                                e.value
+                                            ))
                                             .strong()
                                             .color(egui::Color32::BLACK)
                                             .background_color(egui::Color32::from_rgb(40, 240, 90)),
-                                    );
+                                        );
+                                    }
                                 }
                             });
                         });
@@ -675,7 +690,7 @@ pub fn draw_game_minimap_overlay(
     camera_yaw: f32,
     enemies: &[Enemy],
     lasers: &[LaserShot],
-    enemy_locked: bool,
+    locked_enemy_idx: Option<usize>,
     crosshair_world_pos: Option<Vec3>,
 ) {
     egui::Area::new(egui::Id::new("game_minimap_overlay"))
@@ -688,7 +703,7 @@ pub fn draw_game_minimap_overlay(
                 camera_yaw,
                 enemies,
                 lasers,
-                enemy_locked,
+                locked_enemy_idx,
                 crosshair_world_pos,
             );
         });
@@ -720,7 +735,7 @@ pub fn draw_minimap_square(
     camera_yaw: f32,
     enemies: &[Enemy],
     lasers: &[LaserShot],
-    enemy_locked: bool,
+    locked_enemy_idx: Option<usize>,
     crosshair_world_pos: Option<Vec3>,
 ) {
     let size = egui::vec2(256.0, 256.0);
@@ -838,18 +853,24 @@ pub fn draw_minimap_square(
         p.circle_filled(p1, 2.0, laser_col);
     }
 
-    // Posizione dei nemici (punti arancioni; gialli con cerchietto verde se agganciati)
-    for enemy in enemies {
+    // Posizione dei nemici (colore/dimensione per categoria; giallo con cerchietto verde quello agganciato)
+    for (idx, enemy) in enemies.iter().enumerate() {
         let epos = world_to_map(enemy.pos.x.clamp(-50.0, 50.0), enemy.pos.z.clamp(-50.0, 50.0));
-        if enemy_locked {
+        let (r, g, b) = enemy.kind.minimap_rgb();
+        let dot_r = match enemy.kind {
+            EnemyKind::Scout => 3.8,
+            EnemyKind::Striker => 4.5,
+            EnemyKind::Heavy => 5.3,
+        };
+        if locked_enemy_idx == Some(idx) {
             p.circle_stroke(
                 epos,
-                8.5,
+                dot_r + 3.8,
                 egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(0, 240, 0)),
             );
-            p.circle_filled(epos, 4.8, egui::Color32::from_rgb(255, 245, 50));
+            p.circle_filled(epos, dot_r + 0.4, egui::Color32::from_rgb(255, 245, 50));
         } else {
-            p.circle_filled(epos, 4.5, egui::Color32::from_rgb(255, 140, 20));
+            p.circle_filled(epos, dot_r, egui::Color32::from_rgb(r, g, b));
         }
     }
 

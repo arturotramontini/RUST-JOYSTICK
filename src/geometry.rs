@@ -702,3 +702,135 @@ pub fn build_body_outlines(
 
     verts
 }
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn build_octahedron() -> (Vec<MeshVertex>, Vec<u16>) {
+    let mut vertices = Vec::with_capacity(24);
+    let mut indices = Vec::with_capacity(24);
+
+    let top = Vec3::new(0.0, 1.15, 0.0);
+    let bot = Vec3::new(0.0, -1.15, 0.0);
+    let px = Vec3::new(1.0, 0.0, 0.0);
+    let nx = Vec3::new(-1.0, 0.0, 0.0);
+    let pz = Vec3::new(0.0, 0.0, 1.0);
+    let nz = Vec3::new(0.0, 0.0, -1.0);
+
+    let faces = [
+        (top, pz, px),
+        (top, px, nz),
+        (top, nz, nx),
+        (top, nx, pz),
+        (bot, px, pz),
+        (bot, nz, px),
+        (bot, nx, nz),
+        (bot, pz, nx),
+    ];
+
+    for (p0, p1, p2) in faces {
+        let mut n = (p1 - p0).cross(p2 - p0).normalize_or_zero();
+        let centroid = (p0 + p1 + p2) / 3.0;
+        let (v0, v1, v2) = if n.dot(centroid) < 0.0 {
+            n = -n;
+            (p0, p2, p1)
+        } else {
+            (p0, p1, p2)
+        };
+        let base = vertices.len() as u16;
+        for p in [v0, v1, v2] {
+            vertices.push(MeshVertex {
+                local_pos: p.to_array(),
+                local_normal: n.to_array(),
+            });
+        }
+        indices.extend_from_slice(&[base, base + 1, base + 2]);
+    }
+
+    (vertices, indices)
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn build_enemy_cube() -> (Vec<MeshVertex>, Vec<u16>) {
+    let mut vertices = Vec::with_capacity(36);
+    let mut indices = Vec::with_capacity(36);
+
+    let s = 0.85_f32;
+    let c = [
+        Vec3::new(-s, -s, -s),
+        Vec3::new(s, -s, -s),
+        Vec3::new(s, -s, s),
+        Vec3::new(-s, -s, s),
+        Vec3::new(-s, s, -s),
+        Vec3::new(s, s, -s),
+        Vec3::new(s, s, s),
+        Vec3::new(-s, s, s),
+    ];
+    let quads = [
+        (4, 5, 6, 7), // +Y
+        (0, 3, 2, 1), // -Y
+        (1, 2, 6, 5), // +X
+        (0, 4, 7, 3), // -X
+        (3, 7, 6, 2), // +Z
+        (0, 1, 5, 4), // -Z
+    ];
+
+    for (a, b, d, e) in quads {
+        for (p0, p1, p2) in [(c[a], c[b], c[d]), (c[a], c[d], c[e])] {
+            let mut n = (p1 - p0).cross(p2 - p0).normalize_or_zero();
+            let centroid = (p0 + p1 + p2) / 3.0;
+            let (v0, v1, v2) = if n.dot(centroid) < 0.0 {
+                n = -n;
+                (p0, p2, p1)
+            } else {
+                (p0, p1, p2)
+            };
+            let base = vertices.len() as u16;
+            for p in [v0, v1, v2] {
+                vertices.push(MeshVertex {
+                    local_pos: p.to_array(),
+                    local_normal: n.to_array(),
+                });
+            }
+            indices.extend_from_slice(&[base, base + 1, base + 2]);
+        }
+    }
+
+    (vertices, indices)
+}
