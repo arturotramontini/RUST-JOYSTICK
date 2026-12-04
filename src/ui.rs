@@ -1,6 +1,9 @@
 use dualsense_mac::DualSenseState;
+use glam::Vec3;
 
-use crate::state::{ray_hit_dome, CameraState, PlayerState, TARGET_FPS};
+use crate::state::{
+    ray_hit_dome, CameraState, Enemy, PlayerState, BARRIER_RADIUS, TARGET_FPS,
+};
 
 #[derive(Default)]
 pub struct UiActions {
@@ -21,6 +24,10 @@ pub struct UiStateMut<'a> {
     pub player: &'a PlayerState,
     pub camera: &'a CameraState,
     pub active_lasers: usize,
+    pub enemies: &'a [Enemy],
+    pub enemy_locked: bool,
+    pub enemies_shot_down: u32,
+    pub enemies_barrier_destroyed: u32,
     pub swap_sticks: &'a mut bool,
     pub invert_cannon_y: &'a mut bool,
     pub show_joystick_widget: &'a mut bool,
@@ -106,6 +113,26 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     state.player.nose_pitch.to_degrees(),
                     state.active_lasers
                 ));
+                let enemy_info = if let Some(e) = state.enemies.first() {
+                    let dist = (e.pos - state.player.pos).length();
+                    format!("Nemico: {:.1} m", dist)
+                } else {
+                    String::from("Nemico: in arrivo...")
+                };
+                ui.horizontal(|ui| {
+                    ui.label(format!(
+                        "{} | Abbattuti: {} | Barriera: {}",
+                        enemy_info, state.enemies_shot_down, state.enemies_barrier_destroyed
+                    ));
+                    if state.enemy_locked {
+                        ui.label(
+                            egui::RichText::new(" LOCK ")
+                                .strong()
+                                .color(egui::Color32::BLACK)
+                                .background_color(egui::Color32::from_rgb(40, 240, 90)),
+                        );
+                    }
+                });
 
                 ui.add_space(4.0);
                 ui.checkbox(state.swap_sticks, "Inverti stick (SX <-> DX)");
@@ -177,21 +204,14 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 ui.small(state.last_save_status);
 
                 ui.separator();
-                ui.small("Mouse SX / R1 / F: Raffiche continue laser rosso");
-                ui.small("Mouse DX / L1: Mirino verde | Stick DX: Ruota + Alzo (0°–89°)");
-                ui.small("Stick SX (SX/DX) / A-D: Ruota mondo | △ / V: 1ª/3ª | H: Help");
+                ui.small("Mouse SX / R1 / Spazio: Raffiche continue laser rosso");
+                ui.small("Mouse DX / L1 / Z: On/Off mirino verde | Stick DX / WASD-Frecce: Ruota + Alzo");
+                ui.small("Stick SX / Mouse Centrale: Ruota mondo | △ / V: 1ª/3ª | H: Help");
 
-                if *state.show_joystick_widget || *state.show_compass {
+                if *state.show_joystick_widget {
                     ui.add_space(8.0);
                     ui.separator();
-                    ui.horizontal_top(|ui| {
-                        if *state.show_joystick_widget {
-                            draw_stylized_joystick(ui, state.raw_pad_state, state.pad_connected);
-                        }
-                        if *state.show_compass {
-                            draw_minimap_square(ui, state.player);
-                        }
-                    });
+                    draw_stylized_joystick(ui, state.raw_pad_state, state.pad_connected);
                 }
             });
         });
@@ -211,19 +231,19 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         ui.label("• Stick SX (laterale): ruota la visione del mondo (piano, cupola, personaggio).");
                         ui.label("• Stick DX: laterale ruota il personaggio, su/giù regola l'alzo cannone (0°–89°, invertibile dal pannello).");
                         ui.label("• R1: raffiche continue di laser rosso (#ff0000ff).");
-                        ui.label("• L1: attiva il mirino laser verde (#00f000ff) + puntino sulla cupola.");
+                        ui.label("• L1: accende/spegne il mirino laser verde (#00f000ff) + aggancio nemici.");
                         ui.label("• L2 / R2: Zoom avanti/indietro in 3ª persona (0.5 m – 60 m).");
                         ui.label("• X (Croce): Salto verticale | △ (Triangolo): 1ª/3ª Persona.");
                         ui.label("• Create: Reset Vista | O (Cerchio): Reset Posizione.");
                         ui.add_space(6.0);
 
                         ui.heading("Tastiera e Mouse (finestra 3D)");
-                        ui.label("• Mouse SX (tenuto premuto): raffiche continue laser rosso.");
+                        ui.label("• Mouse SX / Spazio (tenuto premuto): raffiche continue laser rosso.");
                         ui.label("• Mouse Centrale (premuto + laterale): ruota la visione del mondo.");
-                        ui.label("• Mouse DX (premuto + movimento): mirino verde + rotazione + alzo (0°–89°).");
-                        ui.label("• Rotellina Mouse: Zoom in 3ª persona.");
-                        ui.label("• A/D o ←/→: ruota mondo | Q/E: alzo cannone | F: laser rosso.");
-                        ui.label("• Spazio: Salta | V: 1ª/3ª | R: Reset | H: Help | Esc: Esci.");
+                        ui.label("• Mouse DX (clic): on/off mirino verde | (premuto + movimento): rotazione + alzo.");
+                        ui.label("• Z: accende/spegne il mirino laser verde.");
+                        ui.label("• W/S o ↑/↓ (e Q/E): pitch cannone (0°–89°) | A/D o ←/→: rotazione personaggio.");
+                        ui.label("• Rotellina Mouse: Zoom | V: 1ª/3ª | R: Reset | H: Help | Esc: Esci.");
                         ui.add_space(6.0);
 
                         ui.heading("Pannello Controlli");
@@ -561,72 +581,118 @@ pub fn draw_stylized_joystick(ui: &mut egui::Ui, st: &DualSenseState, connected:
 //
 //blk
 //--------------------------------------
-pub fn draw_minimap_square(ui: &mut egui::Ui, player: &PlayerState) {
-    let size = egui::vec2(116.0, 116.0);
+pub fn draw_game_minimap_overlay(
+    ctx: &egui::Context,
+    player: &PlayerState,
+    enemies: &[Enemy],
+    enemy_locked: bool,
+    crosshair_world_pos: Option<Vec3>,
+) {
+    egui::Area::new(egui::Id::new("game_minimap_overlay"))
+        .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-14.0, -14.0))
+        .interactable(false)
+        .show(ctx, |ui| {
+            draw_minimap_square(ui, player, enemies, enemy_locked, crosshair_world_pos);
+        });
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn draw_minimap_square(
+    ui: &mut egui::Ui,
+    player: &PlayerState,
+    enemies: &[Enemy],
+    enemy_locked: bool,
+    crosshair_world_pos: Option<Vec3>,
+) {
+    let size = egui::vec2(184.0, 184.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let p = ui.painter();
     let center = rect.center();
-    let half = 42.0_f32;
+    let half = 70.0_f32;
 
     let sq_rect = egui::Rect::from_center_size(center, egui::vec2(half * 2.0, half * 2.0));
     p.rect_filled(
         sq_rect,
-        2.0,
-        egui::Color32::from_rgba_unmultiplied(18, 22, 30, 225),
+        4.0,
+        egui::Color32::from_rgba_unmultiplied(12, 16, 24, 195),
     );
     p.rect_stroke(
         sq_rect,
-        2.0,
-        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(100, 115, 140)),
+        4.0,
+        egui::Stroke::new(1.2_f32, egui::Color32::from_rgba_unmultiplied(110, 130, 160, 210)),
         egui::StrokeKind::Inside,
     );
 
     // Assi X e Z tenui al centro
     p.line_segment(
         [egui::pos2(center.x - half, center.y), egui::pos2(center.x + half, center.y)],
-        egui::Stroke::new(0.7_f32, egui::Color32::from_rgba_unmultiplied(180, 70, 70, 90)),
+        egui::Stroke::new(0.8_f32, egui::Color32::from_rgba_unmultiplied(180, 70, 70, 95)),
     );
     p.line_segment(
         [egui::pos2(center.x, center.y - half), egui::pos2(center.x, center.y + half)],
-        egui::Stroke::new(0.7_f32, egui::Color32::from_rgba_unmultiplied(70, 135, 220, 90)),
+        egui::Stroke::new(0.8_f32, egui::Color32::from_rgba_unmultiplied(70, 135, 220, 95)),
     );
 
     // Etichette cardinali N / E / S / O
-    let lbl_font = egui::FontId::proportional(8.5);
+    let lbl_font = egui::FontId::proportional(10.5);
     p.text(
-        egui::pos2(center.x, center.y - half - 3.0),
+        egui::pos2(center.x, center.y - half - 4.0),
         egui::Align2::CENTER_BOTTOM,
         "N",
         lbl_font.clone(),
         egui::Color32::from_rgb(80, 175, 255),
     );
     p.text(
-        egui::pos2(center.x, center.y + half + 3.0),
+        egui::pos2(center.x, center.y + half + 4.0),
         egui::Align2::CENTER_TOP,
         "S",
         lbl_font.clone(),
-        egui::Color32::from_rgb(160, 168, 182),
+        egui::Color32::from_rgb(175, 185, 200),
     );
     p.text(
-        egui::pos2(center.x + half + 4.0, center.y),
+        egui::pos2(center.x + half + 5.0, center.y),
         egui::Align2::LEFT_CENTER,
         "E",
         lbl_font.clone(),
-        egui::Color32::from_rgb(230, 90, 90),
+        egui::Color32::from_rgb(235, 95, 95),
     );
     p.text(
-        egui::pos2(center.x - half - 4.0, center.y),
+        egui::pos2(center.x - half - 5.0, center.y),
         egui::Align2::RIGHT_CENTER,
         "O",
         lbl_font,
-        egui::Color32::from_rgb(160, 168, 182),
+        egui::Color32::from_rgb(175, 185, 200),
     );
 
-    // Cerchio della cupola in scala (90% del lato del piano)
+    // Cerchio della cupola in scala (90% del lato del piano) e barriera invisibile
     p.circle_stroke(
         center,
         half * 0.90,
-        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(60, 150, 150, 120)),
+        egui::Stroke::new(1.1_f32, egui::Color32::from_rgba_unmultiplied(65, 170, 170, 145)),
+    );
+    p.circle_stroke(
+        center,
+        half * (BARRIER_RADIUS / 50.0),
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(80, 215, 255, 130)),
     );
 
     // Posizione proporzionale sul piano (±50 m)
@@ -636,7 +702,7 @@ pub fn draw_minimap_square(ui: &mut egui::Ui, player: &PlayerState) {
     let py = center.y + nz * half;
 
     // 4 tacchette verdi proporzionali sui lati del quadrato
-    let tick = 5.0_f32;
+    let tick = 5.5_f32;
     let tick_stroke = egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(65, 240, 155));
     p.line_segment(
         [egui::pos2(px, center.y - half - tick), egui::pos2(px, center.y - half + tick)],
@@ -655,10 +721,31 @@ pub fn draw_minimap_square(ui: &mut egui::Ui, player: &PlayerState) {
         tick_stroke,
     );
 
-    // Direzione e punto di impatto sulla cupola del mirino laser verde (sempre visibile)
+    // Posizione dei nemici (punti arancioni; gialli con cerchietto verde se agganciati)
+    for enemy in enemies {
+        let ex = center.x + (enemy.pos.x / 50.0).clamp(-1.0, 1.0) * half;
+        let ey = center.y + (enemy.pos.z / 50.0).clamp(-1.0, 1.0) * half;
+        let epos = egui::pos2(ex, ey);
+        if enemy_locked {
+            p.circle_stroke(
+                epos,
+                7.0,
+                egui::Stroke::new(1.4_f32, egui::Color32::from_rgb(0, 240, 0)),
+            );
+            p.circle_filled(epos, 4.2, egui::Color32::from_rgb(255, 245, 50));
+        } else {
+            p.circle_filled(epos, 4.0, egui::Color32::from_rgb(255, 140, 20));
+        }
+    }
+
+    // Crocetta verde sulla posizione di mira (senza linea del laser)
     let dot_pos = egui::pos2(px, py);
-    let aim_dir = player.nose_dir();
-    let aim_end = if let Some((_, hit)) = ray_hit_dome(player.nose_base(), aim_dir) {
+    let aim_pos = if let Some(wp) = crosshair_world_pos {
+        egui::pos2(
+            center.x + (wp.x / 50.0).clamp(-1.0, 1.0) * half,
+            center.y + (wp.z / 50.0).clamp(-1.0, 1.0) * half,
+        )
+    } else if let Some((_, hit)) = ray_hit_dome(player.nose_base(), player.nose_dir()) {
         egui::pos2(
             center.x + (hit.x / 50.0).clamp(-1.0, 1.0) * half,
             center.y + (hit.z / 50.0).clamp(-1.0, 1.0) * half,
@@ -667,10 +754,23 @@ pub fn draw_minimap_square(ui: &mut egui::Ui, player: &PlayerState) {
         let dir2d = egui::vec2(player.facing_yaw.sin(), -player.facing_yaw.cos());
         dot_pos + dir2d * (half * 0.90)
     };
+    let cross_arm = 6.0_f32;
+    let cross_stroke = egui::Stroke::new(1.8_f32, egui::Color32::from_rgb(0, 240, 0));
     p.line_segment(
-        [dot_pos, aim_end],
-        egui::Stroke::new(1.4_f32, egui::Color32::from_rgb(45, 220, 95)),
+        [
+            egui::pos2(aim_pos.x - cross_arm, aim_pos.y),
+            egui::pos2(aim_pos.x + cross_arm, aim_pos.y),
+        ],
+        cross_stroke,
     );
-    p.circle_filled(aim_end, 2.5, egui::Color32::from_rgb(80, 255, 120));
-    p.circle_filled(dot_pos, 3.5, egui::Color32::from_rgb(40, 215, 245));
+    p.line_segment(
+        [
+            egui::pos2(aim_pos.x, aim_pos.y - cross_arm),
+            egui::pos2(aim_pos.x, aim_pos.y + cross_arm),
+        ],
+        cross_stroke,
+    );
+
+    // Personaggio al centro
+    p.circle_filled(dot_pos, 3.8, egui::Color32::from_rgb(40, 215, 245));
 }

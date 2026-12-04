@@ -64,6 +64,8 @@ pub struct GpuState {
     pub egui_ctx: egui::Context,
     pub egui_state: egui_winit::State,
     pub egui_renderer: egui_wgpu::Renderer,
+    pub game_egui_ctx: egui::Context,
+    pub game_egui_renderer: egui_wgpu::Renderer,
 }
 
 impl GpuState {
@@ -495,6 +497,9 @@ impl GpuState {
             None,
         );
         let egui_renderer = egui_wgpu::Renderer::new(&device, hud_config.format, None, 1, false);
+        let game_egui_ctx = egui::Context::default();
+        let game_egui_renderer =
+            egui_wgpu::Renderer::new(&device, game_config.format, None, 1, false);
 
         Self {
             game_window,
@@ -539,6 +544,8 @@ impl GpuState {
             egui_ctx,
             egui_state,
             egui_renderer,
+            game_egui_ctx,
+            game_egui_renderer,
         }
     }
 

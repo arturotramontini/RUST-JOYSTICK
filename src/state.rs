@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -26,10 +26,20 @@ pub const BASE_MOVE_SPEED: f32 = 5.5;
 pub const SPRINT_MULT: f32 = 2.0;
 
 pub const MAX_ARROW_VERTICES: usize = 128;
-pub const MAX_OUTLINE_VERTICES: usize = 128;
+pub const MAX_OUTLINE_VERTICES: usize = 256;
 pub const MAX_CYLINDER_INSTANCES: usize = 64;
-pub const MAX_DOT_INSTANCES: usize = 64;
+pub const MAX_DOT_INSTANCES: usize = 128;
 pub const MSAA_SAMPLE_COUNT: u32 = 4;
+
+// Parametri laser, primo nemico, barriera invisibile e aggancio automatico
+pub const LASER_SPEED: f32 = 38.0;
+pub const ENEMY_SPEED: f32 = 0.38; // 1/10 della velocità precedente (3.8 -> 0.38 m/s)
+pub const ENEMY_RADIUS: f32 = 0.45;
+pub const BARRIER_RADIUS: f32 = 4.5;
+pub const ENEMY_RESPAWN_DELAY: f32 = 1.6;
+pub const ENEMY_LOCK_TAN: f32 = 0.66; // ~33.4° (3x) -> ~30 m di raggio aggancio sulla cupola
+pub const ENEMY_LOCK_MIN_RADIUS: f32 = 10.5;
+pub const ENEMY_HIT_RADIUS: f32 = 0.95;
 
 // Mezza cupola schiacciata: diametro = 90% del lato del piano (90 m -> raggio 45 m)
 pub const DOME_RADIUS_XZ: f32 = 50.0 * 0.90;
@@ -158,11 +168,13 @@ pub struct InputState {
     pub left: bool,
     pub right: bool,
     pub kb_smooth_x: f32,
+    pub kb_smooth_y: f32,
     pub pitch_up: bool,
     pub pitch_down: bool,
     pub sprint: bool,
     pub jump_pressed: bool,
     pub fire_pressed: bool,
+    pub fire_held: bool,
     pub mouse_left_down: bool,
     pub mouse_middle_down: bool,
     pub mouse_right_down: bool,
@@ -433,4 +445,266 @@ pub fn ray_hit_dome(origin: Vec3, dir: Vec3) -> Option<(f32, Vec3)> {
         }
     }
     None
+}
+
+pub struct Enemy {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub radius: f32,
+}
+
+pub struct BurstParticle {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub color: [f32; 3],
+    pub radius: f32,
+    pub ttl: f32,
+    pub max_ttl: f32,
+}
+
+pub struct SimpleRng {
+    state: u64,
+}
+
+impl SimpleRng {
+    pub fn from_time() -> Self {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0x9E37_79B9_7F4A_7C15);
+        Self {
+            state: nanos ^ 0xA076_1D64_78BD_642F,
+        }
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn next_u64(&mut self) -> u64 {
+        let mut x = self.state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.state = x;
+        x
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn next_f32(&mut self) -> f32 {
+        ((self.next_u64() >> 40) as f32) / ((1u64 << 24) as f32)
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub fn range_f32(&mut self, min: f32, max: f32) -> f32 {
+        min + (max - min) * self.next_f32()
+    }
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn spawn_enemy_on_dome(rng: &mut SimpleRng, target_pos: Vec3) -> Enemy {
+    let theta = rng.range_f32(0.0, std::f32::consts::TAU);
+    let phi = rng.range_f32(10.0_f32.to_radians(), 68.0_f32.to_radians());
+    let pos = Vec3::new(
+        DOME_RADIUS_XZ * phi.cos() * theta.sin(),
+        (DOME_HEIGHT_Y * phi.sin()).max(1.2),
+        -DOME_RADIUS_XZ * phi.cos() * theta.cos(),
+    );
+    let dir = (target_pos - pos).normalize_or_zero();
+    Enemy {
+        pos,
+        vel: dir * ENEMY_SPEED,
+        radius: ENEMY_RADIUS,
+    }
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn find_locked_enemy(origin: Vec3, dir: Vec3, enemies: &[Enemy]) -> Option<usize> {
+    let mut best: Option<(usize, f32)> = None;
+    for (i, enemy) in enemies.iter().enumerate() {
+        let to_enemy = enemy.pos - origin;
+        let proj = to_enemy.dot(dir);
+        if proj <= 0.1 {
+            continue;
+        }
+        let perp = (to_enemy - dir * proj).length();
+        let lock_r = (proj * ENEMY_LOCK_TAN).max(ENEMY_LOCK_MIN_RADIUS);
+        if perp <= lock_r {
+            let score = perp / proj.max(0.1);
+            if best.is_none_or(|(_, best_score)| score < best_score) {
+                best = Some((i, score));
+            }
+        }
+    }
+    best.map(|(i, _)| i)
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn segment_hits_sphere(a: Vec3, b: Vec3, center: Vec3, radius: f32) -> bool {
+    let ab = b - a;
+    let len_sq = ab.length_squared();
+    let closest = if len_sq < 1e-8 {
+        a
+    } else {
+        let t = ((center - a).dot(ab) / len_sq).clamp(0.0, 1.0);
+        a + ab * t
+    };
+    (center - closest).length_squared() <= radius * radius
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn spawn_disintegration_burst(
+    rng: &mut SimpleRng,
+    center: Vec3,
+    color: [f32; 3],
+    count: usize,
+) -> Vec<BurstParticle> {
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        let theta = rng.range_f32(0.0, std::f32::consts::TAU);
+        let z = rng.range_f32(-0.6, 1.0);
+        let r = (1.0 - z * z).max(0.0).sqrt();
+        let dir = Vec3::new(r * theta.cos(), z.abs() * 0.7 + 0.15, r * theta.sin()).normalize();
+        let speed = rng.range_f32(2.5, 8.5);
+        let ttl = rng.range_f32(0.45, 0.85);
+        out.push(BurstParticle {
+            pos: center,
+            vel: dir * speed,
+            color,
+            radius: rng.range_f32(0.14, 0.28),
+            ttl,
+            max_ttl: ttl,
+        });
+    }
+    out
 }
