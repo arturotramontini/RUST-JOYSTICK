@@ -26,7 +26,9 @@ const JUMP_SPEED: f32 = 6.8;
 const BASE_MOVE_SPEED: f32 = 5.5;
 const SPRINT_MULT: f32 = 2.0;
 
-const MAX_ARROW_VERTICES: usize = 32;
+const MAX_ARROW_VERTICES: usize = 128;
+const MIN_PITCH_RAD: f32 = 3.0 * std::f32::consts::PI / 180.0;
+const MAX_PITCH_RAD: f32 = 98.0 * std::f32::consts::PI / 180.0;
 
 fn state_json_path() -> PathBuf {
     std::env::var("HOME")
@@ -43,6 +45,8 @@ struct SavedState {
     camera_pitch: f32,
     camera_distance: f32,
     first_person: bool,
+    #[serde(default)]
+    swap_sticks: bool,
 }
 
 #[repr(C)]
@@ -106,6 +110,7 @@ impl Default for PlayerState {
 struct CameraState {
     yaw: f32,
     pitch: f32,
+    roll: f32,
     distance: f32,
     first_person: bool,
 }
@@ -115,6 +120,7 @@ impl Default for CameraState {
         Self {
             yaw: 0.0,
             pitch: 0.42,
+            roll: 0.0,
             distance: 7.5,
             first_person: false,
         }
@@ -122,6 +128,36 @@ impl Default for CameraState {
 }
 
 impl CameraState {
+    fn clamp_pitch(&mut self) {
+        if self.first_person {
+            self.pitch = self
+                .pitch
+                .clamp(-80.0_f32.to_radians(), 80.0_f32.to_radians());
+        } else {
+            self.pitch = self.pitch.clamp(MIN_PITCH_RAD, MAX_PITCH_RAD);
+        }
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
     fn eye_and_target(&self, player: &PlayerState) -> (Vec3, Vec3) {
         let forward = Vec3::new(
             self.yaw.sin() * self.pitch.cos(),
@@ -145,6 +181,26 @@ impl CameraState {
     }
 }
 
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
 fn build_uv_sphere(stacks: u32, slices: u32) -> (Vec<MeshVertex>, Vec<u16>) {
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
@@ -182,6 +238,26 @@ fn build_uv_sphere(stacks: u32, slices: u32) -> (Vec<MeshVertex>, Vec<u16>) {
     (vertices, indices)
 }
 
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
 fn build_ground_grid(half_cells: i32, step: f32) -> Vec<LineVertex> {
     let mut lines = Vec::new();
     let extent = half_cells as f32 * step;
@@ -230,6 +306,26 @@ fn build_ground_grid(half_cells: i32, step: f32) -> Vec<LineVertex> {
     lines
 }
 
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
 fn build_direction_arrow(player: &PlayerState) -> Vec<LineVertex> {
     let fwd = Vec3::new(player.facing_yaw.sin(), 0.0, -player.facing_yaw.cos());
     let right = Vec3::new(player.facing_yaw.cos(), 0.0, player.facing_yaw.sin());
@@ -280,7 +376,112 @@ fn build_direction_arrow(player: &PlayerState) -> Vec<LineVertex> {
     push_arrow_at_y(&mut verts, player.pos.y, PLAYER_RADIUS * 0.8, 1.05, arrow_col);
     push_arrow_at_y(&mut verts, 0.02, 0.0, 1.05, ground_col);
 
+    // Bussolina stilizzata intorno al pallino sul piano Y=0.025 (N=-Z, E=+X, S=+Z, W=-X)
+    append_mini_compass(&mut verts, player.pos);
+
     verts
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn append_mini_compass(verts: &mut Vec<LineVertex>, center: Vec3) {
+    let y = 0.025;
+    let ring_r = 0.55;
+    let ring_col = [0.45, 0.50, 0.60, 0.55];
+    let segments = 16;
+
+    for i in 0..segments {
+        let a0 = (i as f32 / segments as f32) * std::f32::consts::TAU;
+        let a1 = ((i + 1) as f32 / segments as f32) * std::f32::consts::TAU;
+        verts.push(LineVertex {
+            world_pos: [center.x + ring_r * a0.cos(), y, center.z + ring_r * a0.sin()],
+            color: ring_col,
+        });
+        verts.push(LineVertex {
+            world_pos: [center.x + ring_r * a1.cos(), y, center.z + ring_r * a1.sin()],
+            color: ring_col,
+        });
+    }
+
+    let inner = 0.48;
+    let outer = 0.74;
+    let north_col = [0.25, 0.65, 1.0, 0.95];
+    let east_col = [0.90, 0.30, 0.30, 0.85];
+    let other_col = [0.75, 0.78, 0.85, 0.70];
+
+    // Nord (-Z) con piccola punta a V
+    verts.push(LineVertex {
+        world_pos: [center.x, y, center.z - inner],
+        color: north_col,
+    });
+    verts.push(LineVertex {
+        world_pos: [center.x, y, center.z - outer - 0.08],
+        color: north_col,
+    });
+    verts.push(LineVertex {
+        world_pos: [center.x, y, center.z - outer - 0.08],
+        color: north_col,
+    });
+    verts.push(LineVertex {
+        world_pos: [center.x - 0.08, y, center.z - outer + 0.04],
+        color: north_col,
+    });
+    verts.push(LineVertex {
+        world_pos: [center.x, y, center.z - outer - 0.08],
+        color: north_col,
+    });
+    verts.push(LineVertex {
+        world_pos: [center.x + 0.08, y, center.z - outer + 0.04],
+        color: north_col,
+    });
+
+    // Sud (+Z)
+    verts.push(LineVertex {
+        world_pos: [center.x, y, center.z + inner],
+        color: other_col,
+    });
+    verts.push(LineVertex {
+        world_pos: [center.x, y, center.z + outer],
+        color: other_col,
+    });
+
+    // Est (+X)
+    verts.push(LineVertex {
+        world_pos: [center.x + inner, y, center.z],
+        color: east_col,
+    });
+    verts.push(LineVertex {
+        world_pos: [center.x + outer, y, center.z],
+        color: east_col,
+    });
+
+    // Ovest (-X)
+    verts.push(LineVertex {
+        world_pos: [center.x - inner, y, center.z],
+        color: other_col,
+    });
+    verts.push(LineVertex {
+        world_pos: [center.x - outer, y, center.z],
+        color: other_col,
+    });
 }
 
 struct GpuState {
@@ -558,6 +759,26 @@ impl GpuState {
         }
     }
 
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
     fn create_depth_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
         let tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("depth_tex"),
@@ -576,6 +797,26 @@ impl GpuState {
         tex.create_view(&wgpu::TextureViewDescriptor::default())
     }
 
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
     fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
             return;
@@ -602,7 +843,10 @@ struct App {
     prev_triangle: bool,
     prev_circle: bool,
     prev_cross: bool,
+    swap_sticks: bool,
     last_save_status: String,
+    show_exit_confirm: bool,
+    should_exit: bool,
 }
 
 impl App {
@@ -611,6 +855,7 @@ impl App {
         let mut camera = CameraState::default();
         let path = state_json_path();
         let mut last_save_status = String::from("Stato iniziale di default");
+        let mut swap_sticks = false;
 
         if path.exists() {
             if let Ok(raw) = std::fs::read_to_string(&path) {
@@ -618,9 +863,11 @@ impl App {
                     player.pos = Vec3::from_array(saved.player_pos);
                     player.facing_yaw = saved.player_facing_yaw;
                     camera.yaw = saved.camera_yaw;
-                    camera.pitch = saved.camera_pitch.clamp(-1.35, 1.35);
+                    camera.pitch = saved.camera_pitch;
                     camera.distance = saved.camera_distance.clamp(1.5, 35.0);
                     camera.first_person = saved.first_person;
+                    camera.clamp_pitch();
+                    swap_sticks = saved.swap_sticks;
                     last_save_status = format!("Caricato: {}", path.display());
                     println!("Stato caricato da {}", path.display());
                 }
@@ -643,10 +890,33 @@ impl App {
             prev_triangle: false,
             prev_circle: false,
             prev_cross: false,
+            swap_sticks,
             last_save_status,
+            show_exit_confirm: false,
+            should_exit: false,
         }
     }
 
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
     fn save_state(&mut self) {
         let path = state_json_path();
         if let Some(parent) = path.parent() {
@@ -659,6 +929,7 @@ impl App {
             camera_pitch: self.camera.pitch,
             camera_distance: self.camera.distance,
             first_person: self.camera.first_person,
+            swap_sticks: self.swap_sticks,
         };
         match serde_json::to_string_pretty(&saved) {
             Ok(json) => {
@@ -677,6 +948,26 @@ impl App {
         }
     }
 
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
     fn update(&mut self, dt: f32) -> (bool, (f32, f32), (f32, f32)) {
         let mut lx = 0.0f32;
         let mut ly = 0.0f32;
@@ -689,8 +980,15 @@ impl App {
         let pad_connected = self.pad.is_connected();
         if pad_connected {
             let st = self.pad.state();
-            (lx, ly) = st.left_stick(0.10);
-            (rx, ry) = st.right_stick(0.10);
+            let (raw_lx, raw_ly) = st.left_stick(0.10);
+            let (raw_rx, raw_ry) = st.right_stick(0.10);
+            if self.swap_sticks {
+                (lx, ly) = (raw_rx, raw_ry);
+                (rx, ry) = (raw_lx, raw_ly);
+            } else {
+                (lx, ly) = (raw_lx, raw_ly);
+                (rx, ry) = (raw_rx, raw_ry);
+            }
 
             if st.l1 || st.r1 {
                 sprint = true;
@@ -700,6 +998,7 @@ impl App {
             }
             if st.triangle && !self.prev_triangle {
                 self.camera.first_person = !self.camera.first_person;
+                self.camera.clamp_pitch();
             }
             if st.circle && !self.prev_circle {
                 self.player = PlayerState::default();
@@ -722,7 +1021,8 @@ impl App {
 
         if rx.abs() > 0.0 || ry.abs() > 0.0 {
             self.camera.yaw += rx * 2.4 * dt;
-            self.camera.pitch = (self.camera.pitch - ry * 1.8 * dt).clamp(-1.35, 1.35);
+            self.camera.pitch -= ry * 1.8 * dt;
+            self.camera.clamp_pitch();
         }
 
         let fwd_xz = Vec3::new(self.camera.yaw.sin(), 0.0, -self.camera.yaw.cos());
@@ -755,6 +1055,26 @@ impl App {
         (pad_connected, (lx, ly), (rx, ry))
     }
 
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
     fn render(&mut self) {
         let now = Instant::now();
         let raw_dt = (now - self.last_frame).as_secs_f64();
@@ -779,6 +1099,8 @@ impl App {
 
         let mut save_clicked = false;
         let mut reset_clicked = false;
+        let mut exit_action: Option<bool> = None;
+        let mut cancel_exit = false;
 
         let Some(gpu) = self.gpu.as_mut() else {
             return;
@@ -786,7 +1108,16 @@ impl App {
 
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
         let (eye, target) = self.camera.eye_and_target(&self.player);
-        let view = Mat4::look_at_rh(eye, target, Vec3::Y);
+        let forward_dir = (target - eye).normalize();
+        let up = if forward_dir.y.abs() > 0.99 {
+            Vec3::new(self.camera.yaw.sin(), 0.0, -self.camera.yaw.cos())
+        } else {
+            Vec3::Y
+        };
+        let mut view = Mat4::look_at_rh(eye, target, up);
+        if self.camera.roll.abs() > 1e-5 {
+            view = Mat4::from_axis_angle(Vec3::Z, self.camera.roll) * view;
+        }
         let proj = Mat4::perspective_rh(60.0_f32.to_radians(), aspect, 0.1, 300.0);
         let view_proj = proj * view;
 
@@ -891,12 +1222,16 @@ impl App {
                                 ));
                             }
                             ui.label(format!(
-                                "Pos: ({:.2}, {:.2}, {:.2}) | Yaw: {:.0}°",
-                                self.player.pos.x,
-                                self.player.pos.y,
-                                self.player.pos.z,
-                                self.player.facing_yaw.to_degrees()
+                                "Pos: ({:.2}, {:.2}, {:.2})",
+                                self.player.pos.x, self.player.pos.y, self.player.pos.z
                             ));
+                            ui.label(format!(
+                                "Yaw: {:.1}° | Pitch: {:.1}° | Roll: {:.1}°",
+                                self.camera.yaw.to_degrees(),
+                                self.camera.pitch.to_degrees(),
+                                self.camera.roll.to_degrees()
+                            ));
+                            ui.checkbox(&mut self.swap_sticks, "Inverti stick (SX <-> DX)");
                             ui.label(if self.camera.first_person {
                                 "Vista: 1ª Persona (FPS)"
                             } else {
@@ -916,6 +1251,29 @@ impl App {
                             ui.small("X / Spazio: Salta | △ / V: 1ª/3ª Persona | O / R: Reset");
                         });
                 });
+
+            if self.show_exit_confirm {
+                egui::Window::new("Conferma uscita")
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+                    .show(ctx, |ui| {
+                        ui.label("Vuoi salvare lo stato prima di uscire?");
+                        ui.small("~/Downloads/rust_joystick_state.json");
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if ui.button("Sì (Salva ed esci)").clicked() {
+                                exit_action = Some(true);
+                            }
+                            if ui.button("No (Esci senza salvare)").clicked() {
+                                exit_action = Some(false);
+                            }
+                            if ui.button("Cancella").clicked() {
+                                cancel_exit = true;
+                            }
+                        });
+                    });
+            }
         });
 
         gpu.egui_state
@@ -1036,6 +1394,16 @@ impl App {
         if reset_clicked {
             self.player = PlayerState::default();
         }
+        if cancel_exit {
+            self.show_exit_confirm = false;
+        }
+        if let Some(save_before_exit) = exit_action {
+            if save_before_exit {
+                self.save_state();
+            }
+            self.show_exit_confirm = false;
+            self.should_exit = true;
+        }
     }
 }
 
@@ -1054,9 +1422,29 @@ impl ApplicationHandler for App {
         }
     }
 
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
     fn window_event(
         &mut self,
-        event_loop: &ActiveEventLoop,
+        _event_loop: &ActiveEventLoop,
         _window_id: WindowId,
         event: WindowEvent,
     ) {
@@ -1066,9 +1454,8 @@ impl ApplicationHandler for App {
 
         match event {
             WindowEvent::CloseRequested => {
-                // Salvataggio automatico anche cliccando il pallino rosso della finestra macOS
-                self.save_state();
-                event_loop.exit();
+                // Mostra la conferma di uscita anche cliccando il pallino rosso macOS
+                self.show_exit_confirm = true;
             }
             WindowEvent::Resized(size) => {
                 if let Some(gpu) = self.gpu.as_mut() {
@@ -1087,13 +1474,13 @@ impl ApplicationHandler for App {
                         KeyCode::Space if pressed => self.input.jump_pressed = true,
                         KeyCode::KeyV if pressed && !event.repeat => {
                             self.camera.first_person = !self.camera.first_person;
+                            self.camera.clamp_pitch();
                         }
                         KeyCode::KeyR if pressed && !event.repeat => {
                             self.player = PlayerState::default();
                         }
-                        KeyCode::Escape if pressed => {
-                            self.save_state();
-                            event_loop.exit();
+                        KeyCode::Escape if pressed && !event.repeat => {
+                            self.show_exit_confirm = !self.show_exit_confirm;
                         }
                         _ => {}
                     }
@@ -1113,7 +1500,8 @@ impl ApplicationHandler for App {
                         let dx = (position.x - lx) as f32;
                         let dy = (position.y - ly) as f32;
                         self.camera.yaw += dx * 0.005;
-                        self.camera.pitch = (self.camera.pitch + dy * 0.005).clamp(-1.35, 1.35);
+                        self.camera.pitch += dy * 0.005;
+                        self.camera.clamp_pitch();
                     }
                     self.input.last_mouse_pos = Some((position.x, position.y));
                 }
@@ -1134,7 +1522,31 @@ impl ApplicationHandler for App {
         }
     }
 
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.should_exit {
+            event_loop.exit();
+            return;
+        }
         let now = Instant::now();
         if now >= self.next_frame_deadline {
             if let Some(gpu) = self.gpu.as_ref() {
@@ -1149,6 +1561,26 @@ impl ApplicationHandler for App {
     }
 }
 
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
 fn main() {
     let event_loop = EventLoop::new().expect("Impossibile creare EventLoop");
     event_loop.set_control_flow(ControlFlow::Wait);
