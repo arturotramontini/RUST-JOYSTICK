@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytemuck::{Pod, Zeroable};
-use dualsense_mac::DualSenseReader;
+use dualsense_mac::{DualSenseReader, DualSenseState};
 use glam::{Mat4, Vec3};
 use serde::{Deserialize, Serialize};
 use wgpu::util::DeviceExt;
@@ -15,8 +15,8 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
-const TARGET_FPS: u32 = 20;
-const FRAME_DURATION: Duration = Duration::from_millis(1000 / TARGET_FPS as u64); // 50 ms
+const TARGET_FPS: u32 = 25;
+const FRAME_DURATION: Duration = Duration::from_millis(1000 / TARGET_FPS as u64); // 40 ms
 const ROLLING_WINDOW: usize = 25;
 
 const PLAYER_RADIUS: f32 = 0.25;
@@ -27,6 +27,7 @@ const BASE_MOVE_SPEED: f32 = 5.5;
 const SPRINT_MULT: f32 = 2.0;
 
 const MAX_ARROW_VERTICES: usize = 128;
+const MSAA_SAMPLE_COUNT: u32 = 4;
 const MIN_PITCH_RAD: f32 = 3.0 * std::f32::consts::PI / 180.0;
 const MAX_PITCH_RAD: f32 = 98.0 * std::f32::consts::PI / 180.0;
 
@@ -37,6 +38,54 @@ fn state_json_path() -> PathBuf {
         .join("rust_joystick_state.json")
 }
 
+fn default_true() -> bool {
+    true
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn default_speed_pct() -> f32 {
+    100.0
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
 #[derive(Serialize, Deserialize)]
 struct SavedState {
     player_pos: [f32; 3],
@@ -47,6 +96,12 @@ struct SavedState {
     first_person: bool,
     #[serde(default)]
     swap_sticks: bool,
+    #[serde(default = "default_true")]
+    show_joystick_widget: bool,
+    #[serde(default = "default_speed_pct")]
+    move_speed_pct: f32,
+    #[serde(default = "default_speed_pct")]
+    rot_speed_pct: f32,
 }
 
 #[repr(C)]
@@ -94,6 +149,7 @@ struct PlayerState {
     vel_y: f32,
     on_ground: bool,
     facing_yaw: f32,
+    move_accel_mult: f32,
 }
 
 impl Default for PlayerState {
@@ -103,6 +159,7 @@ impl Default for PlayerState {
             vel_y: 0.0,
             on_ground: true,
             facing_yaw: 0.0,
+            move_accel_mult: 1.0,
         }
     }
 }
@@ -484,12 +541,285 @@ fn append_mini_compass(verts: &mut Vec<LineVertex>, center: Vec3) {
     });
 }
 
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn draw_stylized_joystick(ui: &mut egui::Ui, st: &DualSenseState, connected: bool) {
+    let size = egui::vec2(244.0, 146.0);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let p = ui.painter();
+    let ox = rect.left() + 8.0;
+    let oy = rect.top() + 2.0;
+
+    let label_font = egui::FontId::proportional(8.5);
+    let mono_font = egui::FontId::monospace(8.0);
+    let label_col = egui::Color32::from_rgb(148, 160, 178);
+    let val_col = egui::Color32::from_rgb(125, 200, 225);
+
+    let stroke_col = if connected {
+        egui::Color32::from_rgb(95, 135, 180)
+    } else {
+        egui::Color32::from_rgb(80, 85, 95)
+    };
+    let body_fill = egui::Color32::from_rgba_unmultiplied(24, 29, 38, 225);
+    let off_fill = egui::Color32::from_rgb(42, 48, 60);
+    let dim_stroke = egui::Stroke::new(1.0_f32, stroke_col);
+
+    // Sagoma stilizzata DualSense (corpo + impugnature)
+    let left_grip = egui::Rect::from_min_size(egui::pos2(ox + 16.0, oy + 52.0), egui::vec2(42.0, 68.0));
+    let right_grip = egui::Rect::from_min_size(egui::pos2(ox + 170.0, oy + 52.0), egui::vec2(42.0, 68.0));
+    let body = egui::Rect::from_min_size(egui::pos2(ox + 22.0, oy + 26.0), egui::vec2(184.0, 66.0));
+    p.rect_filled(left_grip, 14.0, body_fill);
+    p.rect_stroke(left_grip, 14.0, dim_stroke, egui::StrokeKind::Inside);
+    p.rect_filled(right_grip, 14.0, body_fill);
+    p.rect_stroke(right_grip, 14.0, dim_stroke, egui::StrokeKind::Inside);
+    p.rect_filled(body, 18.0, body_fill);
+    p.rect_stroke(body, 18.0, dim_stroke, egui::StrokeKind::Inside);
+
+    // Helper per quadratino pulsante on/off
+    let draw_sq = |cx: f32, cy: f32, half: f32, active: bool, active_col: egui::Color32| {
+        let r = egui::Rect::from_center_size(egui::pos2(cx, cy), egui::vec2(half * 2.0, half * 2.0));
+        p.rect_filled(r, 1.5, if active { active_col } else { off_fill });
+        p.rect_stroke(
+            r,
+            1.5,
+            egui::Stroke::new(1.0_f32, if active { active_col } else { stroke_col }),
+            egui::StrokeKind::Inside,
+        );
+    };
+
+    // Grilletti analogici L2 / R2 (barre orizzontali in alto)
+    let draw_trigger = |x: f32, val: f32| {
+        let bg = egui::Rect::from_min_size(egui::pos2(x, oy + 6.0), egui::vec2(34.0, 6.0));
+        p.rect_filled(bg, 2.0, off_fill);
+        if val > 0.02 {
+            let fg = egui::Rect::from_min_size(
+                egui::pos2(x, oy + 6.0),
+                egui::vec2(34.0 * val.clamp(0.0, 1.0), 6.0),
+            );
+            p.rect_filled(fg, 2.0, egui::Color32::from_rgb(100, 210, 255));
+        }
+    };
+    draw_trigger(ox + 34.0, st.l2_analog);
+    draw_trigger(ox + 160.0, st.r2_analog);
+    p.text(
+        egui::pos2(ox + 30.0, oy + 9.0),
+        egui::Align2::RIGHT_CENTER,
+        format!("L2 {:.0}%", st.l2_analog * 100.0),
+        mono_font.clone(),
+        label_col,
+    );
+    p.text(
+        egui::pos2(ox + 198.0, oy + 9.0),
+        egui::Align2::LEFT_CENTER,
+        format!("R2 {:.0}%", st.r2_analog * 100.0),
+        mono_font.clone(),
+        label_col,
+    );
+
+    // Dorsali L1 / R1 (on/off)
+    let l1_rect = egui::Rect::from_min_size(egui::pos2(ox + 34.0, oy + 15.0), egui::vec2(34.0, 7.0));
+    let r1_rect = egui::Rect::from_min_size(egui::pos2(ox + 160.0, oy + 15.0), egui::vec2(34.0, 7.0));
+    let bumper_on = egui::Color32::from_rgb(110, 235, 145);
+    p.rect_filled(l1_rect, 2.0, if st.l1 { bumper_on } else { off_fill });
+    p.rect_filled(r1_rect, 2.0, if st.r1 { bumper_on } else { off_fill });
+    p.text(
+        egui::pos2(ox + 30.0, oy + 18.5),
+        egui::Align2::RIGHT_CENTER,
+        "L1",
+        label_font.clone(),
+        label_col,
+    );
+    p.text(
+        egui::pos2(ox + 198.0, oy + 18.5),
+        egui::Align2::LEFT_CENTER,
+        "R1",
+        label_font.clone(),
+        label_col,
+    );
+
+    // Touchpad centrale + Create / Options / PS
+    let tp_rect = egui::Rect::from_min_size(egui::pos2(ox + 86.0, oy + 31.0), egui::vec2(56.0, 24.0));
+    p.rect_filled(
+        tp_rect,
+        4.0,
+        if st.touchpad_click {
+            egui::Color32::from_rgb(90, 170, 230)
+        } else {
+            egui::Color32::from_rgb(32, 38, 48)
+        },
+    );
+    p.rect_stroke(tp_rect, 4.0, dim_stroke, egui::StrokeKind::Inside);
+    p.text(
+        tp_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "TP",
+        label_font.clone(),
+        label_col,
+    );
+    draw_sq(ox + 77.0, oy + 38.0, 3.0, st.create_button, egui::Color32::WHITE);
+    draw_sq(ox + 151.0, oy + 38.0, 3.0, st.options_button, egui::Color32::WHITE);
+    p.text(
+        egui::pos2(ox + 77.0, oy + 46.0),
+        egui::Align2::CENTER_TOP,
+        "CR",
+        egui::FontId::proportional(7.5),
+        label_col,
+    );
+    p.text(
+        egui::pos2(ox + 151.0, oy + 46.0),
+        egui::Align2::CENTER_TOP,
+        "OP",
+        egui::FontId::proportional(7.5),
+        label_col,
+    );
+    draw_sq(ox + 114.0, oy + 68.0, 4.0, st.ps_button, egui::Color32::from_rgb(110, 200, 255));
+    p.text(
+        egui::pos2(ox + 114.0, oy + 75.0),
+        egui::Align2::CENTER_TOP,
+        "PS",
+        egui::FontId::proportional(7.5),
+        label_col,
+    );
+
+    // D-Pad (4 quadratini a croce a sinistra)
+    let dcx = ox + 52.0;
+    let dcy = oy + 52.0;
+    let dp_col = egui::Color32::from_rgb(245, 210, 90);
+    draw_sq(dcx, dcy - 10.0, 4.0, st.dpad_up, dp_col);
+    draw_sq(dcx, dcy + 10.0, 4.0, st.dpad_down, dp_col);
+    draw_sq(dcx - 10.0, dcy, 4.0, st.dpad_left, dp_col);
+    draw_sq(dcx + 10.0, dcy, 4.0, st.dpad_right, dp_col);
+    p.text(
+        egui::pos2(dcx, dcy + 17.0),
+        egui::Align2::CENTER_TOP,
+        "D-PAD",
+        egui::FontId::proportional(7.5),
+        label_col,
+    );
+
+    // Tasti azione (4 quadratini a diamante a destra)
+    let fcx = ox + 176.0;
+    let fcy = oy + 52.0;
+    draw_sq(fcx, fcy - 10.0, 4.0, st.triangle, egui::Color32::from_rgb(90, 225, 140));
+    draw_sq(fcx + 10.0, fcy, 4.0, st.circle, egui::Color32::from_rgb(240, 100, 100));
+    draw_sq(fcx, fcy + 10.0, 4.0, st.cross, egui::Color32::from_rgb(100, 175, 250));
+    draw_sq(fcx - 10.0, fcy, 4.0, st.square, egui::Color32::from_rgb(225, 130, 220));
+    p.text(
+        egui::pos2(fcx, fcy - 17.0),
+        egui::Align2::CENTER_BOTTOM,
+        "△",
+        egui::FontId::proportional(8.0),
+        label_col,
+    );
+    p.text(
+        egui::pos2(fcx + 17.0, fcy),
+        egui::Align2::LEFT_CENTER,
+        "○",
+        egui::FontId::proportional(8.0),
+        label_col,
+    );
+    p.text(
+        egui::pos2(fcx, fcy + 17.0),
+        egui::Align2::CENTER_TOP,
+        "✕",
+        egui::FontId::proportional(8.0),
+        label_col,
+    );
+    p.text(
+        egui::pos2(fcx - 17.0, fcy),
+        egui::Align2::RIGHT_CENTER,
+        "□",
+        egui::FontId::proportional(8.0),
+        label_col,
+    );
+
+    // Stick analogici L & R con quadratino mobile
+    let (lx, ly) = st.left_stick(0.04);
+    let (rx, ry) = st.right_stick(0.04);
+    let draw_stick = |cx: f32, cy: f32, sx: f32, sy: f32, clicked: bool| {
+        let center = egui::pos2(cx, cy);
+        let well_r = 16.0;
+        p.circle_filled(center, well_r, egui::Color32::from_rgb(18, 22, 28));
+        p.circle_stroke(
+            center,
+            well_r,
+            egui::Stroke::new(
+                if clicked { 2.0_f32 } else { 1.0_f32 },
+                if clicked {
+                    egui::Color32::from_rgb(255, 195, 70)
+                } else {
+                    stroke_col
+                },
+            ),
+        );
+        // Croce guida interna
+        p.line_segment(
+            [egui::pos2(cx - well_r + 2.0, cy), egui::pos2(cx + well_r - 2.0, cy)],
+            egui::Stroke::new(0.7_f32, egui::Color32::from_rgb(45, 52, 64)),
+        );
+        p.line_segment(
+            [egui::pos2(cx, cy - well_r + 2.0), egui::pos2(cx, cy + well_r - 2.0)],
+            egui::Stroke::new(0.7_f32, egui::Color32::from_rgb(45, 52, 64)),
+        );
+        // Quadratino mobile (in DualSense HID: sy < 0 è su, sy > 0 è giù)
+        let travel = 11.0;
+        let knob_pos = egui::pos2(cx + sx * travel, cy + sy * travel);
+        let knob = egui::Rect::from_center_size(knob_pos, egui::vec2(8.0, 8.0));
+        let moving = sx.abs() > 0.01 || sy.abs() > 0.01;
+        let knob_col = if clicked {
+            egui::Color32::from_rgb(255, 195, 70)
+        } else if moving {
+            egui::Color32::from_rgb(65, 225, 245)
+        } else {
+            egui::Color32::from_rgb(175, 190, 210)
+        };
+        p.rect_filled(knob, 1.5, knob_col);
+    };
+
+    draw_stick(ox + 82.0, oy + 84.0, lx, ly, st.l3);
+    draw_stick(ox + 146.0, oy + 84.0, rx, ry, st.r3);
+
+    p.text(
+        egui::pos2(ox + 82.0, oy + 123.0),
+        egui::Align2::CENTER_TOP,
+        format!("L3 ({:+.2},{:+.2})", lx, ly),
+        mono_font.clone(),
+        val_col,
+    );
+    p.text(
+        egui::pos2(ox + 146.0, oy + 123.0),
+        egui::Align2::CENTER_TOP,
+        format!("R3 ({:+.2},{:+.2})", rx, ry),
+        mono_font,
+        val_col,
+    );
+}
+
 struct GpuState {
     window: Arc<Window>,
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
+    msaa_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
 
     camera_buffer: wgpu::Buffer,
@@ -560,6 +890,7 @@ impl GpuState {
         };
         surface.configure(&device, &config);
 
+        let msaa_view = Self::create_msaa_view(&device, config.format, config.width, config.height);
         let depth_view = Self::create_depth_view(&device, config.width, config.height);
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -643,7 +974,11 @@ impl GpuState {
                 ..Default::default()
             },
             depth_stencil: depth_stencil.clone(),
-            multisample: wgpu::MultisampleState::default(),
+            multisample: wgpu::MultisampleState {
+                count: MSAA_SAMPLE_COUNT,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
             multiview: None,
             cache: None,
         });
@@ -684,7 +1019,11 @@ impl GpuState {
                 ..Default::default()
             },
             depth_stencil,
-            multisample: wgpu::MultisampleState::default(),
+            multisample: wgpu::MultisampleState {
+                count: MSAA_SAMPLE_COUNT,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
             multiview: None,
             cache: None,
         });
@@ -741,6 +1080,7 @@ impl GpuState {
             device,
             queue,
             config,
+            msaa_view,
             depth_view,
             camera_buffer,
             camera_bind_group,
@@ -779,6 +1119,49 @@ impl GpuState {
     //
     //blk
     //--------------------------------------
+    fn create_msaa_view(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+    ) -> wgpu::TextureView {
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("msaa_tex"),
+            size: wgpu::Extent3d {
+                width: width.max(1),
+                height: height.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: MSAA_SAMPLE_COUNT,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        tex.create_view(&wgpu::TextureViewDescriptor::default())
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
     fn create_depth_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
         let tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("depth_tex"),
@@ -788,7 +1171,7 @@ impl GpuState {
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
-            sample_count: 1,
+            sample_count: MSAA_SAMPLE_COUNT,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Depth32Float,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -824,6 +1207,7 @@ impl GpuState {
         self.config.width = width;
         self.config.height = height;
         self.surface.configure(&self.device, &self.config);
+        self.msaa_view = Self::create_msaa_view(&self.device, self.config.format, width, height);
         self.depth_view = Self::create_depth_view(&self.device, width, height);
     }
 }
@@ -844,6 +1228,10 @@ struct App {
     prev_circle: bool,
     prev_cross: bool,
     swap_sticks: bool,
+    show_joystick_widget: bool,
+    show_help: bool,
+    move_speed_pct: f32,
+    rot_speed_pct: f32,
     last_save_status: String,
     show_exit_confirm: bool,
     should_exit: bool,
@@ -856,6 +1244,9 @@ impl App {
         let path = state_json_path();
         let mut last_save_status = String::from("Stato iniziale di default");
         let mut swap_sticks = false;
+        let mut show_joystick_widget = true;
+        let mut move_speed_pct = 100.0_f32;
+        let mut rot_speed_pct = 100.0_f32;
 
         if path.exists() {
             if let Ok(raw) = std::fs::read_to_string(&path) {
@@ -868,6 +1259,9 @@ impl App {
                     camera.first_person = saved.first_person;
                     camera.clamp_pitch();
                     swap_sticks = saved.swap_sticks;
+                    show_joystick_widget = saved.show_joystick_widget;
+                    move_speed_pct = saved.move_speed_pct.clamp(10.0, 150.0);
+                    rot_speed_pct = saved.rot_speed_pct.clamp(10.0, 150.0);
                     last_save_status = format!("Caricato: {}", path.display());
                     println!("Stato caricato da {}", path.display());
                 }
@@ -891,6 +1285,10 @@ impl App {
             prev_circle: false,
             prev_cross: false,
             swap_sticks,
+            show_joystick_widget,
+            show_help: false,
+            move_speed_pct,
+            rot_speed_pct,
             last_save_status,
             show_exit_confirm: false,
             should_exit: false,
@@ -930,6 +1328,9 @@ impl App {
             camera_distance: self.camera.distance,
             first_person: self.camera.first_person,
             swap_sticks: self.swap_sticks,
+            show_joystick_widget: self.show_joystick_widget,
+            move_speed_pct: self.move_speed_pct,
+            rot_speed_pct: self.rot_speed_pct,
         };
         match serde_json::to_string_pretty(&saved) {
             Ok(json) => {
@@ -1017,11 +1418,13 @@ impl App {
         let kb_x = (self.input.right as i32 - self.input.left as i32) as f32;
         let kb_y = (self.input.forward as i32 - self.input.backward as i32) as f32;
         let move_x = (lx + kb_x).clamp(-1.0, 1.0);
-        let move_y = (ly + kb_y).clamp(-1.0, 1.0);
+        // In DualSense HID spingere in alto dà ly < 0, quindi neghiamo ly per andare avanti/Nord
+        let move_y = (-ly + kb_y).clamp(-1.0, 1.0);
 
         if rx.abs() > 0.0 || ry.abs() > 0.0 {
-            self.camera.yaw += rx * 2.4 * dt;
-            self.camera.pitch -= ry * 1.8 * dt;
+            let rot_mult = self.rot_speed_pct / 100.0;
+            self.camera.yaw += rx * 2.4 * rot_mult * dt;
+            self.camera.pitch -= ry * 1.8 * rot_mult * dt;
             self.camera.clamp_pitch();
         }
 
@@ -1033,9 +1436,16 @@ impl App {
             if len > 1.0 {
                 wish_dir /= len;
             }
-            let speed = BASE_MOVE_SPEED * if sprint { SPRINT_MULT } else { 1.0 };
+            // Se il movimento resta attivo (anche cambiando direzione), accelera fino a 2x
+            self.player.move_accel_mult = (self.player.move_accel_mult + 0.55 * dt).min(2.0);
+            let speed = BASE_MOVE_SPEED
+                * (self.move_speed_pct / 100.0)
+                * self.player.move_accel_mult
+                * if sprint { SPRINT_MULT } else { 1.0 };
             self.player.pos += wish_dir * speed * dt;
             self.player.facing_yaw = wish_dir.x.atan2(-wish_dir.z);
+        } else {
+            self.player.move_accel_mult = 1.0;
         }
 
         if jump && self.player.on_ground {
@@ -1096,6 +1506,11 @@ impl App {
         }
 
         let (pad_connected, (lx, ly), (rx, ry)) = self.update(dt);
+        let raw_pad_state = if pad_connected {
+            self.pad.state()
+        } else {
+            DualSenseState::default()
+        };
 
         let mut save_clicked = false;
         let mut reset_clicked = false;
@@ -1222,8 +1637,11 @@ impl App {
                                 ));
                             }
                             ui.label(format!(
-                                "Pos: ({:.2}, {:.2}, {:.2})",
-                                self.player.pos.x, self.player.pos.y, self.player.pos.z
+                                "Pos: ({:.2}, {:.2}, {:.2}) | Accel: {:.2}x",
+                                self.player.pos.x,
+                                self.player.pos.y,
+                                self.player.pos.z,
+                                self.player.move_accel_mult
                             ));
                             ui.label(format!(
                                 "Yaw: {:.1}° | Pitch: {:.1}° | Roll: {:.1}°",
@@ -1232,11 +1650,36 @@ impl App {
                                 self.camera.roll.to_degrees()
                             ));
                             ui.checkbox(&mut self.swap_sticks, "Inverti stick (SX <-> DX)");
-                            ui.label(if self.camera.first_person {
-                                "Vista: 1ª Persona (FPS)"
+                            ui.checkbox(&mut self.show_joystick_widget, "Mostra joystick (basso SX)");
+                            ui.add(
+                                egui::Slider::new(&mut self.move_speed_pct, 10.0..=150.0)
+                                    .text("Velocità")
+                                    .suffix("%")
+                                    .step_by(1.0),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut self.rot_speed_pct, 10.0..=150.0)
+                                    .text("Rotazione")
+                                    .suffix("%")
+                                    .step_by(1.0),
+                            );
+                            let (view_text, view_bg) = if self.camera.first_person {
+                                (
+                                    " Vista: 1ª Persona (FPS) ",
+                                    egui::Color32::from_rgb(35, 130, 65),
+                                )
                             } else {
-                                "Vista: 3ª Persona"
-                            });
+                                (
+                                    " Vista: 3ª Persona ",
+                                    egui::Color32::from_rgb(165, 45, 45),
+                                )
+                            };
+                            ui.label(
+                                egui::RichText::new(view_text)
+                                    .strong()
+                                    .color(egui::Color32::WHITE)
+                                    .background_color(view_bg),
+                            );
                             ui.horizontal(|ui| {
                                 if ui.button("Salva JSON").clicked() {
                                     save_clicked = true;
@@ -1248,9 +1691,65 @@ impl App {
                             ui.small(&self.last_save_status);
                             ui.separator();
                             ui.small("Stick SX / WASD: Muovi | Stick DX / Mouse: Guarda");
-                            ui.small("X / Spazio: Salta | △ / V: 1ª/3ª Persona | O / R: Reset");
+                            ui.small("X / Spazio: Salta | △ / V: 1ª/3ª | O / R: Reset | H: Help");
                         });
                 });
+
+            if self.show_help {
+                let mut open = self.show_help;
+                egui::Window::new("Help — Comandi e HUD (H)")
+                    .open(&mut open)
+                    .resizable(true)
+                    .default_width(430.0)
+                    .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-12.0, 12.0))
+                    .show(ctx, |ui| {
+                        egui::ScrollArea::vertical()
+                            .max_height(520.0)
+                            .show(ui, |ui| {
+                                ui.heading("Movimenti DualSense");
+                                ui.label("• Stick movimento (SX, o DX se invertito): su/giù avanza verso Nord/indietro, sinistra/destra sposta lateralmente (strafe).");
+                                ui.label("• Stick visuale (DX, o SX se invertito): ruota Yaw (destra/sinistra) e Pitch (su/giù).");
+                                ui.label("• L1 / R1: Sprint (raddoppia la velocità).");
+                                ui.label("• X (Croce): Salto verticale con gravità sul piano Y = 0.");
+                                ui.label("• △ (Triangolo): Alterna Vista 1ª Persona (FPS) / 3ª Persona.");
+                                ui.label("• L2 / R2: Zoom avanti/indietro in 3ª persona (1.5 m – 35 m).");
+                                ui.label("• O (Cerchio): Riporta il pallino all'origine (0, 0, 0).");
+                                ui.add_space(6.0);
+
+                                ui.heading("Tastiera e Mouse");
+                                ui.label("• W/A/S/D o Frecce: Movimento sul piano XZ.");
+                                ui.label("• Mouse SX + trascina: Ruota la telecamera (Yaw / Pitch).");
+                                ui.label("• Rotellina Mouse: Zoom in 3ª persona.");
+                                ui.label("• Spazio: Salta | Shift: Sprint | V: 1ª/3ª Persona | R: Reset | H: Help | Esc: Esci.");
+                                ui.add_space(6.0);
+
+                                ui.heading("Flag e campi nel riquadro HUD (egui FPS)");
+                                ui.label("• FPS: frame rate misurato rispetto ai 25 Hz fissi (budget 40 ms).");
+                                ui.label("• Calcolo frame: tempo CPU/GPU usato per costruire il frame e % sul budget di 40 ms.");
+                                ui.label("• DualSense & L/R: stato connessione e assi normalizzati degli stick (-1.00 .. +1.00).");
+                                ui.label("• Pos (X, Y, Z): posizione 3D del pallino (X = Est/Ovest, Y = Altezza, Z = Nord/Sud).");
+                                ui.label("• Yaw / Pitch / Roll: orientamento camera in gradi (Pitch in 3ª persona limitato 3°–98°).");
+                                ui.label("• Inverti stick (SX <-> DX): scambia lo stick di movimento con quello della visuale.");
+                                ui.label("• Mostra joystick (basso SX): attiva/disattiva il controller stilizzato in basso a sinistra.");
+                                ui.label("• Velocità / Rotazione (10%–150%): moltiplicatori della velocità di movimento e rotazione.");
+                                ui.label("• Badge Vista (Verde / Rosso): Verde = 1ª Persona (FPS), Rosso = 3ª Persona.");
+                                ui.label("• Salva JSON / Reset Pos: salva subito in ~/Downloads/rust_joystick_state.json o resetta all'origine.");
+                            });
+                    });
+                self.show_help = open;
+            }
+
+            if self.show_joystick_widget {
+                egui::Area::new(egui::Id::new("joystick_widget"))
+                    .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(12.0, -12.0))
+                    .show(ctx, |ui| {
+                        egui::Frame::popup(ui.style())
+                            .fill(egui::Color32::from_rgba_unmultiplied(15, 18, 24, 210))
+                            .show(ui, |ui| {
+                                draw_stylized_joystick(ui, &raw_pad_state, pad_connected);
+                            });
+                    });
+            }
 
             if self.show_exit_confirm {
                 egui::Window::new("Conferma uscita")
@@ -1308,8 +1807,8 @@ impl App {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &color_view,
-                    resolve_target: None,
+                    view: &gpu.msaa_view,
+                    resolve_target: Some(&color_view),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
                             r: 0.03,
@@ -1411,7 +1910,7 @@ impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.gpu.is_none() {
             let attrs = Window::default_attributes()
-                .with_title("RUST-JOYSTICK — Base 3D + DualSense (20 FPS)")
+                .with_title("RUST-JOYSTICK — Base 3D + DualSense (25 FPS)")
                 .with_inner_size(LogicalSize::new(1200.0, 780.0));
             let window = Arc::new(
                 event_loop
@@ -1456,6 +1955,10 @@ impl ApplicationHandler for App {
             WindowEvent::CloseRequested => {
                 // Mostra la conferma di uscita anche cliccando il pallino rosso macOS
                 self.show_exit_confirm = true;
+                if let Some(gpu) = self.gpu.as_ref() {
+                    gpu.window.set_minimized(false);
+                    gpu.window.focus_window();
+                }
             }
             WindowEvent::Resized(size) => {
                 if let Some(gpu) = self.gpu.as_mut() {
@@ -1479,8 +1982,17 @@ impl ApplicationHandler for App {
                         KeyCode::KeyR if pressed && !event.repeat => {
                             self.player = PlayerState::default();
                         }
+                        KeyCode::KeyH if pressed && !event.repeat => {
+                            self.show_help = !self.show_help;
+                        }
                         KeyCode::Escape if pressed && !event.repeat => {
                             self.show_exit_confirm = !self.show_exit_confirm;
+                            if self.show_exit_confirm {
+                                if let Some(gpu) = self.gpu.as_ref() {
+                                    gpu.window.set_minimized(false);
+                                    gpu.window.focus_window();
+                                }
+                            }
                         }
                         _ => {}
                     }
@@ -1499,8 +2011,9 @@ impl ApplicationHandler for App {
                     if let Some((lx, ly)) = self.input.last_mouse_pos {
                         let dx = (position.x - lx) as f32;
                         let dy = (position.y - ly) as f32;
-                        self.camera.yaw += dx * 0.005;
-                        self.camera.pitch += dy * 0.005;
+                        let rot_mult = self.rot_speed_pct / 100.0;
+                        self.camera.yaw += dx * 0.005 * rot_mult;
+                        self.camera.pitch += dy * 0.005 * rot_mult;
                         self.camera.clamp_pitch();
                     }
                     self.input.last_mouse_pos = Some((position.x, position.y));
