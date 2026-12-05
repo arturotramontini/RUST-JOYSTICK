@@ -37,7 +37,7 @@ pub const MAX_ENEMY_INSTANCES: usize = 128;
 pub const MSAA_SAMPLE_COUNT: u32 = 4;
 
 // Parametri laser, nemici (3 categorie), barriera protettiva e aggancio automatico
-pub const LASER_SPEED: f32 = 38.0;
+pub const LASER_SPEED: f32 = 152.0;
 pub const ENEMY_SPEED: f32 = 0.38; // velocità base di riferimento
 pub const MAX_ACTIVE_ENEMIES: usize = 6;
 pub const BARRIER_RADIUS: f32 = 4.5;
@@ -434,6 +434,8 @@ pub struct SavedState {
     pub invert_cannon_y: bool,
     #[serde(default)]
     pub rotate_turret_with_world: bool,
+    #[serde(default)]
+    pub sniffer_mode: bool,
     #[serde(default = "default_true")]
     pub show_joystick_widget: bool,
     #[serde(default = "default_true")]
@@ -468,6 +470,8 @@ pub struct SavedState {
     pub show_outer_dome: bool,
     #[serde(default = "default_true")]
     pub show_barrier_dome: bool,
+    #[serde(default)]
+    pub ground_terrain: u8,
     #[serde(default = "default_true")]
     pub show_enemy_droplines: bool,
     #[serde(default = "default_true")]

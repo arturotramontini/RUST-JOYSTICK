@@ -212,3 +212,59 @@ fn vs_cylinder(v: MeshVertexInput, inst: CylinderInstance) -> MeshVertexOutput {
     out.emissive_flag = select(0.0, 1.0, is_emissive);
     return out;
 }
+
+// --- Pipeline 4: Terreno texturizzato 128x128 (erba / sabbia / terriccio) ---
+@group(1) @binding(0)
+var ground_tex: texture_2d<f32>;
+@group(1) @binding(1)
+var ground_sampler: sampler;
+
+struct GroundVertexInput {
+    @location(0) world_pos: vec3<f32>,
+    @location(1) uv: vec2<f32>,
+};
+
+struct GroundVertexOutput {
+    @builtin(position) clip_position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) world_pos: vec3<f32>,
+};
+
+@vertex
+fn vs_ground(in: GroundVertexInput) -> GroundVertexOutput {
+    var out: GroundVertexOutput;
+    out.clip_position = camera.view_proj * vec4<f32>(in.world_pos, 1.0);
+    out.uv = in.uv;
+    out.world_pos = in.world_pos;
+    return out;
+}
+
+@fragment
+fn fs_ground(in: GroundVertexOutput) -> @location(0) vec4<f32> {
+    // Doppia scala per evitare ripetizioni visibili anche da lontano
+    let tex_detail = textureSample(ground_tex, ground_sampler, in.uv).rgb;
+    let tex_macro = textureSample(
+        ground_tex,
+        ground_sampler,
+        in.uv * 0.23 + vec2<f32>(0.37, 0.71),
+    ).rgb;
+    var col = mix(tex_detail, tex_macro, 0.32);
+
+    // Leggera vignettatura morbida fuori dal perimetro della cupola (r > 45 m)
+    let r_xz = length(in.world_pos.xz);
+    let edge_shade = 1.0 - clamp((r_xz - 44.0) / 16.0, 0.0, 0.28);
+    col = col * edge_shade;
+
+    if (camera.camera_pos.w > 0.5) {
+        let to_cam = camera.camera_pos.xyz - in.world_pos;
+        let dist = length(to_cam);
+        let att = 1.0 / (1.0 + 0.0007 * dist * dist);
+        let shade = 0.56 + 0.34 * att;
+        let lit = col * shade;
+        let fog_t = clamp((dist - 22.0) / 115.0, 0.0, 0.55);
+        let fog_col = vec3<f32>(0.045, 0.095, 0.135);
+        return vec4<f32>(mix(lit, fog_col, fog_t), 1.0);
+    }
+
+    return vec4<f32>(col * 0.78, 1.0);
+}

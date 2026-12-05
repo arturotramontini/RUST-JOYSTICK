@@ -43,6 +43,13 @@ pub struct CylinderInstance {
     pub color: [f32; 4],
 }
 
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct GroundVertex {
+    pub world_pos: [f32; 3],
+    pub uv: [f32; 2],
+}
+
 pub fn build_cube() -> (Vec<MeshVertex>, Vec<u16>) {
     // Scafo basso: larghezza/profondità ±1.0, altezza dimezzata ±0.5
     let hy = 0.5_f32;
@@ -1198,6 +1205,248 @@ pub fn append_scan_target_slice(
         world_pos: enemy_pos.to_array(),
         color: link_col,
     });
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+/// Costruisce il quad del piano terreno (`-half_extent..+half_extent`, `Y = -0.012`) con UV ripetute.
+pub fn build_ground_plane(half_extent: f32, tile_repeats: f32) -> Vec<GroundVertex> {
+    let y = -0.012_f32;
+    let p00 = GroundVertex {
+        world_pos: [-half_extent, y, -half_extent],
+        uv: [0.0, 0.0],
+    };
+    let p10 = GroundVertex {
+        world_pos: [half_extent, y, -half_extent],
+        uv: [tile_repeats, 0.0],
+    };
+    let p11 = GroundVertex {
+        world_pos: [half_extent, y, half_extent],
+        uv: [tile_repeats, tile_repeats],
+    };
+    let p01 = GroundVertex {
+        world_pos: [-half_extent, y, half_extent],
+        uv: [0.0, tile_repeats],
+    };
+    vec![p00, p01, p11, p00, p11, p10]
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn hash_grid(ix: u32, iy: u32, seed: u32) -> f32 {
+    let mut n = ix
+        .wrapping_mul(374_761_393)
+        .wrapping_add(iy.wrapping_mul(668_265_263))
+        .wrapping_add(seed.wrapping_mul(1_442_695_041));
+    n = (n ^ (n >> 13)).wrapping_mul(1_274_126_177);
+    n ^= n >> 16;
+    (n & 0x00FF_FFFF) as f32 / 16_777_215.0
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+/// Rumore 2D periodico (tiling senza cuciture) su griglia `period × period` mappata su `128 × 128`.
+fn periodic_noise(x: f32, y: f32, period: u32, seed: u32) -> f32 {
+    let gx = x * period as f32;
+    let gy = y * period as f32;
+    let x0 = (gx.floor() as i32).rem_euclid(period as i32) as u32;
+    let y0 = (gy.floor() as i32).rem_euclid(period as i32) as u32;
+    let x1 = (x0 + 1) % period;
+    let y1 = (y0 + 1) % period;
+    let fx = gx - gx.floor();
+    let fy = gy - gy.floor();
+    let ux = fx * fx * (3.0 - 2.0 * fx);
+    let uy = fy * fy * (3.0 - 2.0 * fy);
+
+    let v00 = hash_grid(x0, y0, seed);
+    let v10 = hash_grid(x1, y0, seed);
+    let v01 = hash_grid(x0, y1, seed);
+    let v11 = hash_grid(x1, y1, seed);
+    let a = v00 + (v10 - v00) * ux;
+    let b = v01 + (v11 - v01) * ux;
+    a + (b - a) * uy
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn lerp_rgb(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    let t = t.clamp(0.0, 1.0);
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+/// Genera le 3 texture RGBA8 seamless 128×128: `[erba, sabbia, terriccio]`.
+pub fn build_terrain_textures_128() -> [Vec<u8>; 3] {
+    const SIZE: usize = 128;
+    let mut grass = vec![0u8; SIZE * SIZE * 4];
+    let mut sand = vec![0u8; SIZE * SIZE * 4];
+    let mut soil = vec![0u8; SIZE * SIZE * 4];
+
+    for py in 0..SIZE {
+        let v = py as f32 / SIZE as f32;
+        for px in 0..SIZE {
+            let u = px as f32 / SIZE as f32;
+            let idx = (py * SIZE + px) * 4;
+
+            // 1. ERBA: chiazze di prato naturali + fili d'erba fini e leggero muschio
+            let g_macro = periodic_noise(u, v, 8, 11);
+            let g_mid = periodic_noise(u, v, 16, 23);
+            let g_fine = periodic_noise(u, v, 64, 37);
+            // Fili sottili leggermente allungati (100% periodici sui bordi)
+            let blades = periodic_noise(u * 2.0, v, 32, 53) * 0.5
+                + periodic_noise(u, v * 2.0, 32, 67) * 0.5;
+            let g_t = (g_macro * 0.42 + g_mid * 0.28 + blades * 0.20 + g_fine * 0.10).clamp(0.0, 1.0);
+            let mut g_col = lerp_rgb([28.0, 62.0, 24.0], [74.0, 118.0, 44.0], g_t);
+            let straw = periodic_noise(u, v, 32, 83);
+            if straw > 0.78 {
+                let s = ((straw - 0.78) / 0.22).clamp(0.0, 1.0) * 0.45;
+                g_col = lerp_rgb(g_col, [104.0, 128.0, 56.0], s);
+            }
+            let grain_g = (hash_grid(px as u32, py as u32, 97) - 0.5) * 14.0;
+            grass[idx] = (g_col[0] + grain_g).clamp(0.0, 255.0) as u8;
+            grass[idx + 1] = (g_col[1] + grain_g * 1.15).clamp(0.0, 255.0) as u8;
+            grass[idx + 2] = (g_col[2] + grain_g * 0.7).clamp(0.0, 255.0) as u8;
+            grass[idx + 3] = 255;
+
+            // 2. SABBIA TIPO SPIAGGIA: onde leggere da vento + granelli chiari e scuri
+            let warp = periodic_noise(u, v, 8, 101) * 0.85 + periodic_noise(u, v, 16, 113) * 0.35;
+            let ripple = ((u * 5.0 + v * 1.0) * std::f32::consts::TAU + warp * 5.2).sin() * 0.5 + 0.5;
+            let s_macro = periodic_noise(u, v, 8, 127);
+            let s_fine = periodic_noise(u, v, 64, 139);
+            let s_t = (ripple * 0.46 + s_macro * 0.34 + s_fine * 0.20).clamp(0.0, 1.0);
+            let mut s_col = lerp_rgb([162.0, 138.0, 98.0], [216.0, 194.0, 148.0], s_t);
+            let speckle = hash_grid(px as u32, py as u32, 151);
+            if speckle > 0.90 {
+                // Micro-granelli di quarzo chiari
+                s_col = lerp_rgb(s_col, [242.0, 230.0, 198.0], 0.55);
+            } else if speckle < 0.08 {
+                // Micro-granelli minerali scuri
+                s_col = lerp_rgb(s_col, [118.0, 98.0, 68.0], 0.50);
+            } else {
+                let d = (speckle - 0.5) * 14.0;
+                s_col = [s_col[0] + d, s_col[1] + d * 0.95, s_col[2] + d * 0.85];
+            }
+            sand[idx] = s_col[0].clamp(0.0, 255.0) as u8;
+            sand[idx + 1] = s_col[1].clamp(0.0, 255.0) as u8;
+            sand[idx + 2] = s_col[2].clamp(0.0, 255.0) as u8;
+            sand[idx + 3] = 255;
+
+            // 3. TERRICCIO: zolle organiche brune, zone umide scure e piccoli sassolini
+            let d_macro = periodic_noise(u, v, 8, 211);
+            let d_clod = periodic_noise(u, v, 16, 223);
+            let d_mid = periodic_noise(u, v, 32, 239);
+            let d_fine = periodic_noise(u, v, 64, 251);
+            let d_t = (d_macro * 0.35 + d_clod * 0.30 + d_mid * 0.20 + d_fine * 0.15).clamp(0.0, 1.0);
+            let mut d_col = lerp_rgb([48.0, 34.0, 22.0], [108.0, 78.0, 52.0], d_t);
+            let pebble = periodic_noise(u, v, 64, 269);
+            if pebble > 0.84 {
+                let p = ((pebble - 0.84) / 0.16).clamp(0.0, 1.0) * 0.65;
+                d_col = lerp_rgb(d_col, [132.0, 118.0, 100.0], p);
+            }
+            let grain_d = (hash_grid(px as u32, py as u32, 281) - 0.5) * 18.0;
+            soil[idx] = (d_col[0] + grain_d).clamp(0.0, 255.0) as u8;
+            soil[idx + 1] = (d_col[1] + grain_d * 0.88).clamp(0.0, 255.0) as u8;
+            soil[idx + 2] = (d_col[2] + grain_d * 0.75).clamp(0.0, 255.0) as u8;
+            soil[idx + 3] = 255;
+        }
+    }
+
+    [grass, sand, soil]
 }
 
 //--------------------------------------

@@ -102,16 +102,18 @@ impl AudioEngine {
             .max(1);
         let samples = match effect {
             SoundEffect::EnemyShotDown => {
-                // Sceglie casualmente una delle 4 varianti di distruzione
+                // Sceglie casualmente una delle 6 varianti di distruzione (incluse 2 tipo tuono lontano)
                 let mut mix = seed;
                 mix ^= mix >> 16;
                 mix = mix.wrapping_mul(0x7FEB_352D);
                 mix ^= mix >> 15;
-                match mix % 4 {
+                match mix % 6 {
                     0 => synth_enemy_shot_down_v1(seed),
                     1 => synth_enemy_shot_down_v2(seed),
                     2 => synth_enemy_shot_down_v3(seed),
-                    _ => synth_enemy_shot_down_v4(seed),
+                    3 => synth_enemy_shot_down_v4(seed),
+                    4 => synth_enemy_shot_down_v5(seed),
+                    _ => synth_enemy_shot_down_v6(seed),
                 }
             }
             SoundEffect::BarrierDisintegrate => synth_barrier_disintegrate(seed),
@@ -393,6 +395,142 @@ fn synth_enemy_shot_down_v4(seed: u32) -> Vec<f32> {
 
         let sample = ((crunch + noise_layer) * attack * tail_fade).clamp(-0.95, 0.95);
         out.push(sample);
+    }
+
+    out
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn synth_enemy_shot_down_v5(seed: u32) -> Vec<f32> {
+    // Variante 5: tuono lontano profondo e rotolante (sub-bassi potenti + riverbero di nuvole)
+    let duration_s = 1.45_f32;
+    let count = (SAMPLE_RATE as f32 * duration_s) as usize;
+    let mut out = Vec::with_capacity(count);
+    let mut phase_sub = 0.0_f32;
+    let mut rng_state = (seed ^ 0x91D3_5C7B).max(1);
+    let mut lp1 = 0.0_f32;
+    let mut lp2 = 0.0_f32;
+    let mut lp3 = 0.0_f32;
+    let mut lp_mod = 0.0_f32;
+
+    for i in 0..count {
+        let t = i as f32 / SAMPLE_RATE as f32;
+        let attack = (t / 0.028).min(1.0);
+        let tail_fade = ((duration_s - t) / 0.14).clamp(0.0, 1.0);
+
+        // Onde di pressione distanti (tuono principale + due rimbombi successivi)
+        let swell1 = (-((t - 0.05) / 0.18).powi(2)).exp();
+        let swell2 = (-((t - 0.36) / 0.24).powi(2)).exp() * 0.78;
+        let swell3 = (-((t - 0.78) / 0.34).powi(2)).exp() * 0.55;
+        let thunder_env = (swell1 + swell2 + swell3).min(1.35) * (-t * 1.15).exp();
+
+        // Sub-basso profondo (36–72 Hz) + 2a armonica calda per resa potente anche su speaker Mac
+        let freq = 34.0 + 42.0 * (-t * 2.4).exp();
+        phase_sub += std::f32::consts::TAU * freq / SAMPLE_RATE as f32;
+        let sub_body = (phase_sub.sin() * 0.72 + (phase_sub * 2.0).sin() * 0.30) * thunder_env * 0.52;
+
+        // Rumore filtrato in tripla cascata passa-basso -> rombo cupo da tuono lontano
+        let raw_n = next_noise(&mut rng_state);
+        lp1 += (raw_n - lp1) * 0.042;
+        lp2 += (lp1 - lp2) * 0.028;
+        lp3 += (lp2 - lp3) * 0.022;
+        lp_mod += (next_noise(&mut rng_state) - lp_mod) * 0.0018;
+        let roll_mod = 0.75 + 0.55 * (lp_mod * 6.0).clamp(-0.6, 0.8);
+
+        let deep_rumble = (lp3 * 3.8 + lp2 * 1.6) * thunder_env * roll_mod;
+        let saturated = ((sub_body + deep_rumble) * 1.35).tanh() * 0.94;
+        out.push((saturated * attack * tail_fade).clamp(-0.96, 0.96));
+    }
+
+    out
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn synth_enemy_shot_down_v6(seed: u32) -> Vec<f32> {
+    // Variante 6: doppio boato grave tipo tuono tellurico da lontano con coda lunghissima
+    let duration_s = 1.55_f32;
+    let count = (SAMPLE_RATE as f32 * duration_s) as usize;
+    let mut out = Vec::with_capacity(count);
+    let mut phase_a = 0.0_f32;
+    let mut phase_b = 0.0_f32;
+    let mut rng_state = (seed ^ 0x4E82_B16F).max(1);
+    let mut lp_a = 0.0_f32;
+    let mut lp_b = 0.0_f32;
+    let mut lp_c = 0.0_f32;
+
+    for i in 0..count {
+        let t = i as f32 / SAMPLE_RATE as f32;
+        let attack = (t / 0.018).min(1.0);
+        let tail_fade = ((duration_s - t) / 0.16).clamp(0.0, 1.0);
+
+        // Primo boato grave
+        let fa = 28.0 + 54.0 * (-t * 3.2).exp();
+        phase_a += std::f32::consts::TAU * fa / SAMPLE_RATE as f32;
+        let boom_a = (phase_a.sin() + 0.35 * (phase_a * 2.0).sin()) * (-t * 2.1).exp() * 0.45;
+
+        // Secondo rimbombo ancora più grave a +0.20 s
+        let t2 = (t - 0.20).max(0.0);
+        let second_on = if t >= 0.20 { 1.0 } else { 0.0 };
+        let fb = 25.0 + 38.0 * (-t2 * 2.2).exp();
+        phase_b += std::f32::consts::TAU * fb / SAMPLE_RATE as f32;
+        let boom_b = second_on
+            * (phase_b.sin() + 0.32 * (phase_b * 2.0).sin())
+            * (t2 / 0.03).min(1.0)
+            * (-t2 * 1.45).exp()
+            * 0.50;
+
+        // Coda tuonante con ondulazioni lente irregolari
+        let raw_n = next_noise(&mut rng_state);
+        lp_a += (raw_n - lp_a) * 0.055;
+        lp_b += (lp_a - lp_b) * 0.030;
+        lp_c += (lp_b - lp_c) * 0.018;
+
+        let wave = 0.68
+            + 0.22 * (t * std::f32::consts::TAU * 2.3).sin()
+            + 0.16 * (t * std::f32::consts::TAU * 4.7 + 1.2).sin();
+        let tail_env = ((-t * 1.35).exp() + second_on * (-t2 * 1.25).exp() * 0.85) * wave;
+        let rumble = (lp_c * 4.2 + lp_b * 1.5) * tail_env;
+
+        let saturated = ((boom_a + boom_b + rumble) * 1.30).tanh() * 0.94;
+        out.push((saturated * attack * tail_fade).clamp(-0.96, 0.96));
     }
 
     out

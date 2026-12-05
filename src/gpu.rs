@@ -6,8 +6,8 @@ use winit::window::Window;
 
 use crate::geometry::{
     build_cube, build_cylinder, build_dome_mesh, build_dot_sphere, build_enemy_cube,
-    build_ground_grid, build_octahedron, CameraUniform, CylinderInstance, LineVertex, MeshVertex,
-    SphereInstance,
+    build_ground_grid, build_ground_plane, build_octahedron, build_terrain_textures_128,
+    CameraUniform, CylinderInstance, GroundVertex, LineVertex, MeshVertex, SphereInstance,
 };
 use crate::state::{
     BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, MAX_ARROW_VERTICES, MAX_CYLINDER_INSTANCES,
@@ -33,6 +33,9 @@ pub struct GpuState {
 
     pub line_pipeline: wgpu::RenderPipeline,
     pub hex_fill_pipeline: wgpu::RenderPipeline,
+    pub ground_pipeline: wgpu::RenderPipeline,
+    pub ground_vertex_buffer: wgpu::Buffer,
+    pub ground_bind_groups: [wgpu::BindGroup; 3],
     pub grid_vertex_buffer: wgpu::Buffer,
     pub grid_vertex_count: u32,
     pub arrow_vertex_buffer: wgpu::Buffer,
@@ -380,7 +383,7 @@ impl GpuState {
                 cull_mode: Some(wgpu::Face::Back),
                 ..Default::default()
             },
-            depth_stencil,
+            depth_stencil: depth_stencil.clone(),
             multisample: wgpu::MultisampleState {
                 count: MSAA_SAMPLE_COUNT,
                 mask: !0,
@@ -440,6 +443,147 @@ impl GpuState {
             multiview: None,
             cache: None,
         });
+
+        let ground_bind_group_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("ground_bgl"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            multisampled: false,
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                ],
+            });
+
+        let ground_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("ground_pipeline_layout"),
+                bind_group_layouts: &[&camera_bind_group_layout, &ground_bind_group_layout],
+                push_constant_ranges: &[],
+            });
+
+        let ground_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ground_pipeline"),
+            layout: Some(&ground_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_ground"),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<GroundVertex>() as wgpu::BufferAddress,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
+                }],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_ground"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: config.format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: depth_stencil.clone(),
+            multisample: wgpu::MultisampleState {
+                count: MSAA_SAMPLE_COUNT,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview: None,
+            cache: None,
+        });
+
+        let ground_verts = build_ground_plane(50.0, 20.0);
+        let ground_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("ground_vb"),
+            contents: bytemuck::cast_slice(&ground_verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+
+        let ground_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("ground_sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_w: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+
+        let terrain_tex_data = build_terrain_textures_128();
+        let terrain_labels = ["terrain_grass_128", "terrain_sand_128", "terrain_soil_128"];
+        let mut ground_bgs_vec = Vec::with_capacity(3);
+        for (rgba, tex_label) in terrain_tex_data.iter().zip(terrain_labels.iter()) {
+            let tex_size = wgpu::Extent3d {
+                width: 128,
+                height: 128,
+                depth_or_array_layers: 1,
+            };
+            let tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(tex_label),
+                size: tex_size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                rgba,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(128 * 4),
+                    rows_per_image: Some(128),
+                },
+                tex_size,
+            );
+            let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+            let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(tex_label),
+                layout: &ground_bind_group_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&ground_sampler),
+                    },
+                ],
+            });
+            ground_bgs_vec.push(bg);
+        }
+        let ground_bind_groups: [wgpu::BindGroup; 3] = ground_bgs_vec
+            .try_into()
+            .expect("Attese esattamente 3 texture terreno");
 
         let grid_vertices = build_ground_grid(50, 1.0);
         let grid_vertex_count = grid_vertices.len() as u32;
@@ -672,6 +816,9 @@ impl GpuState {
             camera_bind_group,
             line_pipeline,
             hex_fill_pipeline,
+            ground_pipeline,
+            ground_vertex_buffer,
+            ground_bind_groups,
             grid_vertex_buffer,
             grid_vertex_count,
             arrow_vertex_buffer,

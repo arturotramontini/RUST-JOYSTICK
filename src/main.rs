@@ -76,7 +76,10 @@ struct App {
     player_scan_scale: [u8; 2],
     player_scores: [u32; 2],
     player_kills: [u32; 2],
+    player_shots_fired: [u32; 2],
+    player_misses: [u32; 2],
     match_phase: MatchPhase,
+    match_ended_by_timeout: bool,
     paused: bool,
     match_duration_secs: u32,
     match_time_left: f32,
@@ -87,6 +90,7 @@ struct App {
     swap_sticks: bool,
     invert_cannon_y: bool,
     rotate_turret_with_world: bool,
+    sniffer_mode: bool,
     gyro_aim: bool,
     show_joystick_widget: bool,
     show_grid: bool,
@@ -95,6 +99,7 @@ struct App {
     show_arrow: bool,
     show_outer_dome: bool,
     show_barrier_dome: bool,
+    ground_terrain: u8,
     show_enemy_droplines: bool,
     depth_lighting_fog: bool,
     hide_scan_on_lock: bool,
@@ -126,6 +131,7 @@ impl App {
         let mut swap_sticks = false;
         let mut invert_cannon_y = false;
         let mut rotate_turret_with_world = false;
+        let mut sniffer_mode = false;
         let mut gyro_aim = false;
         let mut show_joystick_widget = true;
         let mut show_grid = true;
@@ -139,6 +145,7 @@ impl App {
         let mut player_scan_scale = [default_scan_scale(), default_scan_scale()];
         let mut show_outer_dome = true;
         let mut show_barrier_dome = true;
+        let mut ground_terrain = 0_u8;
         let mut show_enemy_droplines = true;
         let mut depth_lighting_fog = true;
         let mut hide_scan_on_lock = true;
@@ -162,7 +169,7 @@ impl App {
             if let Ok(raw) = std::fs::read_to_string(&path) {
                 if let Ok(saved) = serde_json::from_str::<SavedState>(&raw) {
                     // Personaggio sempre al centro del piano
-                    turret_scale = saved.turret_scale.clamp(1.0, 5.0);
+                    turret_scale = saved.turret_scale.clamp(1.0, 10.0);
                     player.scale = turret_scale;
                     player.pos = Vec3::new(0.0, player.half_height(), 0.0);
                     player.facing_yaw = saved.player_facing_yaw;
@@ -175,6 +182,7 @@ impl App {
                     swap_sticks = saved.swap_sticks;
                     invert_cannon_y = saved.invert_cannon_y;
                     rotate_turret_with_world = saved.rotate_turret_with_world;
+                    sniffer_mode = saved.sniffer_mode;
                     gyro_aim = saved.gyro_aim;
                     show_joystick_widget = saved.show_joystick_widget;
                     show_grid = saved.show_grid;
@@ -199,6 +207,7 @@ impl App {
                     ];
                     show_outer_dome = saved.show_outer_dome;
                     show_barrier_dome = saved.show_barrier_dome;
+                    ground_terrain = saved.ground_terrain.min(3);
                     show_enemy_droplines = saved.show_enemy_droplines;
                     depth_lighting_fog = saved.depth_lighting_fog;
                     hide_scan_on_lock = saved.hide_scan_on_lock;
@@ -258,7 +267,10 @@ impl App {
             player_scan_scale,
             player_scores: [0, 0],
             player_kills: [0, 0],
+            player_shots_fired: [0, 0],
+            player_misses: [0, 0],
             match_phase: MatchPhase::Idle,
+            match_ended_by_timeout: false,
             paused: false,
             match_duration_secs,
             match_time_left: match_duration_secs as f32,
@@ -269,6 +281,7 @@ impl App {
             swap_sticks,
             invert_cannon_y,
             rotate_turret_with_world,
+            sniffer_mode,
             gyro_aim,
             show_joystick_widget,
             show_grid,
@@ -277,6 +290,7 @@ impl App {
             show_arrow,
             show_outer_dome,
             show_barrier_dome,
+            ground_terrain,
             show_enemy_droplines,
             depth_lighting_fog,
             hide_scan_on_lock,
@@ -385,6 +399,7 @@ impl App {
             swap_sticks: self.swap_sticks,
             invert_cannon_y: self.invert_cannon_y,
             rotate_turret_with_world: self.rotate_turret_with_world,
+            sniffer_mode: self.sniffer_mode,
             show_joystick_widget: self.show_joystick_widget,
             show_grid: self.show_grid,
             show_compass: self.show_compass,
@@ -402,6 +417,7 @@ impl App {
             p2_scan_scale: self.player_scan_scale[1],
             show_outer_dome: self.show_outer_dome,
             show_barrier_dome: self.show_barrier_dome,
+            ground_terrain: self.ground_terrain.min(3),
             show_enemy_droplines: self.show_enemy_droplines,
             depth_lighting_fog: self.depth_lighting_fog,
             hide_scan_on_lock: self.hide_scan_on_lock,
@@ -508,6 +524,7 @@ impl App {
             self.match_time_left = (self.match_time_left - dt).max(0.0);
             if self.match_time_left <= 0.0 {
                 self.match_phase = MatchPhase::Finished;
+                self.match_ended_by_timeout = true;
                 self.paused = false;
             }
         }
@@ -632,7 +649,7 @@ impl App {
         }
 
         // Personaggio sempre al centro (X=0, Z=0) e scala sincronizzata con lo slider
-        self.player.scale = self.turret_scale.clamp(1.0, 5.0);
+        self.player.scale = self.turret_scale.clamp(1.0, 10.0);
         self.player.pos.x = 0.0;
         self.player.pos.z = 0.0;
         self.player.move_accel_mult = 1.0;
@@ -700,7 +717,39 @@ impl App {
                 None
             };
 
-            if let Some(idx) = locked_idx {
+            let auto_target_idx = if let Some(idx) = locked_idx {
+                // Bersaglio intercettato: continua sempre l'allineamento fino al centro del bersaglio
+                Some(idx)
+            } else if self.sniffer_mode && self.player_sight_on[slot] {
+                // Modalità Sniffer: senza bersagli intercettati punta il nemico più vicino finché non entra nell'area
+                let base = self.player.cannon_base(slot);
+                self.enemies
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, e)| {
+                        let v = e.pos - base;
+                        let dist_sq = v.length_squared();
+                        let pitch = v.normalize_or_zero().y.clamp(-1.0, 1.0).asin();
+                        (pitch <= max_pitch + 0.02).then_some((i, dist_sq))
+                    })
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(i, _)| i)
+                    .or_else(|| {
+                        self.enemies
+                            .iter()
+                            .enumerate()
+                            .min_by(|(_, a), (_, b)| {
+                                (a.pos - base)
+                                    .length_squared()
+                                    .total_cmp(&(b.pos - base).length_squared())
+                            })
+                            .map(|(i, _)| i)
+                    })
+            } else {
+                None
+            };
+
+            if let Some(idx) = auto_target_idx {
                 if !manual_aim_active[slot] {
                     let to_enemy =
                         (self.enemies[idx].pos - self.player.cannon_base(slot)).normalize_or_zero();
@@ -718,9 +767,15 @@ impl App {
                         - std::f32::consts::PI;
                     let mut pitch_err = desired_pitch - cur_pitch;
 
-                    let next_yaw = cur_yaw + step_toward_delta(&mut yaw_err, 3.2 * rot_mult, 8.0, dt);
+                    let (yaw_speed, pitch_speed, gain) = if locked_idx.is_none() {
+                        // Sniffer: velocità 3× rispetto alla centratura normale
+                        (9.6 * rot_mult, 7.2 * rot_mult, 12.0)
+                    } else {
+                        (3.2 * rot_mult, 2.4 * rot_mult, 8.0)
+                    };
+                    let next_yaw = cur_yaw + step_toward_delta(&mut yaw_err, yaw_speed, gain, dt);
                     let next_pitch = (cur_pitch
-                        + step_toward_delta(&mut pitch_err, 2.4 * rot_mult, 8.0, dt))
+                        + step_toward_delta(&mut pitch_err, pitch_speed, gain, dt))
                     .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
                     self.player.apply_cannon_aim(
                         slot,
@@ -753,6 +808,9 @@ impl App {
                     length: 1.35,
                     ttl: 4.5,
                 });
+                if self.match_phase != MatchPhase::Finished {
+                    self.player_shots_fired[slot] += 1;
+                }
                 self.audio.play(
                     SoundEffect::LaserBurst { owner: slot as u8 },
                     self.audio_enabled,
@@ -810,10 +868,14 @@ impl App {
                 continue;
             }
 
-            // 2. Impatto sulla mezza cupola esterna
+            // 2. Impatto sulla mezza cupola esterna (colpo a vuoto)
             let hit_dome =
                 ray_hit_dome(prev_pos, laser.dir).filter(|(t, _)| *t <= step + 0.08);
             if let Some((_, hit_pos)) = hit_dome {
+                if self.match_phase != MatchPhase::Finished {
+                    let owner = (laser.owner as usize).min(1);
+                    self.player_misses[owner] += 1;
+                }
                 if self.dome_hits.len() >= MAX_DOT_INSTANCES / 2 {
                     self.dome_hits.remove(0);
                 }
@@ -828,6 +890,9 @@ impl App {
             laser.pos = next_pos;
             if laser.ttl > 0.0 && laser.pos.y > -0.05 {
                 surviving_lasers.push(laser);
+            } else if self.match_phase != MatchPhase::Finished {
+                let owner = (laser.owner as usize).min(1);
+                self.player_misses[owner] += 1;
             }
         }
         self.lasers = surviving_lasers;
@@ -891,6 +956,7 @@ impl App {
             + self.enemies.len() as u32;
         if self.match_phase != MatchPhase::Finished && enemies_remaining == 0 {
             self.match_phase = MatchPhase::Finished;
+            self.match_ended_by_timeout = false;
             self.paused = false;
         }
 
@@ -1483,6 +1549,8 @@ impl App {
                 locked_enemy_idx: locked_idx,
                 player_scores: self.player_scores,
                 player_kills: self.player_kills,
+                player_shots_fired: self.player_shots_fired,
+                player_misses: self.player_misses,
                 match_phase: self.match_phase,
                 paused: self.paused,
                 match_duration_secs: &mut self.match_duration_secs,
@@ -1496,6 +1564,7 @@ impl App {
                 swap_sticks: &mut self.swap_sticks,
                 invert_cannon_y: &mut self.invert_cannon_y,
                 rotate_turret_with_world: &mut self.rotate_turret_with_world,
+                sniffer_mode: &mut self.sniffer_mode,
                 show_joystick_widget: &mut self.show_joystick_widget,
                 show_grid: &mut self.show_grid,
                 show_compass: &mut self.show_compass,
@@ -1503,6 +1572,7 @@ impl App {
                 show_arrow: &mut self.show_arrow,
                 show_outer_dome: &mut self.show_outer_dome,
                 show_barrier_dome: &mut self.show_barrier_dome,
+                ground_terrain: &mut self.ground_terrain,
                 show_enemy_droplines: &mut self.show_enemy_droplines,
                 depth_lighting_fog: &mut self.depth_lighting_fog,
                 hide_scan_on_lock: &mut self.hide_scan_on_lock,
@@ -1557,8 +1627,11 @@ impl App {
                     self.player_devices,
                     self.player_scores,
                     self.player_kills,
+                    self.player_shots_fired,
+                    self.player_misses,
                     self.enemies_barrier_destroyed,
                     self.match_phase,
+                    self.match_ended_by_timeout,
                     self.paused,
                     self.match_time_left,
                     self.match_elapsed_secs,
@@ -1657,6 +1730,16 @@ impl App {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
+
+            // 0. Piano terreno texturizzato 128×128 (0: nessuno, 1: erba, 2: sabbia, 3: terriccio)
+            if self.ground_terrain >= 1 && self.ground_terrain <= 3 {
+                let bg = &gpu.ground_bind_groups[(self.ground_terrain - 1) as usize];
+                pass.set_pipeline(&gpu.ground_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, bg, &[]);
+                pass.set_vertex_buffer(0, gpu.ground_vertex_buffer.slice(..));
+                pass.draw(0..6, 0..1);
+            }
 
             // 1. Griglia 3D
             pass.set_pipeline(&gpu.line_pipeline);
@@ -1880,6 +1963,8 @@ impl App {
         if ui_actions.reset_scores_clicked {
             self.player_scores = [0, 0];
             self.player_kills = [0, 0];
+            self.player_shots_fired = [0, 0];
+            self.player_misses = [0, 0];
             self.enemies_shot_down = 0;
             self.enemies_barrier_destroyed = 0;
             self.enemies.clear();
@@ -1887,6 +1972,7 @@ impl App {
             self.enemy_spawn_timer = 0.4;
             self.match_time_left = self.match_duration_secs as f32;
             self.match_elapsed_secs = 0.0;
+            self.match_ended_by_timeout = false;
             self.paused = false;
             if self.match_phase == MatchPhase::Finished {
                 self.match_phase = MatchPhase::Running;
@@ -1895,6 +1981,8 @@ impl App {
         if ui_actions.start_match_clicked {
             self.player_scores = [0, 0];
             self.player_kills = [0, 0];
+            self.player_shots_fired = [0, 0];
+            self.player_misses = [0, 0];
             self.enemies_shot_down = 0;
             self.enemies_barrier_destroyed = 0;
             self.enemies.clear();
@@ -1902,6 +1990,7 @@ impl App {
             self.enemy_spawn_timer = 0.4;
             self.match_time_left = self.match_duration_secs as f32;
             self.match_elapsed_secs = 0.0;
+            self.match_ended_by_timeout = false;
             self.paused = false;
             self.match_phase = MatchPhase::Running;
         }
@@ -1913,6 +2002,7 @@ impl App {
         }
         if ui_actions.stop_match_clicked {
             self.match_phase = MatchPhase::Idle;
+            self.match_ended_by_timeout = false;
             self.paused = false;
             self.match_time_left = self.match_duration_secs as f32;
             self.match_elapsed_secs = 0.0;

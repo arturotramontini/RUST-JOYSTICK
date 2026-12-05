@@ -41,6 +41,8 @@ pub struct UiStateMut<'a> {
     pub locked_enemy_idx: [Option<usize>; 2],
     pub player_scores: [u32; 2],
     pub player_kills: [u32; 2],
+    pub player_shots_fired: [u32; 2],
+    pub player_misses: [u32; 2],
     pub match_phase: MatchPhase,
     pub paused: bool,
     pub match_duration_secs: &'a mut u32,
@@ -54,6 +56,7 @@ pub struct UiStateMut<'a> {
     pub swap_sticks: &'a mut bool,
     pub invert_cannon_y: &'a mut bool,
     pub rotate_turret_with_world: &'a mut bool,
+    pub sniffer_mode: &'a mut bool,
     pub show_joystick_widget: &'a mut bool,
     pub show_grid: &'a mut bool,
     pub show_compass: &'a mut bool,
@@ -61,6 +64,7 @@ pub struct UiStateMut<'a> {
     pub show_arrow: &'a mut bool,
     pub show_outer_dome: &'a mut bool,
     pub show_barrier_dome: &'a mut bool,
+    pub ground_terrain: &'a mut u8,
     pub show_enemy_droplines: &'a mut bool,
     pub depth_lighting_fog: &'a mut bool,
     pub hide_scan_on_lock: &'a mut bool,
@@ -189,9 +193,21 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                 )
                             };
                             ui.label(enemy_info);
+                            let total_fired =
+                                state.player_shots_fired[0] + state.player_shots_fired[1];
+                            let total_misses = state.player_misses[0] + state.player_misses[1];
+                            let total_eff = if total_fired > 0 {
+                                (state.enemies_shot_down as f32 / total_fired as f32) * 100.0
+                            } else {
+                                0.0
+                            };
                             ui.label(format!(
-                                "Totale abbattuti: {} | Schiantati cupola interna: {}",
-                                state.enemies_shot_down, state.enemies_barrier_destroyed
+                                "Colpi: {} sparati | {} abb. | {} vuoto ({:.1}%) | Cupola: {}",
+                                total_fired,
+                                state.enemies_shot_down,
+                                total_misses,
+                                total_eff,
+                                state.enemies_barrier_destroyed
                             ));
                             ui.add_space(4.0);
                             if ui.button("Azzera punteggi").clicked() {
@@ -361,6 +377,13 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     let is_leader = leader == Some(slot);
                     let score = state.player_scores[slot];
                     let kills = state.player_kills[slot];
+                    let shots = state.player_shots_fired[slot];
+                    let misses = state.player_misses[slot];
+                    let eff_pct = if shots > 0 {
+                        (kills as f32 / shots as f32) * 100.0
+                    } else {
+                        0.0
+                    };
                     let locked_e = if *my_enabled {
                         state.locked_enemy_idx[slot].and_then(|i| state.enemies.get(i))
                     } else {
@@ -451,8 +474,8 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                     }
                                     ui.horizontal(|ui| {
                                         ui.label(format!(
-                                            "Punti: {} | Abbattuti: {}",
-                                            score, kills
+                                            "Punti: {} | Spar.: {} | Abb.: {} | Vuoto: {} ({:.1}%)",
+                                            score, shots, kills, misses, eff_pct
                                         ));
                                         if let Some(e) = locked_e {
                                             ui.label(
@@ -558,6 +581,10 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     state.rotate_turret_with_world,
                     "Gira mondo ruota anche torretta",
                 );
+                ui.checkbox(
+                    state.sniffer_mode,
+                    "Modalità Sniffer (cerca bersaglio più vicino)",
+                );
                 ui.checkbox(state.show_joystick_widget, "Mostra joystick");
                 ui.horizontal(|ui| {
                     ui.checkbox(state.show_grid, "Griglia");
@@ -568,6 +595,17 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 ui.horizontal(|ui| {
                     ui.checkbox(state.show_outer_dome, "Cupola esterna");
                     ui.checkbox(state.show_barrier_dome, "Cupola protezione interna");
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Terreno:");
+                    for (val, label) in [
+                        (0_u8, "0:Nessuno"),
+                        (1_u8, "1:Erba"),
+                        (2_u8, "2:Sabbia"),
+                        (3_u8, "3:Terriccio"),
+                    ] {
+                        ui.selectable_value(state.ground_terrain, val, label);
+                    }
                 });
                 ui.checkbox(
                     state.show_enemy_droplines,
@@ -618,7 +656,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         .step_by(1.0),
                 );
                 ui.add(
-                    egui::Slider::new(state.turret_scale, 1.0..=5.0)
+                    egui::Slider::new(state.turret_scale, 1.0..=10.0)
                         .text("Torretta e cannone")
                         .suffix("x")
                         .step_by(0.1),
@@ -1055,8 +1093,11 @@ pub fn draw_game_scores_overlay(
     player_devices: [ControlDevice; 2],
     player_scores: [u32; 2],
     player_kills: [u32; 2],
+    player_shots_fired: [u32; 2],
+    player_misses: [u32; 2],
     barrier_destroyed: u32,
     match_phase: MatchPhase,
+    match_ended_by_timeout: bool,
     paused: bool,
     match_time_left: f32,
     match_elapsed_secs: f32,
@@ -1064,6 +1105,14 @@ pub fn draw_game_scores_overlay(
     enemies_remaining: u32,
     active_enemies: usize,
 ) {
+    let eff_for = |slot: usize| -> f32 {
+        let shots = player_shots_fired[slot];
+        if shots > 0 {
+            (player_kills[slot] as f32 / shots as f32) * 100.0
+        } else {
+            0.0
+        }
+    };
     let both_enabled = player_enabled[0] && player_enabled[1];
     let leader: Option<usize> = if !both_enabled {
         if player_enabled[0] {
@@ -1096,7 +1145,7 @@ pub fn draw_game_scores_overlay(
                 .show(ui, |ui| {
                     let (t_text, t_col) = match match_phase {
                         MatchPhase::Finished => {
-                            if enemies_remaining > 0 {
+                            if match_ended_by_timeout {
                                 (
                                     String::from("⏱ TEMPO SCADUTO!"),
                                     egui::Color32::from_rgb(255, 80, 75),
@@ -1190,9 +1239,15 @@ pub fn draw_game_scores_overlay(
                                     .color(row_score_col),
                             );
                             ui.label(
-                                egui::RichText::new(format!("({} abb.)", player_kills[slot]))
-                                    .size(11.5)
-                                    .color(egui::Color32::from_rgb(170, 180, 195)),
+                                egui::RichText::new(format!(
+                                    "({} spar., {} abb., {} vuoto · {:.1}%)",
+                                    player_shots_fired[slot],
+                                    player_kills[slot],
+                                    player_misses[slot],
+                                    eff_for(slot)
+                                ))
+                                .size(11.5)
+                                .color(egui::Color32::from_rgb(170, 180, 195)),
                             );
                             if both_enabled && leader == Some(slot) {
                                 ui.label(
@@ -1232,9 +1287,10 @@ pub fn draw_game_scores_overlay(
                 });
         });
 
-    // Notifica grande del vincitore al centro della finestra GPU (0 nemici o tempo scaduto)
+    // Notifica di fine partita in alto a destra nella finestra GPU (compatta e traslucida
+    // per lasciare libero il centro della cupola e vedere eventuali nemici residui)
     if match_phase == MatchPhase::Finished {
-        let time_expired = enemies_remaining > 0;
+        let time_expired = match_ended_by_timeout;
         let (headline, accent) = match leader {
             Some(0) => (
                 "★ GIOCATORE 1 VINCE! ★",
@@ -1254,150 +1310,195 @@ pub fn draw_game_scores_overlay(
 
         let (frame_fill, frame_stroke) = if time_expired {
             (
-                egui::Color32::from_rgba_unmultiplied(30, 10, 14, 242),
-                egui::Stroke::new(3.2_f32, egui::Color32::from_rgb(255, 72, 68)),
+                egui::Color32::from_rgba_unmultiplied(30, 10, 14, 172),
+                egui::Stroke::new(2.4_f32, egui::Color32::from_rgba_unmultiplied(255, 72, 68, 220)),
             )
         } else {
             (
-                egui::Color32::from_rgba_unmultiplied(8, 12, 20, 235),
-                egui::Stroke::new(2.6_f32, accent),
+                egui::Color32::from_rgba_unmultiplied(8, 12, 20, 168),
+                egui::Stroke::new(
+                    2.0_f32,
+                    egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 220),
+                ),
             )
         };
 
         egui::Area::new(egui::Id::new("game_winner_banner"))
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-14.0, 14.0))
             .interactable(false)
             .show(ctx, |ui| {
                 egui::Frame::NONE
                     .fill(frame_fill)
                     .stroke(frame_stroke)
-                    .corner_radius(12.0)
-                    .inner_margin(egui::Margin::symmetric(36, 24))
+                    .corner_radius(10.0)
+                    .inner_margin(egui::Margin::symmetric(22, 14))
                     .show(ui, |ui| {
                         ui.vertical_centered(|ui| {
                             if time_expired {
                                 egui::Frame::NONE
-                                    .fill(egui::Color32::from_rgb(215, 38, 42))
-                                    .corner_radius(8.0)
-                                    .inner_margin(egui::Margin::symmetric(20, 8))
+                                    .fill(egui::Color32::from_rgba_unmultiplied(215, 38, 42, 215))
+                                    .corner_radius(7.0)
+                                    .inner_margin(egui::Margin::symmetric(14, 5))
                                     .show(ui, |ui| {
                                         ui.label(
                                             egui::RichText::new("⏱  TEMPO SCADUTO!  ⏱")
                                                 .strong()
-                                                .size(34.0)
+                                                .size(24.0)
                                                 .color(egui::Color32::WHITE),
                                         );
                                     });
-                                ui.add_space(6.0);
+                                ui.add_space(4.0);
                                 ui.label(
                                     egui::RichText::new(format!(
-                                        "Partita interrotta allo scadere del countdown ({} nemici ancora rimasti)",
+                                        "Countdown esaurito ({} nemici ancora rimasti)",
                                         enemies_remaining
                                     ))
                                     .strong()
-                                    .size(16.5)
+                                    .size(13.5)
                                     .color(egui::Color32::from_rgb(255, 145, 130)),
                                 );
-                                ui.add_space(8.0);
+                                ui.add_space(5.0);
                                 ui.label(
                                     egui::RichText::new(headline)
                                         .strong()
-                                        .size(30.0)
+                                        .size(23.0)
                                         .color(accent),
                                 );
                             } else {
                                 ui.label(
                                     egui::RichText::new("✓  TUTTI I NEMICI ELIMINATI!")
                                         .strong()
-                                        .size(21.0)
+                                        .size(16.5)
                                         .color(egui::Color32::from_rgb(110, 245, 135)),
                                 );
-                                ui.add_space(6.0);
+                                ui.add_space(4.0);
                                 ui.label(
                                     egui::RichText::new(headline)
                                         .strong()
-                                        .size(36.0)
+                                        .size(26.0)
                                         .color(accent),
                                 );
                             }
-                            ui.add_space(12.0);
+                            ui.add_space(8.0);
                             ui.label(
                                 egui::RichText::new(format!(
                                     "Nemici totali nella partita: {}",
                                     match_total_enemies
                                 ))
                                 .strong()
-                                .size(21.0)
+                                .size(16.0)
                                 .color(egui::Color32::from_rgb(225, 235, 250)),
                             );
-                            ui.add_space(4.0);
+                            ui.add_space(3.0);
                             if let Some(w) = leader {
+                                let w_eff = eff_for(w);
+                                let eff_col = if w_eff >= 70.0 {
+                                    egui::Color32::from_rgb(100, 240, 120)
+                                } else if w_eff >= 40.0 {
+                                    egui::Color32::from_rgb(255, 210, 95)
+                                } else {
+                                    egui::Color32::from_rgb(255, 130, 110)
+                                };
                                 ui.label(
                                     egui::RichText::new(format!(
-                                        "Abbattuti dal vincitore (G{}): {} / {}  ({} pt)",
+                                        "Abbattuti (G{}): {} / {}  ({} pt)",
                                         w + 1,
                                         player_kills[w],
                                         match_total_enemies,
                                         player_scores[w]
                                     ))
                                     .strong()
-                                    .size(21.0)
+                                    .size(16.0)
                                     .color(accent),
+                                );
+                                ui.add_space(3.0);
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "Colpi (G{}): {} spar. | {} vuoto — Eff.: {:.1}%",
+                                        w + 1,
+                                        player_shots_fired[w],
+                                        player_misses[w],
+                                        w_eff
+                                    ))
+                                    .strong()
+                                    .size(15.5)
+                                    .color(eff_col),
                                 );
                             } else {
                                 ui.label(
                                     egui::RichText::new(format!(
-                                        "Abbattuti — G1: {} ({} pt)  |  G2: {} ({} pt)",
+                                        "Abbattuti — G1: {} ({} pt) | G2: {} ({} pt)",
                                         player_kills[0],
                                         player_scores[0],
                                         player_kills[1],
                                         player_scores[1]
                                     ))
                                     .strong()
-                                    .size(20.0)
+                                    .size(15.5)
                                     .color(egui::Color32::WHITE),
                                 );
+                                ui.add_space(3.0);
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "Colpi — G1: {}/{} ({:.1}%) | G2: {}/{} ({:.1}%)",
+                                        player_shots_fired[0],
+                                        player_misses[0],
+                                        eff_for(0),
+                                        player_shots_fired[1],
+                                        player_misses[1],
+                                        eff_for(1)
+                                    ))
+                                    .strong()
+                                    .size(14.5)
+                                    .color(egui::Color32::from_rgb(255, 210, 95)),
+                                );
                             }
-                            ui.add_space(4.0);
+                            ui.add_space(3.0);
                             ui.label(
                                 egui::RichText::new(format!(
                                     "Schiantati su cupola interna: {}",
                                     barrier_destroyed
                                 ))
                                 .strong()
-                                .size(20.0)
+                                .size(15.5)
                                 .color(egui::Color32::from_rgb(245, 165, 200)),
                             );
-                            ui.add_space(4.0);
+                            ui.add_space(3.0);
                             ui.label(
                                 egui::RichText::new(format!(
                                     "Tempo impiegato: {:02}:{:02}.{}",
                                     el_min, el_sec, el_dec
                                 ))
                                 .strong()
-                                .size(21.0)
+                                .size(16.0)
                                 .color(egui::Color32::from_rgb(255, 220, 110)),
                             );
-                            ui.add_space(8.0);
+                            ui.add_space(6.0);
                             if both_enabled {
                                 ui.label(
                                     egui::RichText::new(format!(
-                                        "G1: {} pt ({} abb.)   —   G2: {} pt ({} abb.)",
+                                        "G1: {} pt ({} spar., {} abb., {} vuoto · {:.1}%) — G2: {} pt ({} spar., {} abb., {} vuoto · {:.1}%)",
                                         player_scores[0],
+                                        player_shots_fired[0],
                                         player_kills[0],
+                                        player_misses[0],
+                                        eff_for(0),
                                         player_scores[1],
-                                        player_kills[1]
+                                        player_shots_fired[1],
+                                        player_kills[1],
+                                        player_misses[1],
+                                        eff_for(1)
                                     ))
-                                    .size(16.0)
+                                    .size(12.5)
                                     .color(egui::Color32::from_rgb(200, 212, 230)),
                                 );
                             }
-                            ui.add_space(10.0);
+                            ui.add_space(6.0);
                             ui.label(
                                 egui::RichText::new(
-                                    "Premi \"Azzera punteggi\" o \"Avvia / Nuova partita\" per ricominciare",
+                                    "Premi \"Azzera punteggi\" o \"Avvia / Nuova partita\"",
                                 )
-                                .size(14.0)
+                                .size(12.0)
                                 .color(egui::Color32::from_rgb(175, 190, 210)),
                             );
                         });
