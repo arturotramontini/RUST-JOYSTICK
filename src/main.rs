@@ -38,7 +38,8 @@ use crate::state::{
     ROLLING_WINDOW, TARGET_FPS,
 };
 use crate::ui::{
-    draw_game_minimap_overlay, draw_game_scores_overlay, draw_hud_ui, UiStateMut,
+    draw_game_clock_overlay, draw_game_minimap_overlay, draw_game_scores_overlay, draw_hud_ui,
+    UiStateMut,
 };
 
 struct App {
@@ -49,6 +50,8 @@ struct App {
     camera: CameraState,
     next_frame_deadline: Instant,
     last_frame: Instant,
+    app_start_instant: Instant,
+    app_start_label: String,
     frame_times_ms: VecDeque<f64>,
     calc_times_ms: VecDeque<f64>,
     fps: f64,
@@ -68,8 +71,14 @@ struct App {
     enemies_shot_down: u32,
     enemies_barrier_destroyed: u32,
     fire_cooldown: [f32; 2],
+    auto_fire_delay: [f32; 2],
+    auto_sniffer_mult: [f32; 2],
+    auto_prev_locked: [bool; 2],
+    locked_badge_timer: [f32; 2],
     burst_remaining: [u8; 2],
     player_enabled: [bool; 2],
+    player_auto: [bool; 2],
+    player_sniffer: [bool; 2],
     player_devices: [ControlDevice; 2],
     player_sight_on: [bool; 2],
     player_burst_count: [u8; 2],
@@ -90,7 +99,6 @@ struct App {
     swap_sticks: bool,
     invert_cannon_y: bool,
     rotate_turret_with_world: bool,
-    sniffer_mode: bool,
     gyro_aim: bool,
     show_joystick_widget: bool,
     show_grid: bool,
@@ -107,6 +115,9 @@ struct App {
     show_scan_target_slice: bool,
     audio: AudioEngine,
     audio_enabled: bool,
+    audio_laser_enabled: bool,
+    audio_hit_enabled: bool,
+    audio_barrier_enabled: bool,
     audio_volume_pct: f32,
     show_help: bool,
     move_speed_pct: f32,
@@ -131,7 +142,6 @@ impl App {
         let mut swap_sticks = false;
         let mut invert_cannon_y = false;
         let mut rotate_turret_with_world = false;
-        let mut sniffer_mode = false;
         let mut gyro_aim = false;
         let mut show_joystick_widget = true;
         let mut show_grid = true;
@@ -139,6 +149,8 @@ impl App {
         let mut show_minimap = true;
         let mut show_arrow = true;
         let mut player_enabled = [true, true];
+        let mut player_auto = [false, false];
+        let mut player_sniffer = [false, false];
         let mut player_devices = [default_p1_device(), default_p2_device()];
         let mut player_sight_on = [true, true];
         let mut player_burst_count = [default_burst_count(), default_burst_count()];
@@ -152,6 +164,9 @@ impl App {
         let mut show_scan_tunnel = true;
         let mut show_scan_target_slice = true;
         let mut audio_enabled = true;
+        let mut audio_laser_enabled = true;
+        let mut audio_hit_enabled = true;
+        let mut audio_barrier_enabled = true;
         let mut audio_volume_pct = default_audio_volume_pct();
         let mut match_duration_secs = default_match_duration_secs();
         let mut match_total_enemies = default_match_total_enemies();
@@ -182,7 +197,6 @@ impl App {
                     swap_sticks = saved.swap_sticks;
                     invert_cannon_y = saved.invert_cannon_y;
                     rotate_turret_with_world = saved.rotate_turret_with_world;
-                    sniffer_mode = saved.sniffer_mode;
                     gyro_aim = saved.gyro_aim;
                     show_joystick_widget = saved.show_joystick_widget;
                     show_grid = saved.show_grid;
@@ -190,6 +204,8 @@ impl App {
                     show_minimap = saved.show_minimap;
                     show_arrow = saved.show_arrow;
                     player_enabled = [saved.p1_enabled, saved.p2_enabled];
+                    player_auto = [saved.p1_auto, saved.p2_auto];
+                    player_sniffer = [saved.p1_sniffer, saved.p2_sniffer];
                     player_devices = [saved.p1_device, saved.p2_device];
                     if player_devices[0] != ControlDevice::None
                         && player_devices[0] == player_devices[1]
@@ -214,6 +230,9 @@ impl App {
                     show_scan_tunnel = saved.show_scan_tunnel;
                     show_scan_target_slice = saved.show_scan_target_slice;
                     audio_enabled = saved.audio_enabled;
+                    audio_laser_enabled = saved.audio_laser_enabled;
+                    audio_hit_enabled = saved.audio_hit_enabled;
+                    audio_barrier_enabled = saved.audio_barrier_enabled;
                     audio_volume_pct = saved.audio_volume_pct.clamp(0.0, 100.0);
                     match_duration_secs = saved.match_duration_secs.clamp(10, 300);
                     match_total_enemies = saved.match_total_enemies.clamp(1, 200);
@@ -232,6 +251,15 @@ impl App {
         }
 
         let now = Instant::now();
+        let app_start_label = std::process::Command::new("/bin/date")
+            .arg("+%d/%m/%Y %H:%M:%S")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| String::from("--/--/---- --:--:--"));
         Self {
             gpu: None,
             pad: DualSenseReader::spawn(),
@@ -240,6 +268,8 @@ impl App {
             camera,
             next_frame_deadline: now,
             last_frame: now,
+            app_start_instant: now,
+            app_start_label,
             frame_times_ms: VecDeque::with_capacity(ROLLING_WINDOW),
             calc_times_ms: VecDeque::with_capacity(ROLLING_WINDOW),
             fps: TARGET_FPS as f64,
@@ -259,8 +289,14 @@ impl App {
             enemies_shot_down: 0,
             enemies_barrier_destroyed: 0,
             fire_cooldown: [0.0, 0.0],
+            auto_fire_delay: [0.0, 0.0],
+            auto_sniffer_mult: [0.25, 0.25],
+            auto_prev_locked: [false, false],
+            locked_badge_timer: [0.0, 0.0],
             burst_remaining: [0, 0],
             player_enabled,
+            player_auto,
+            player_sniffer,
             player_devices,
             player_sight_on,
             player_burst_count,
@@ -281,7 +317,6 @@ impl App {
             swap_sticks,
             invert_cannon_y,
             rotate_turret_with_world,
-            sniffer_mode,
             gyro_aim,
             show_joystick_widget,
             show_grid,
@@ -298,6 +333,9 @@ impl App {
             show_scan_target_slice,
             audio: AudioEngine::new(),
             audio_enabled,
+            audio_laser_enabled,
+            audio_hit_enabled,
+            audio_barrier_enabled,
             audio_volume_pct,
             show_help: false,
             move_speed_pct,
@@ -399,7 +437,6 @@ impl App {
             swap_sticks: self.swap_sticks,
             invert_cannon_y: self.invert_cannon_y,
             rotate_turret_with_world: self.rotate_turret_with_world,
-            sniffer_mode: self.sniffer_mode,
             show_joystick_widget: self.show_joystick_widget,
             show_grid: self.show_grid,
             show_compass: self.show_compass,
@@ -407,6 +444,10 @@ impl App {
             show_arrow: self.show_arrow,
             p1_enabled: self.player_enabled[0],
             p2_enabled: self.player_enabled[1],
+            p1_auto: self.player_auto[0],
+            p2_auto: self.player_auto[1],
+            p1_sniffer: self.player_sniffer[0],
+            p2_sniffer: self.player_sniffer[1],
             sight_laser_on: self.player_sight_on[0],
             p2_sight_laser_on: self.player_sight_on[1],
             p1_device: self.player_devices[0],
@@ -424,6 +465,9 @@ impl App {
             show_scan_tunnel: self.show_scan_tunnel,
             show_scan_target_slice: self.show_scan_target_slice,
             audio_enabled: self.audio_enabled,
+            audio_laser_enabled: self.audio_laser_enabled,
+            audio_hit_enabled: self.audio_hit_enabled,
+            audio_barrier_enabled: self.audio_barrier_enabled,
             audio_volume_pct: self.audio_volume_pct,
             match_duration_secs: self.match_duration_secs,
             match_total_enemies: self.match_total_enemies,
@@ -514,6 +558,9 @@ impl App {
 
         for cd in &mut self.fire_cooldown {
             *cd = (*cd - dt).max(0.0);
+        }
+        for d in &mut self.auto_fire_delay {
+            *d = (*d - dt).max(0.0);
         }
 
         // Aggiornamento tempo trascorso e countdown partita
@@ -683,14 +730,8 @@ impl App {
             self.enemy_spawn_timer -= dt;
             if self.enemy_spawn_timer <= 0.0 {
                 let target_pos = self.player.pos + Vec3::Y * 0.15;
-                let roll = self.rng.next_f32();
-                let batch = if roll < 0.55 {
-                    1
-                } else if roll < 0.85 {
-                    2
-                } else {
-                    3
-                };
+                // Ondata casuale da 1 a 8 nemici per volta (nel rispetto di max simultanei e totale partita)
+                let batch = (self.rng.next_u64() % 8) as usize + 1;
                 let slots = (max_conc - self.enemies.len()).min(remaining_to_spawn);
                 for _ in 0..batch.min(slots) {
                     let enemy = spawn_enemy_on_dome(&mut self.rng, target_pos);
@@ -701,27 +742,42 @@ impl App {
             }
         }
 
-        // Aggancio mirino, inseguimento automatico e sparo per ciascuno dei 2 cannoni
+        // Aggancio mirino, sniffer/automatico AI, inseguimento e sparo per ciascuno dei 2 cannoni
         for slot in 0..2 {
-            if !self.player_enabled[slot] || self.player_devices[slot] == ControlDevice::None {
+            let slot_active = self.player_enabled[slot]
+                && (self.player_auto[slot] || self.player_devices[slot] != ControlDevice::None);
+            if !slot_active {
                 self.burst_remaining[slot] = 0;
+                self.locked_badge_timer[slot] = 0.0;
                 continue;
             }
             let max_pitch = PlayerState::max_pitch_for(slot);
             let aim_dir = self.player.cannon_dir(slot);
             let aim_origin = self.player.cannon_tip(slot);
             let scan_scale = self.player_scan_scale[slot].clamp(1, 4) as f32;
-            let locked_idx = if self.player_sight_on[slot] {
+            let sight_active = self.player_sight_on[slot] || self.player_auto[slot];
+            let locked_idx = if sight_active {
                 find_locked_enemy(aim_origin, aim_dir, &self.enemies, scan_scale)
             } else {
                 None
             };
+            if locked_idx.is_some() {
+                self.locked_badge_timer[slot] = 0.25;
+            } else {
+                self.locked_badge_timer[slot] = (self.locked_badge_timer[slot] - dt).max(0.0);
+                // In modalità Automatico ricalcola volta per volta (0.1x..0.4x) la velocità sniffer al nuovo bersaglio
+                if self.player_auto[slot] && self.auto_prev_locked[slot] {
+                    self.auto_sniffer_mult[slot] = self.rng.range_f32(0.10, 0.40);
+                }
+            }
+            self.auto_prev_locked[slot] = locked_idx.is_some();
 
+            let use_sniffer = self.player_sniffer[slot] || self.player_auto[slot];
             let auto_target_idx = if let Some(idx) = locked_idx {
                 // Bersaglio intercettato: continua sempre l'allineamento fino al centro del bersaglio
                 Some(idx)
-            } else if self.sniffer_mode && self.player_sight_on[slot] {
-                // Modalità Sniffer: senza bersagli intercettati punta il nemico più vicino finché non entra nell'area
+            } else if use_sniffer && sight_active {
+                // Modalità Sniffer / Automatico: senza bersagli intercettati punta il nemico più vicino
                 let base = self.player.cannon_base(slot);
                 self.enemies
                     .iter()
@@ -768,8 +824,14 @@ impl App {
                     let mut pitch_err = desired_pitch - cur_pitch;
 
                     let (yaw_speed, pitch_speed, gain) = if locked_idx.is_none() {
-                        // Sniffer: velocità 3× rispetto alla centratura normale
-                        (9.6 * rot_mult, 7.2 * rot_mult, 12.0)
+                        if self.player_auto[slot] {
+                            // Automatico (AI): sniffer variabile 0.1x..0.4x della velocità normale (più umano e giocabile)
+                            let m = self.auto_sniffer_mult[slot].clamp(0.10, 0.40);
+                            (3.2 * m * rot_mult, 2.4 * m * rot_mult, 6.0)
+                        } else {
+                            // Sniffer manuale: velocità 3× rispetto alla centratura normale
+                            (9.6 * rot_mult, 7.2 * rot_mult, 12.0)
+                        }
                     } else {
                         (3.2 * rot_mult, 2.4 * rot_mult, 8.0)
                     };
@@ -783,6 +845,29 @@ impl App {
                         next_pitch,
                         self.player_enabled[1 - slot],
                     );
+                }
+            }
+
+            // Giocatore Automatico (AI): quando agganciato e centrato sul bersaglio, spara
+            if self.player_auto[slot] && self.match_phase != MatchPhase::Finished {
+                if let Some(idx) = locked_idx {
+                    let cur_origin = self.player.cannon_tip(slot);
+                    let cur_dir = self.player.cannon_dir(slot);
+                    let enemy = &self.enemies[idx];
+                    let to_e = enemy.pos - cur_origin;
+                    let proj = to_e.dot(cur_dir);
+                    let perp = (to_e - cur_dir * proj).length();
+                    let aim_tol = (enemy.radius + 0.35).max(ENEMY_HIT_RADIUS * 0.85);
+                    if proj > 0.1
+                        && perp <= aim_tol
+                        && self.burst_remaining[slot] == 0
+                        && self.fire_cooldown[slot] <= 0.0
+                        && self.auto_fire_delay[slot] <= 0.0
+                    {
+                        fire_requested[slot] = true;
+                        let travel_s = (proj / LASER_SPEED).clamp(0.08, 0.34);
+                        self.auto_fire_delay[slot] = travel_s + 0.06;
+                    }
                 }
             }
 
@@ -813,7 +898,7 @@ impl App {
                 }
                 self.audio.play(
                     SoundEffect::LaserBurst { owner: slot as u8 },
-                    self.audio_enabled,
+                    self.audio_enabled && self.audio_laser_enabled,
                     self.audio_volume_pct,
                 );
                 self.burst_remaining[slot] -= 1;
@@ -855,7 +940,7 @@ impl App {
                 }
                 self.audio.play(
                     SoundEffect::EnemyShotDown,
-                    self.audio_enabled,
+                    self.audio_enabled && self.audio_hit_enabled,
                     self.audio_volume_pct,
                 );
                 let burst = spawn_disintegration_burst(
@@ -913,7 +998,7 @@ impl App {
                 self.enemies_barrier_destroyed += 1;
                 self.audio.play(
                     SoundEffect::BarrierDisintegrate,
-                    self.audio_enabled,
+                    self.audio_enabled && self.audio_barrier_enabled,
                     self.audio_volume_pct,
                 );
                 let burst =
@@ -928,7 +1013,7 @@ impl App {
                 self.enemies_barrier_destroyed += 1;
                 self.audio.play(
                     SoundEffect::BarrierDisintegrate,
-                    self.audio_enabled,
+                    self.audio_enabled && self.audio_barrier_enabled,
                     self.audio_volume_pct,
                 );
                 let burst =
@@ -1061,8 +1146,10 @@ impl App {
         }];
         let mut cyl_instances = Vec::new();
         let active_slots = [
-            self.player_enabled[0] && self.player_devices[0] != ControlDevice::None,
-            self.player_enabled[1] && self.player_devices[1] != ControlDevice::None,
+            self.player_enabled[0]
+                && (self.player_auto[0] || self.player_devices[0] != ControlDevice::None),
+            self.player_enabled[1]
+                && (self.player_auto[1] || self.player_devices[1] != ControlDevice::None),
         ];
         let mut open_cyl_count: usize = 0;
         let mut arrow_verts = Vec::new();
@@ -1542,6 +1629,8 @@ impl App {
                 active_lasers: self.lasers.len(),
                 enemies: &self.enemies,
                 player_enabled: &mut self.player_enabled,
+                player_auto: &mut self.player_auto,
+                player_sniffer: &mut self.player_sniffer,
                 player_devices: &mut self.player_devices,
                 player_sight_on: &mut self.player_sight_on,
                 player_burst_count: &mut self.player_burst_count,
@@ -1564,7 +1653,6 @@ impl App {
                 swap_sticks: &mut self.swap_sticks,
                 invert_cannon_y: &mut self.invert_cannon_y,
                 rotate_turret_with_world: &mut self.rotate_turret_with_world,
-                sniffer_mode: &mut self.sniffer_mode,
                 show_joystick_widget: &mut self.show_joystick_widget,
                 show_grid: &mut self.show_grid,
                 show_compass: &mut self.show_compass,
@@ -1580,6 +1668,9 @@ impl App {
                 show_scan_target_slice: &mut self.show_scan_target_slice,
                 audio_available: self.audio.is_available(),
                 audio_enabled: &mut self.audio_enabled,
+                audio_laser_enabled: &mut self.audio_laser_enabled,
+                audio_hit_enabled: &mut self.audio_hit_enabled,
+                audio_barrier_enabled: &mut self.audio_barrier_enabled,
                 audio_volume_pct: &mut self.audio_volume_pct,
                 show_help: &mut self.show_help,
                 show_exit_confirm: self.show_exit_confirm,
@@ -1624,11 +1715,13 @@ impl App {
                 draw_game_scores_overlay(
                     ctx,
                     self.player_enabled,
+                    self.player_auto,
                     self.player_devices,
                     self.player_scores,
                     self.player_kills,
                     self.player_shots_fired,
                     self.player_misses,
+                    self.locked_badge_timer,
                     self.enemies_barrier_destroyed,
                     self.match_phase,
                     self.match_ended_by_timeout,
@@ -1638,6 +1731,11 @@ impl App {
                     self.match_total_enemies,
                     enemies_remaining,
                     self.enemies.len(),
+                );
+                draw_game_clock_overlay(
+                    ctx,
+                    &self.app_start_label,
+                    self.app_start_instant.elapsed().as_secs(),
                 );
                 if self.show_minimap {
                     draw_game_minimap_overlay(
@@ -1974,6 +2072,10 @@ impl App {
             self.match_elapsed_secs = 0.0;
             self.match_ended_by_timeout = false;
             self.paused = false;
+            self.auto_sniffer_mult = [
+                self.rng.range_f32(0.10, 0.40),
+                self.rng.range_f32(0.10, 0.40),
+            ];
             if self.match_phase == MatchPhase::Finished {
                 self.match_phase = MatchPhase::Running;
             }
@@ -1992,6 +2094,10 @@ impl App {
             self.match_elapsed_secs = 0.0;
             self.match_ended_by_timeout = false;
             self.paused = false;
+            self.auto_sniffer_mult = [
+                self.rng.range_f32(0.10, 0.40),
+                self.rng.range_f32(0.10, 0.40),
+            ];
             self.match_phase = MatchPhase::Running;
         }
         if ui_actions.toggle_pause_clicked && self.match_phase != MatchPhase::Finished {

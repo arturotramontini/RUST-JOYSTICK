@@ -434,8 +434,6 @@ pub struct SavedState {
     pub invert_cannon_y: bool,
     #[serde(default)]
     pub rotate_turret_with_world: bool,
-    #[serde(default)]
-    pub sniffer_mode: bool,
     #[serde(default = "default_true")]
     pub show_joystick_widget: bool,
     #[serde(default = "default_true")]
@@ -450,6 +448,14 @@ pub struct SavedState {
     pub p1_enabled: bool,
     #[serde(default = "default_true")]
     pub p2_enabled: bool,
+    #[serde(default)]
+    pub p1_auto: bool,
+    #[serde(default)]
+    pub p2_auto: bool,
+    #[serde(default)]
+    pub p1_sniffer: bool,
+    #[serde(default)]
+    pub p2_sniffer: bool,
     #[serde(default = "default_true")]
     pub sight_laser_on: bool,
     #[serde(default = "default_true")]
@@ -484,6 +490,12 @@ pub struct SavedState {
     pub show_scan_target_slice: bool,
     #[serde(default = "default_true")]
     pub audio_enabled: bool,
+    #[serde(default = "default_true")]
+    pub audio_laser_enabled: bool,
+    #[serde(default = "default_true")]
+    pub audio_hit_enabled: bool,
+    #[serde(default = "default_true")]
+    pub audio_barrier_enabled: bool,
     #[serde(default = "default_audio_volume_pct")]
     pub audio_volume_pct: f32,
     #[serde(default = "default_match_duration_secs")]

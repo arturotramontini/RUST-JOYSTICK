@@ -34,6 +34,8 @@ pub struct UiStateMut<'a> {
     pub active_lasers: usize,
     pub enemies: &'a [Enemy],
     pub player_enabled: &'a mut [bool; 2],
+    pub player_auto: &'a mut [bool; 2],
+    pub player_sniffer: &'a mut [bool; 2],
     pub player_devices: &'a mut [ControlDevice; 2],
     pub player_sight_on: &'a mut [bool; 2],
     pub player_burst_count: &'a mut [u8; 2],
@@ -56,7 +58,6 @@ pub struct UiStateMut<'a> {
     pub swap_sticks: &'a mut bool,
     pub invert_cannon_y: &'a mut bool,
     pub rotate_turret_with_world: &'a mut bool,
-    pub sniffer_mode: &'a mut bool,
     pub show_joystick_widget: &'a mut bool,
     pub show_grid: &'a mut bool,
     pub show_compass: &'a mut bool,
@@ -72,6 +73,9 @@ pub struct UiStateMut<'a> {
     pub show_scan_target_slice: &'a mut bool,
     pub audio_available: bool,
     pub audio_enabled: &'a mut bool,
+    pub audio_laser_enabled: &'a mut bool,
+    pub audio_hit_enabled: &'a mut bool,
+    pub audio_barrier_enabled: &'a mut bool,
     pub audio_volume_pct: &'a mut f32,
     pub show_help: &'a mut bool,
     pub show_exit_confirm: bool,
@@ -370,6 +374,8 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 for slot in 0..2 {
                     let other_dev = state.player_devices[1 - slot];
                     let my_enabled = &mut state.player_enabled[slot];
+                    let my_auto = &mut state.player_auto[slot];
+                    let my_sniffer = &mut state.player_sniffer[slot];
                     let my_dev = &mut state.player_devices[slot];
                     let my_sight = &mut state.player_sight_on[slot];
                     let my_burst = &mut state.player_burst_count[slot];
@@ -407,17 +413,20 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     } else {
                         egui::Color32::from_rgb(130, 138, 150)
                     };
+                    let mode_tag = if *my_auto {
+                        "AUTO"
+                    } else {
+                        my_dev.label()
+                    };
                     let hdr_text = if !*my_enabled {
                         format!("{} — OFF", title_prefix)
                     } else if is_leader {
                         format!(
                             "{} — {} pt ({})  ★ IN TESTA",
-                            title_prefix,
-                            score,
-                            my_dev.label()
+                            title_prefix, score, mode_tag
                         )
                     } else {
-                        format!("{} — {} pt ({})", title_prefix, score, my_dev.label())
+                        format!("{} — {} pt ({})", title_prefix, score, mode_tag)
                     };
 
                     egui::Frame::group(ui.style())
@@ -433,8 +442,15 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                             })
                             .default_open(true)
                             .show(ui, |ui| {
-                                ui.checkbox(my_enabled, "Giocatore attivo (On/Off)");
+                                ui.horizontal(|ui| {
+                                    ui.checkbox(my_enabled, "Giocatore attivo");
+                                    ui.add_enabled(
+                                        *my_enabled,
+                                        egui::Checkbox::new(my_auto, "Automatico (AI)"),
+                                    );
+                                });
                                 let enabled_now = *my_enabled;
+                                let active_or_auto = *my_auto || *my_dev != ControlDevice::None;
                                 ui.add_enabled_ui(enabled_now, |ui| {
                                     ui.small(cannon_note);
                                     ui.horizontal(|ui| {
@@ -490,11 +506,16 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                             );
                                         }
                                     });
-                                    ui.add_enabled(
-                                        *my_dev != ControlDevice::None,
-                                        egui::Checkbox::new(my_sight, "Raggio mirino (On/Off)"),
-                                    );
-                                    ui.add_enabled_ui(*my_dev != ControlDevice::None, |ui| {
+                                    ui.add_enabled_ui(active_or_auto, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.checkbox(my_sight, "Raggio mirino");
+                                            let sniffer_label = if *my_auto {
+                                                "Sniffer (attivo in Auto)"
+                                            } else {
+                                                "Sniffer"
+                                            };
+                                            ui.checkbox(my_sniffer, sniffer_label);
+                                        });
                                         ui.horizontal(|ui| {
                                             ui.label("Colpi per sparo:");
                                             for n in 1_u8..=6 {
@@ -553,12 +574,22 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                 );
                             }
                             ui.checkbox(state.audio_enabled, "Audio output (On/Off)");
-                            ui.add_enabled(
+                            ui.add_enabled_ui(
                                 *state.audio_enabled && state.audio_available,
-                                egui::Slider::new(state.audio_volume_pct, 0.0..=100.0)
-                                    .text("Volume")
-                                    .suffix("%")
-                                    .step_by(1.0),
+                                |ui| {
+                                    ui.add(
+                                        egui::Slider::new(state.audio_volume_pct, 0.0..=100.0)
+                                            .text("Volume")
+                                            .suffix("%")
+                                            .step_by(1.0),
+                                    );
+                                    ui.checkbox(state.audio_laser_enabled, "Emissione laser");
+                                    ui.checkbox(state.audio_hit_enabled, "Bersaglio colpito");
+                                    ui.checkbox(
+                                        state.audio_barrier_enabled,
+                                        "Schianto cupola interna",
+                                    );
+                                },
                             );
                             ui.horizontal(|ui| {
                                 if ui.small_button("Test laser").clicked() {
@@ -580,10 +611,6 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 ui.checkbox(
                     state.rotate_turret_with_world,
                     "Gira mondo ruota anche torretta",
-                );
-                ui.checkbox(
-                    state.sniffer_mode,
-                    "Modalità Sniffer (cerca bersaglio più vicino)",
                 );
                 ui.checkbox(state.show_joystick_widget, "Mostra joystick");
                 ui.horizontal(|ui| {
@@ -1090,11 +1117,13 @@ pub fn draw_stylized_joystick(ui: &mut egui::Ui, st: &DualSenseState, connected:
 pub fn draw_game_scores_overlay(
     ctx: &egui::Context,
     player_enabled: [bool; 2],
+    player_auto: [bool; 2],
     player_devices: [ControlDevice; 2],
     player_scores: [u32; 2],
     player_kills: [u32; 2],
     player_shots_fired: [u32; 2],
     player_misses: [u32; 2],
+    locked_badge_timer: [f32; 2],
     barrier_destroyed: u32,
     match_phase: MatchPhase,
     match_ended_by_timeout: bool,
@@ -1209,8 +1238,13 @@ pub fn draw_game_scores_overlay(
                         if !player_enabled[slot] {
                             continue;
                         }
-                        let active = player_devices[slot] != ControlDevice::None;
+                        let active = player_auto[slot] || player_devices[slot] != ControlDevice::None;
                         let (tag, name_col, score_col) = palette[slot];
+                        let dev_text = if player_auto[slot] {
+                            "AUTO"
+                        } else {
+                            player_devices[slot].label()
+                        };
                         let row_name_col = if active {
                             name_col
                         } else {
@@ -1223,14 +1257,10 @@ pub fn draw_game_scores_overlay(
                         };
                         ui.horizontal(|ui| {
                             ui.label(
-                                egui::RichText::new(format!(
-                                    "{} ({})",
-                                    tag,
-                                    player_devices[slot].label()
-                                ))
-                                .strong()
-                                .size(13.5)
-                                .color(row_name_col),
+                                egui::RichText::new(format!("{} ({})", tag, dev_text))
+                                    .strong()
+                                    .size(13.5)
+                                    .color(row_name_col),
                             );
                             ui.label(
                                 egui::RichText::new(format!("{} pt", player_scores[slot]))
@@ -1286,6 +1316,47 @@ pub fn draw_game_scores_overlay(
                     );
                 });
         });
+
+    // Due indicatori "LOCKED" separati in alto (G1 a sinistra del centro, G2 a destra del centro)
+    // con scritta rossa, bordo colore giocatore e sfondo colore giocatore traslucido
+    if !paused {
+        let lock_badges = [
+            (
+                "game_locked_badge_g1",
+                -76.0_f32,
+                egui::Color32::from_rgb(80, 245, 110),
+                egui::Color32::from_rgba_unmultiplied(80, 245, 110, 58),
+            ),
+            (
+                "game_locked_badge_g2",
+                76.0_f32,
+                egui::Color32::from_rgb(75, 225, 255),
+                egui::Color32::from_rgba_unmultiplied(75, 225, 255, 58),
+            ),
+        ];
+        for (slot, (id_name, x_off, border_col, bg_col)) in lock_badges.into_iter().enumerate() {
+            if player_enabled[slot] && locked_badge_timer[slot] > 0.0 {
+                egui::Area::new(egui::Id::new(id_name))
+                    .anchor(egui::Align2::CENTER_TOP, egui::vec2(x_off, 14.0))
+                    .interactable(false)
+                    .show(ctx, |ui| {
+                        egui::Frame::NONE
+                            .fill(bg_col)
+                            .stroke(egui::Stroke::new(2.0_f32, border_col))
+                            .corner_radius(7.0)
+                            .inner_margin(egui::Margin::symmetric(16, 6))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    egui::RichText::new("LOCKED")
+                                        .strong()
+                                        .size(19.5)
+                                        .color(egui::Color32::from_rgba_unmultiplied(255, 0, 0, 255)),
+                                );
+                            });
+                    });
+            }
+        }
+    }
 
     // Notifica di fine partita in alto a destra nella finestra GPU (compatta e traslucida
     // per lasciare libero il centro della cupola e vedere eventuali nemici residui)
@@ -1873,4 +1944,65 @@ pub fn draw_minimap_square(
 
     // Personaggio al centro
     p.circle_filled(dot_pos, 3.8, egui::Color32::from_rgb(40, 215, 245));
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+/// Riquadro discreto in basso a sinistra sulla finestra GPU con data/ora di avvio e durata sessione.
+pub fn draw_game_clock_overlay(
+    ctx: &egui::Context,
+    app_start_label: &str,
+    session_elapsed_secs: u64,
+) {
+    let hh = session_elapsed_secs / 3600;
+    let mm = (session_elapsed_secs % 3600) / 60;
+    let ss = session_elapsed_secs % 60;
+
+    egui::Area::new(egui::Id::new("game_clock_overlay"))
+        .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(14.0, -14.0))
+        .interactable(false)
+        .show(ctx, |ui| {
+            egui::Frame::NONE
+                .fill(egui::Color32::from_rgba_unmultiplied(10, 14, 22, 165))
+                .stroke(egui::Stroke::new(
+                    1.0_f32,
+                    egui::Color32::from_rgba_unmultiplied(95, 115, 145, 150),
+                ))
+                .corner_radius(6.0)
+                .inner_margin(egui::Margin::symmetric(10, 6))
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(format!("Avvio: {}", app_start_label))
+                            .size(11.5)
+                            .color(egui::Color32::from_rgb(175, 190, 210)),
+                    );
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "In gioco da: {:02}:{:02}:{:02}",
+                            hh, mm, ss
+                        ))
+                        .strong()
+                        .size(13.0)
+                        .color(egui::Color32::from_rgb(225, 238, 255)),
+                    );
+                });
+        });
 }
