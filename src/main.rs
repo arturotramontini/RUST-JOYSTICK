@@ -93,6 +93,7 @@ struct App {
     show_compass: bool,
     show_minimap: bool,
     show_arrow: bool,
+    show_outer_dome: bool,
     show_barrier_dome: bool,
     show_enemy_droplines: bool,
     depth_lighting_fog: bool,
@@ -136,6 +137,7 @@ impl App {
         let mut player_sight_on = [true, true];
         let mut player_burst_count = [default_burst_count(), default_burst_count()];
         let mut player_scan_scale = [default_scan_scale(), default_scan_scale()];
+        let mut show_outer_dome = true;
         let mut show_barrier_dome = true;
         let mut show_enemy_droplines = true;
         let mut depth_lighting_fog = true;
@@ -195,6 +197,7 @@ impl App {
                         saved.p1_scan_scale.clamp(1, 4),
                         saved.p2_scan_scale.clamp(1, 4),
                     ];
+                    show_outer_dome = saved.show_outer_dome;
                     show_barrier_dome = saved.show_barrier_dome;
                     show_enemy_droplines = saved.show_enemy_droplines;
                     depth_lighting_fog = saved.depth_lighting_fog;
@@ -205,7 +208,7 @@ impl App {
                     audio_volume_pct = saved.audio_volume_pct.clamp(0.0, 100.0);
                     match_duration_secs = saved.match_duration_secs.clamp(10, 300);
                     match_total_enemies = saved.match_total_enemies.clamp(1, 200);
-                    max_concurrent_enemies = saved.max_concurrent_enemies.clamp(1, 24);
+                    max_concurrent_enemies = saved.max_concurrent_enemies.clamp(1, 100);
                     move_speed_pct = saved.move_speed_pct.clamp(10.0, 150.0);
                     rot_speed_pct = saved.rot_speed_pct.clamp(10.0, 150.0);
                     mouse_sens_pct = saved.mouse_sens_pct.clamp(10.0, 200.0);
@@ -272,6 +275,7 @@ impl App {
             show_compass,
             show_minimap,
             show_arrow,
+            show_outer_dome,
             show_barrier_dome,
             show_enemy_droplines,
             depth_lighting_fog,
@@ -396,6 +400,7 @@ impl App {
             p2_burst_count: self.player_burst_count[1],
             p1_scan_scale: self.player_scan_scale[0],
             p2_scan_scale: self.player_scan_scale[1],
+            show_outer_dome: self.show_outer_dome,
             show_barrier_dome: self.show_barrier_dome,
             show_enemy_droplines: self.show_enemy_droplines,
             depth_lighting_fog: self.depth_lighting_fog,
@@ -472,17 +477,24 @@ impl App {
         self.input.mouse_aim_dy = 0.0;
 
         let pad_connected = self.pad.is_connected();
+        let mut resumed_this_frame = false;
         if pad_connected {
             let st = self.pad.state();
             if st.options_button && !self.prev_options && self.match_phase != MatchPhase::Finished {
+                let was_paused = self.paused;
                 self.paused = !self.paused;
+                if was_paused && !self.paused {
+                    resumed_this_frame = true;
+                    self.last_frame = Instant::now();
+                }
             }
             self.prev_options = st.options_button;
         }
 
-        if self.paused {
+        if self.paused || self.show_exit_confirm {
             return (pad_connected, (0.0, 0.0), (0.0, 0.0));
         }
+        let dt = if resumed_this_frame { 0.0 } else { dt };
 
         for cd in &mut self.fire_cooldown {
             *cd = (*cd - dt).max(0.0);
@@ -643,7 +655,7 @@ impl App {
         }
 
         // Spawn ondate nemici sulla cupola esterna rispettando il totale partita e il massimo simultaneo
-        let max_conc = (self.max_concurrent_enemies as usize).clamp(1, MAX_ENEMY_INSTANCES);
+        let max_conc = (self.max_concurrent_enemies as usize).clamp(1, 100);
         let remaining_to_spawn = self
             .match_total_enemies
             .saturating_sub(self.enemies_spawned_total) as usize;
@@ -1475,6 +1487,7 @@ impl App {
                 paused: self.paused,
                 match_duration_secs: &mut self.match_duration_secs,
                 match_time_left: self.match_time_left,
+                match_elapsed_secs: self.match_elapsed_secs,
                 match_total_enemies: &mut self.match_total_enemies,
                 max_concurrent_enemies: &mut self.max_concurrent_enemies,
                 enemies_remaining,
@@ -1488,6 +1501,7 @@ impl App {
                 show_compass: &mut self.show_compass,
                 show_minimap: &mut self.show_minimap,
                 show_arrow: &mut self.show_arrow,
+                show_outer_dome: &mut self.show_outer_dome,
                 show_barrier_dome: &mut self.show_barrier_dome,
                 show_enemy_droplines: &mut self.show_enemy_droplines,
                 depth_lighting_fog: &mut self.depth_lighting_fog,
@@ -1718,17 +1732,19 @@ impl App {
                 pass.draw_indexed(0..gpu.barrier_index_count, 0, 0..1);
             }
 
-            pass.set_pipeline(&gpu.line_pipeline);
-            pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-            pass.set_vertex_buffer(0, gpu.dome_wire_vertex_buffer.slice(..));
-            pass.draw(0..gpu.dome_wire_vertex_count, 0..1);
+            if self.show_outer_dome {
+                pass.set_pipeline(&gpu.line_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.dome_wire_vertex_buffer.slice(..));
+                pass.draw(0..gpu.dome_wire_vertex_count, 0..1);
 
-            pass.set_pipeline(&gpu.dome_pipeline);
-            pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-            pass.set_vertex_buffer(0, gpu.dome_vertex_buffer.slice(..));
-            pass.set_vertex_buffer(1, gpu.dome_instance_buffer.slice(..));
-            pass.set_index_buffer(gpu.dome_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-            pass.draw_indexed(0..gpu.dome_index_count, 0, 0..1);
+                pass.set_pipeline(&gpu.dome_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.dome_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.dome_instance_buffer.slice(..));
+                pass.set_index_buffer(gpu.dome_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                pass.draw_indexed(0..gpu.dome_index_count, 0, 0..1);
+            }
 
             if !hex_fill_verts.is_empty() {
                 pass.set_pipeline(&gpu.hex_fill_pipeline);
@@ -1891,11 +1907,15 @@ impl App {
         }
         if ui_actions.toggle_pause_clicked && self.match_phase != MatchPhase::Finished {
             self.paused = !self.paused;
+            if !self.paused {
+                self.last_frame = Instant::now();
+            }
         }
         if ui_actions.stop_match_clicked {
             self.match_phase = MatchPhase::Idle;
             self.paused = false;
             self.match_time_left = self.match_duration_secs as f32;
+            self.match_elapsed_secs = 0.0;
         }
         if ui_actions.test_shot_sound {
             self.audio.play(
@@ -2154,6 +2174,9 @@ impl ApplicationHandler for App {
                         KeyCode::KeyP if pressed && !event.repeat => {
                             if self.match_phase != MatchPhase::Finished {
                                 self.paused = !self.paused;
+                                if !self.paused {
+                                    self.last_frame = Instant::now();
+                                }
                             }
                         }
                         KeyCode::KeyH if pressed && !event.repeat => {

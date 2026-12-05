@@ -29,11 +29,11 @@ pub const BASE_MOVE_SPEED: f32 = 5.5;
 pub const SPRINT_MULT: f32 = 2.0;
 
 pub const MAX_ARROW_VERTICES: usize = 128;
-pub const MAX_OUTLINE_VERTICES: usize = 2048;
-pub const MAX_HEX_FILL_VERTICES: usize = 2048;
+pub const MAX_OUTLINE_VERTICES: usize = 4096;
+pub const MAX_HEX_FILL_VERTICES: usize = 4608;
 pub const MAX_CYLINDER_INSTANCES: usize = 96;
-pub const MAX_DOT_INSTANCES: usize = 192;
-pub const MAX_ENEMY_INSTANCES: usize = 32;
+pub const MAX_DOT_INSTANCES: usize = 256;
+pub const MAX_ENEMY_INSTANCES: usize = 128;
 pub const MSAA_SAMPLE_COUNT: u32 = 4;
 
 // Parametri laser, nemici (3 categorie), barriera protettiva e aggancio automatico
@@ -464,6 +464,8 @@ pub struct SavedState {
     pub p1_scan_scale: u8,
     #[serde(default = "default_scan_scale")]
     pub p2_scan_scale: u8,
+    #[serde(default = "default_true")]
+    pub show_outer_dome: bool,
     #[serde(default = "default_true")]
     pub show_barrier_dome: bool,
     #[serde(default = "default_true")]

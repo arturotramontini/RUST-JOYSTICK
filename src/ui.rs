@@ -45,6 +45,7 @@ pub struct UiStateMut<'a> {
     pub paused: bool,
     pub match_duration_secs: &'a mut u32,
     pub match_time_left: f32,
+    pub match_elapsed_secs: f32,
     pub match_total_enemies: &'a mut u32,
     pub max_concurrent_enemies: &'a mut u32,
     pub enemies_remaining: u32,
@@ -58,6 +59,7 @@ pub struct UiStateMut<'a> {
     pub show_compass: &'a mut bool,
     pub show_minimap: &'a mut bool,
     pub show_arrow: &'a mut bool,
+    pub show_outer_dome: &'a mut bool,
     pub show_barrier_dome: &'a mut bool,
     pub show_enemy_droplines: &'a mut bool,
     pub depth_lighting_fog: &'a mut bool,
@@ -209,18 +211,30 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 let mm = shown_secs / 60;
                 let ss = shown_secs % 60;
                 let countdown_hdr = match state.match_phase {
+                    MatchPhase::Idle if state.paused => {
+                        format!("Countdown — {:02}:{:02} (IN PAUSA)", mm, ss)
+                    }
                     MatchPhase::Idle => format!("Countdown — {:02}:{:02} (Pronto)", mm, ss),
+                    MatchPhase::Running if state.paused => {
+                        format!("Countdown — {:02}:{:02} (IN PAUSA)", mm, ss)
+                    }
                     MatchPhase::Running => format!("Countdown — {:02}:{:02} (In corso)", mm, ss),
                     MatchPhase::Finished => String::from("Countdown — 00:00 (Terminato!)"),
                 };
-                let countdown_col = match state.match_phase {
-                    MatchPhase::Idle => egui::Color32::from_rgb(200, 215, 240),
-                    MatchPhase::Running if shown_secs <= 5 => egui::Color32::from_rgb(255, 85, 85),
-                    MatchPhase::Running if shown_secs <= 15 => {
-                        egui::Color32::from_rgb(255, 195, 70)
+                let countdown_col = if state.paused && state.match_phase != MatchPhase::Finished {
+                    egui::Color32::from_rgb(250, 200, 70)
+                } else {
+                    match state.match_phase {
+                        MatchPhase::Idle => egui::Color32::from_rgb(200, 215, 240),
+                        MatchPhase::Running if shown_secs <= 5 => {
+                            egui::Color32::from_rgb(255, 85, 85)
+                        }
+                        MatchPhase::Running if shown_secs <= 15 => {
+                            egui::Color32::from_rgb(255, 195, 70)
+                        }
+                        MatchPhase::Running => egui::Color32::from_rgb(110, 235, 145),
+                        MatchPhase::Finished => egui::Color32::from_rgb(250, 205, 55),
                     }
-                    MatchPhase::Running => egui::Color32::from_rgb(110, 235, 145),
-                    MatchPhase::Finished => egui::Color32::from_rgb(250, 205, 55),
                 };
                 egui::Frame::group(ui.style())
                     .fill(egui::Color32::from_rgb(20, 24, 33))
@@ -233,11 +247,31 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         .id_salt("match_countdown_box")
                         .default_open(true)
                         .show(ui, |ui| {
+                            let big_clock = if state.paused && state.match_phase != MatchPhase::Finished {
+                                format!("{:02}:{:02}  ⏸ PAUSA", mm, ss)
+                            } else {
+                                format!("{:02}:{:02}", mm, ss)
+                            };
                             ui.label(
-                                egui::RichText::new(format!("{:02}:{:02}", mm, ss))
+                                egui::RichText::new(big_clock)
                                     .strong()
                                     .size(22.0)
                                     .color(countdown_col),
+                            );
+                            let el_s = state.match_elapsed_secs.max(0.0) as u32;
+                            let el_label = if state.paused && state.match_phase != MatchPhase::Finished {
+                                format!("Tempo di gioco: {:02}:{:02} (in pausa)", el_s / 60, el_s % 60)
+                            } else {
+                                format!("Tempo di gioco: {:02}:{:02}", el_s / 60, el_s % 60)
+                            };
+                            ui.small(
+                                egui::RichText::new(el_label).color(
+                                    if state.paused && state.match_phase != MatchPhase::Finished {
+                                        egui::Color32::from_rgb(250, 200, 70)
+                                    } else {
+                                        egui::Color32::from_rgb(175, 190, 210)
+                                    },
+                                ),
                             );
                             let mut dur = *state.match_duration_secs;
                             ui.add(
@@ -267,8 +301,8 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                 ui.label("Max nemici insieme:");
                                 ui.add(
                                     egui::DragValue::new(state.max_concurrent_enemies)
-                                        .range(1..=24)
-                                        .speed(0.25),
+                                        .range(1..=100)
+                                        .speed(0.5),
                                 );
                             });
                             ui.add_space(4.0);
@@ -531,7 +565,10 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     ui.checkbox(state.show_minimap, "Minimappa");
                     ui.checkbox(state.show_arrow, "Freccia");
                 });
-                ui.checkbox(state.show_barrier_dome, "Cupola protezione interna");
+                ui.horizontal(|ui| {
+                    ui.checkbox(state.show_outer_dome, "Cupola esterna");
+                    ui.checkbox(state.show_barrier_dome, "Cupola protezione interna");
+                });
                 ui.checkbox(
                     state.show_enemy_droplines,
                     "Filo a piombo e ombra bersagli",
@@ -1057,9 +1094,8 @@ pub fn draw_game_scores_overlay(
                 .corner_radius(6.0)
                 .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
-                    if match_phase != MatchPhase::Idle {
-                        let secs = match_time_left.ceil().max(0.0) as u32;
-                        let (t_text, t_col) = if match_phase == MatchPhase::Finished {
+                    let (t_text, t_col) = match match_phase {
+                        MatchPhase::Finished => {
                             if enemies_remaining > 0 {
                                 (
                                     String::from("⏱ TEMPO SCADUTO!"),
@@ -1071,19 +1107,42 @@ pub fn draw_game_scores_overlay(
                                     egui::Color32::from_rgb(100, 240, 120),
                                 )
                             }
-                        } else {
-                            let col = if secs <= 5 {
-                                egui::Color32::from_rgb(255, 85, 85)
-                            } else if secs <= 15 {
-                                egui::Color32::from_rgb(255, 195, 70)
+                        }
+                        MatchPhase::Running => {
+                            let secs = match_time_left.ceil().max(0.0) as u32;
+                            if paused {
+                                (
+                                    format!("TEMPO {:02}:{:02}  ⏸ PAUSA", secs / 60, secs % 60),
+                                    egui::Color32::from_rgb(250, 200, 70),
+                                )
                             } else {
-                                egui::Color32::from_rgb(230, 240, 255)
-                            };
-                            (format!("TEMPO {:02}:{:02}", secs / 60, secs % 60), col)
-                        };
-                        ui.label(egui::RichText::new(t_text).strong().size(16.0).color(t_col));
-                        ui.separator();
-                    }
+                                let col = if secs <= 5 {
+                                    egui::Color32::from_rgb(255, 85, 85)
+                                } else if secs <= 15 {
+                                    egui::Color32::from_rgb(255, 195, 70)
+                                } else {
+                                    egui::Color32::from_rgb(230, 240, 255)
+                                };
+                                (format!("TEMPO {:02}:{:02}", secs / 60, secs % 60), col)
+                            }
+                        }
+                        MatchPhase::Idle => {
+                            let el_s = match_elapsed_secs.max(0.0) as u32;
+                            if paused {
+                                (
+                                    format!("GIOCO {:02}:{:02}  ⏸ PAUSA", el_s / 60, el_s % 60),
+                                    egui::Color32::from_rgb(250, 200, 70),
+                                )
+                            } else {
+                                (
+                                    format!("GIOCO {:02}:{:02}", el_s / 60, el_s % 60),
+                                    egui::Color32::from_rgb(200, 215, 235),
+                                )
+                            }
+                        }
+                    };
+                    ui.label(egui::RichText::new(t_text).strong().size(15.5).color(t_col));
+                    ui.separator();
 
                     let palette = [
                         (
