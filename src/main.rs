@@ -20,22 +20,23 @@ use winit::window::{Window, WindowId};
 use crate::audio::{AudioEngine, SoundEffect};
 use crate::geometry::{
     append_dome_scan_pyramid_square, append_enemy_dropline, append_scan_target_slice,
-    append_scan_tunnel_frames, build_body_outlines, build_direction_arrow, CameraUniform,
-    CylinderInstance, LineVertex, SphereInstance,
+    append_scan_tunnel_frames, build_body_outlines, build_direction_arrow, filter_dome_wire_front,
+    CameraUniform, CylinderInstance, LineVertex, SphereInstance,
 };
 use crate::gpu::GpuState;
 use crate::state::{
     default_audio_volume_pct, default_burst_count, default_match_duration_secs,
     default_match_total_enemies, default_max_concurrent_enemies, default_p1_device,
-    default_p2_device, default_scan_scale, default_sphere_alpha_pct, default_turret_scale,
-    find_locked_enemy, find_nearest_ahead_enemy, ray_hit_dome, segment_hits_sphere, smooth_axis,
+    default_p1_shot_sound, default_p2_device, default_p2_shot_sound, default_scan_scale,
+    default_sphere_alpha_pct, default_turret_scale, enemy_lock_score, find_locked_enemy_with_score,
+    find_nearest_ahead_enemy, ray_hit_dome, segment_hits_sphere, smooth_axis,
     spawn_disintegration_burst, spawn_enemy_on_dome, state_json_path, step_toward_delta,
     BurstParticle, CameraState, ControlDevice, DomeHitDot, Enemy, EnemyKind, InputState, LaserShot,
-    MatchPhase, PlayerState, SavedState, SimpleRng, WindowRect, APP_VERSION, BARRIER_RADIUS,
-    DOME_HEIGHT_Y, DOME_RADIUS_XZ, ENEMY_HIT_RADIUS, FRAME_DURATION, GRAVITY, JUMP_SPEED,
-    LASER_SPEED, MAST_RADIUS, MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES, MAX_ENEMY_INSTANCES,
-    MAX_HEX_FILL_VERTICES, MAX_OUTLINE_VERTICES, MAX_ZOOM_DIST, MIN_NOSE_PITCH_RAD, MIN_ZOOM_DIST,
-    ROLLING_WINDOW, TARGET_FPS,
+    MatchPhase, PlayerState, SavedState, ShotSound, SimpleRng, WindowRect, APP_VERSION,
+    BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, ENEMY_HIT_RADIUS, ENEMY_LOCK_TAN,
+    FRAME_DURATION, GRAVITY, JUMP_SPEED, LASER_SPEED, MAST_RADIUS, MAX_CYLINDER_INSTANCES,
+    MAX_DOT_INSTANCES, MAX_ENEMY_INSTANCES, MAX_HEX_FILL_VERTICES, MAX_OUTLINE_VERTICES,
+    MAX_ZOOM_DIST, MIN_NOSE_PITCH_RAD, MIN_ZOOM_DIST, ROLLING_WINDOW, TARGET_FPS,
 };
 use crate::ui::{
     draw_game_clock_overlay, draw_game_minimap_overlay, draw_game_scores_overlay, draw_hud_ui,
@@ -65,6 +66,8 @@ struct App {
     dome_hits: Vec<DomeHitDot>,
     rng: SimpleRng,
     enemies: Vec<Enemy>,
+    next_enemy_id: u64,
+    locked_enemy_id: [Option<u64>; 2],
     enemy_spawn_timer: f32,
     radar_angle: f32,
     particles: Vec<BurstParticle>,
@@ -88,6 +91,7 @@ struct App {
     player_misses: [u32; 2],
     match_phase: MatchPhase,
     match_ended_by_timeout: bool,
+    match_end_enemies_remaining: u32,
     paused: bool,
     match_duration_secs: u32,
     match_time_left: f32,
@@ -106,6 +110,10 @@ struct App {
     show_arrow: bool,
     show_outer_dome: bool,
     show_barrier_dome: bool,
+    show_outer_wire: bool,
+    show_barrier_wire: bool,
+    cull_outer_wire_back: bool,
+    cull_barrier_wire_back: bool,
     ground_terrain: u8,
     show_enemy_droplines: bool,
     depth_lighting_fog: bool,
@@ -115,6 +123,7 @@ struct App {
     audio: AudioEngine,
     audio_enabled: bool,
     audio_laser_enabled: bool,
+    player_shot_sound: [ShotSound; 2],
     audio_hit_enabled: bool,
     audio_barrier_enabled: bool,
     audio_volume_pct: f32,
@@ -156,6 +165,10 @@ impl App {
         let mut player_scan_scale = [default_scan_scale(), default_scan_scale()];
         let mut show_outer_dome = true;
         let mut show_barrier_dome = true;
+        let mut show_outer_wire = true;
+        let mut show_barrier_wire = true;
+        let mut cull_outer_wire_back = true;
+        let mut cull_barrier_wire_back = true;
         let mut ground_terrain = 0_u8;
         let mut show_enemy_droplines = true;
         let mut depth_lighting_fog = true;
@@ -164,6 +177,7 @@ impl App {
         let mut show_scan_target_slice = true;
         let mut audio_enabled = true;
         let mut audio_laser_enabled = true;
+        let mut player_shot_sound = [default_p1_shot_sound(), default_p2_shot_sound()];
         let mut audio_hit_enabled = true;
         let mut audio_barrier_enabled = true;
         let mut audio_volume_pct = default_audio_volume_pct();
@@ -222,6 +236,10 @@ impl App {
                     ];
                     show_outer_dome = saved.show_outer_dome;
                     show_barrier_dome = saved.show_barrier_dome;
+                    show_outer_wire = saved.show_outer_wire;
+                    show_barrier_wire = saved.show_barrier_wire;
+                    cull_outer_wire_back = saved.cull_outer_wire_back;
+                    cull_barrier_wire_back = saved.cull_barrier_wire_back;
                     ground_terrain = saved.ground_terrain.min(3);
                     show_enemy_droplines = saved.show_enemy_droplines;
                     depth_lighting_fog = saved.depth_lighting_fog;
@@ -230,10 +248,11 @@ impl App {
                     show_scan_target_slice = saved.show_scan_target_slice;
                     audio_enabled = saved.audio_enabled;
                     audio_laser_enabled = saved.audio_laser_enabled;
+                    player_shot_sound = [saved.p1_shot_sound, saved.p2_shot_sound];
                     audio_hit_enabled = saved.audio_hit_enabled;
                     audio_barrier_enabled = saved.audio_barrier_enabled;
                     audio_volume_pct = saved.audio_volume_pct.clamp(0.0, 100.0);
-                    match_duration_secs = saved.match_duration_secs.clamp(10, 300);
+                    match_duration_secs = saved.match_duration_secs.clamp(10, 20000);
                     match_total_enemies = saved.match_total_enemies.clamp(1, 5000);
                     max_concurrent_enemies = saved.max_concurrent_enemies.clamp(1, 100);
                     move_speed_pct = saved.move_speed_pct.clamp(10.0, 150.0);
@@ -282,6 +301,8 @@ impl App {
             dome_hits: Vec::new(),
             rng: SimpleRng::from_time(),
             enemies: Vec::new(),
+            next_enemy_id: 1,
+            locked_enemy_id: [None, None],
             enemy_spawn_timer: 0.6,
             radar_angle: 0.0,
             particles: Vec::new(),
@@ -305,6 +326,7 @@ impl App {
             player_misses: [0, 0],
             match_phase: MatchPhase::Idle,
             match_ended_by_timeout: false,
+            match_end_enemies_remaining: 0,
             paused: false,
             match_duration_secs,
             match_time_left: match_duration_secs as f32,
@@ -323,6 +345,10 @@ impl App {
             show_arrow,
             show_outer_dome,
             show_barrier_dome,
+            show_outer_wire,
+            show_barrier_wire,
+            cull_outer_wire_back,
+            cull_barrier_wire_back,
             ground_terrain,
             show_enemy_droplines,
             depth_lighting_fog,
@@ -332,6 +358,7 @@ impl App {
             audio: AudioEngine::new(),
             audio_enabled,
             audio_laser_enabled,
+            player_shot_sound,
             audio_hit_enabled,
             audio_barrier_enabled,
             audio_volume_pct,
@@ -456,6 +483,10 @@ impl App {
             p2_scan_scale: self.player_scan_scale[1],
             show_outer_dome: self.show_outer_dome,
             show_barrier_dome: self.show_barrier_dome,
+            show_outer_wire: self.show_outer_wire,
+            show_barrier_wire: self.show_barrier_wire,
+            cull_outer_wire_back: self.cull_outer_wire_back,
+            cull_barrier_wire_back: self.cull_barrier_wire_back,
             ground_terrain: self.ground_terrain.min(3),
             show_enemy_droplines: self.show_enemy_droplines,
             depth_lighting_fog: self.depth_lighting_fog,
@@ -464,6 +495,8 @@ impl App {
             show_scan_target_slice: self.show_scan_target_slice,
             audio_enabled: self.audio_enabled,
             audio_laser_enabled: self.audio_laser_enabled,
+            p1_shot_sound: self.player_shot_sound[0],
+            p2_shot_sound: self.player_shot_sound[1],
             audio_hit_enabled: self.audio_hit_enabled,
             audio_barrier_enabled: self.audio_barrier_enabled,
             audio_volume_pct: self.audio_volume_pct,
@@ -495,6 +528,174 @@ impl App {
                 eprintln!("Errore serializzazione JSON: {err}");
             }
         }
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    /// Risolve gli agganci dei due cannoni garantendo l'esclusività del bersaglio:
+    /// se un cannone ha già agganciato un nemico (ancora nella sua piramide), mantiene la
+    /// precedenza e l'altro cannone esclude quel bersaglio per cercarne uno diverso.
+    fn compute_exclusive_locks_for(
+        player: &PlayerState,
+        enemies: &[Enemy],
+        player_scan_scale: [u8; 2],
+        player_auto: [bool; 2],
+        prev_locked_id: [Option<u64>; 2],
+        active_slots: [bool; 2],
+        sight_active: [bool; 2],
+    ) -> [Option<usize>; 2] {
+        let origins = [player.cannon_tip(0), player.cannon_tip(1)];
+        let dirs = [player.cannon_dir(0), player.cannon_dir(1)];
+        let scales = [
+            player_scan_scale[0].clamp(1, 4) as f32,
+            player_scan_scale[1].clamp(1, 4) as f32,
+        ];
+        let can_lock = [
+            active_slots[0] && sight_active[0],
+            active_slots[1] && sight_active[1],
+        ];
+
+        // Verifica se ciascuno slot ha ancora nella piramide il bersaglio agganciato al frame precedente
+        let mut kept_id: [Option<u64>; 2] = [None, None];
+        for slot in 0..2 {
+            if !can_lock[slot] {
+                continue;
+            }
+            if let Some(prev_id) = prev_locked_id[slot] {
+                if let Some(enemy) = enemies.iter().find(|e| e.id == prev_id) {
+                    if enemy_lock_score(origins[slot], dirs[slot], enemy, scales[slot]).is_some() {
+                        kept_id[slot] = Some(prev_id);
+                    }
+                }
+            }
+        }
+        if kept_id[0].is_some() && kept_id[0] == kept_id[1] {
+            kept_id[1] = None;
+        }
+
+        let mut resolved: [Option<usize>; 2] = [None, None];
+        match (kept_id[0], kept_id[1]) {
+            (Some(_), Some(id1)) => {
+                resolved[0] = find_locked_enemy_with_score(
+                    origins[0],
+                    dirs[0],
+                    enemies,
+                    scales[0],
+                    Some(id1),
+                )
+                .map(|(i, _)| i);
+                let taken0 = resolved[0].map(|i| enemies[i].id);
+                resolved[1] = find_locked_enemy_with_score(
+                    origins[1],
+                    dirs[1],
+                    enemies,
+                    scales[1],
+                    taken0,
+                )
+                .map(|(i, _)| i);
+            }
+            (Some(_), None) => {
+                resolved[0] = find_locked_enemy_with_score(
+                    origins[0],
+                    dirs[0],
+                    enemies,
+                    scales[0],
+                    None,
+                )
+                .map(|(i, _)| i);
+                if can_lock[1] {
+                    let taken0 = resolved[0].map(|i| enemies[i].id);
+                    resolved[1] = find_locked_enemy_with_score(
+                        origins[1],
+                        dirs[1],
+                        enemies,
+                        scales[1],
+                        taken0,
+                    )
+                    .map(|(i, _)| i);
+                }
+            }
+            (None, Some(_)) => {
+                resolved[1] = find_locked_enemy_with_score(
+                    origins[1],
+                    dirs[1],
+                    enemies,
+                    scales[1],
+                    None,
+                )
+                .map(|(i, _)| i);
+                if can_lock[0] {
+                    let taken1 = resolved[1].map(|i| enemies[i].id);
+                    resolved[0] = find_locked_enemy_with_score(
+                        origins[0],
+                        dirs[0],
+                        enemies,
+                        scales[0],
+                        taken1,
+                    )
+                    .map(|(i, _)| i);
+                }
+            }
+            (None, None) => {
+                let c0 = if can_lock[0] {
+                    find_locked_enemy_with_score(origins[0], dirs[0], enemies, scales[0], None)
+                } else {
+                    None
+                };
+                let c1 = if can_lock[1] {
+                    find_locked_enemy_with_score(origins[1], dirs[1], enemies, scales[1], None)
+                } else {
+                    None
+                };
+                match (c0, c1) {
+                    (Some((i0, s0)), Some((i1, s1))) if i0 == i1 => {
+                        let winner = if !player_auto[0] && player_auto[1] {
+                            0
+                        } else if player_auto[0] && !player_auto[1] {
+                            1
+                        } else if s0 <= s1 {
+                            0
+                        } else {
+                            1
+                        };
+                        let loser = 1 - winner;
+                        resolved[winner] = Some(i0);
+                        let taken_id = enemies[i0].id;
+                        resolved[loser] = find_locked_enemy_with_score(
+                            origins[loser],
+                            dirs[loser],
+                            enemies,
+                            scales[loser],
+                            Some(taken_id),
+                        )
+                        .map(|(i, _)| i);
+                    }
+                    _ => {
+                        resolved[0] = c0.map(|(i, _)| i);
+                        resolved[1] = c1.map(|(i, _)| i);
+                    }
+                }
+            }
+        }
+        resolved
     }
 
     //--------------------------------------
@@ -570,6 +771,10 @@ impl App {
             if self.match_time_left <= 0.0 {
                 self.match_phase = MatchPhase::Finished;
                 self.match_ended_by_timeout = true;
+                self.match_end_enemies_remaining = self
+                    .match_total_enemies
+                    .saturating_sub(self.enemies_spawned_total)
+                    + self.enemies.len() as u32;
                 self.paused = false;
             }
         }
@@ -716,15 +921,15 @@ impl App {
             }
         }
 
-        // Spawn ondate nemici sulla cupola esterna rispettando il totale partita e il massimo simultaneo
+        // Spawn ondate nemici sulla cupola esterna rispettando il totale partita e il massimo simultaneo.
+        // Se la partita è finita per tempo scaduto, eventuali nemici residui continuano a scendere e
+        // operare come "screensaver" live (senza alterare i punteggi finali della partita).
+        let allow_activity = self.match_phase != MatchPhase::Finished || self.match_ended_by_timeout;
         let max_conc = (self.max_concurrent_enemies as usize).clamp(1, 100);
         let remaining_to_spawn = self
             .match_total_enemies
             .saturating_sub(self.enemies_spawned_total) as usize;
-        if self.match_phase != MatchPhase::Finished
-            && self.enemies.len() < max_conc
-            && remaining_to_spawn > 0
-        {
+        if allow_activity && self.enemies.len() < max_conc && remaining_to_spawn > 0 {
             self.enemy_spawn_timer -= dt;
             if self.enemy_spawn_timer <= 0.0 {
                 let target_pos = self.player.pos + Vec3::Y * 0.15;
@@ -732,7 +937,9 @@ impl App {
                 let batch = (self.rng.next_u64() % 8) as usize + 1;
                 let slots = (max_conc - self.enemies.len()).min(remaining_to_spawn);
                 for _ in 0..batch.min(slots) {
-                    let enemy = spawn_enemy_on_dome(&mut self.rng, target_pos);
+                    let id = self.next_enemy_id;
+                    self.next_enemy_id = self.next_enemy_id.wrapping_add(1).max(1);
+                    let enemy = spawn_enemy_on_dome(&mut self.rng, target_pos, id);
                     self.enemies.push(enemy);
                     self.enemies_spawned_total += 1;
                 }
@@ -740,11 +947,32 @@ impl App {
             }
         }
 
+        // Aggancio mirino esclusivo (se un cannone ha già lockato un bersaglio, l'altro lo evita
+        // e si sposta fuori per cercarne un altro, evitando di sparare due volte allo stesso bersaglio)
+        let active_slots = [
+            self.player_enabled[0]
+                && (self.player_auto[0] || self.player_devices[0] != ControlDevice::None),
+            self.player_enabled[1]
+                && (self.player_auto[1] || self.player_devices[1] != ControlDevice::None),
+        ];
+        let sight_active = [
+            self.player_sight_on[0] || self.player_auto[0],
+            self.player_sight_on[1] || self.player_auto[1],
+        ];
+        let resolved_locked = Self::compute_exclusive_locks_for(
+            &self.player,
+            &self.enemies,
+            self.player_scan_scale,
+            self.player_auto,
+            self.locked_enemy_id,
+            active_slots,
+            sight_active,
+        );
+        self.locked_enemy_id = resolved_locked.map(|opt| opt.map(|i| self.enemies[i].id));
+
         // Aggancio mirino, sniffer/automatico AI, inseguimento e sparo per ciascuno dei 2 cannoni
         for slot in 0..2 {
-            let slot_active = self.player_enabled[slot]
-                && (self.player_auto[slot] || self.player_devices[slot] != ControlDevice::None);
-            if !slot_active {
+            if !active_slots[slot] {
                 self.burst_remaining[slot] = 0;
                 continue;
             }
@@ -752,12 +980,8 @@ impl App {
             let aim_dir = self.player.cannon_dir(slot);
             let aim_origin = self.player.cannon_tip(slot);
             let scan_scale = self.player_scan_scale[slot].clamp(1, 4) as f32;
-            let sight_active = self.player_sight_on[slot] || self.player_auto[slot];
-            let locked_idx = if sight_active {
-                find_locked_enemy(aim_origin, aim_dir, &self.enemies, scan_scale)
-            } else {
-                None
-            };
+            let locked_idx = resolved_locked[slot];
+            let other_locked_idx = resolved_locked[1 - slot];
             if locked_idx.is_none() && self.player_auto[slot] && self.auto_prev_locked[slot] {
                 // In modalità Automatico ricalcola volta per volta (0.1x..0.4x) la velocità sniffer al nuovo bersaglio
                 self.auto_sniffer_mult[slot] = self.rng.range_f32(0.10, 0.40);
@@ -768,12 +992,13 @@ impl App {
             let auto_target_idx = if let Some(idx) = locked_idx {
                 // Bersaglio intercettato: continua sempre l'allineamento fino al centro del bersaglio
                 Some(idx)
-            } else if use_sniffer && sight_active {
-                // Modalità Sniffer / Automatico: senza bersagli intercettati punta il nemico più vicino
+            } else if use_sniffer && sight_active[slot] {
+                // Modalità Sniffer / Automatico: punta il nemico più vicino escludendo quello già lockato dall'altro cannone
                 let base = self.player.cannon_base(slot);
                 self.enemies
                     .iter()
                     .enumerate()
+                    .filter(|(i, _)| Some(*i) != other_locked_idx)
                     .filter_map(|(i, e)| {
                         let v = e.pos - base;
                         let dist_sq = v.length_squared();
@@ -786,6 +1011,7 @@ impl App {
                         self.enemies
                             .iter()
                             .enumerate()
+                            .filter(|(i, _)| Some(*i) != other_locked_idx)
                             .min_by(|(_, a), (_, b)| {
                                 (a.pos - base)
                                     .length_squared()
@@ -817,8 +1043,18 @@ impl App {
 
                     let (yaw_speed, pitch_speed, gain) = if locked_idx.is_none() {
                         if self.player_auto[slot] {
-                            // Automatico (AI): sniffer variabile 0.1x..0.4x della velocità normale (più umano e giocabile)
-                            let m = self.auto_sniffer_mult[slot].clamp(0.10, 0.40);
+                            // Automatico (AI): sniffer variabile 0.1x..0.4x della velocità normale;
+                            // se sta liberando un bersaglio già lockato dall'altro cannone, si sposta via più prontamente
+                            let escaping_other_lock = other_locked_idx.is_some_and(|oi| {
+                                enemy_lock_score(aim_origin, aim_dir, &self.enemies[oi], scan_scale)
+                                    .is_some()
+                            });
+                            let base_m = self.auto_sniffer_mult[slot].clamp(0.10, 0.40);
+                            let m = if escaping_other_lock {
+                                base_m.max(0.35)
+                            } else {
+                                base_m
+                            };
                             (3.2 * m * rot_mult, 2.4 * m * rot_mult, 6.0)
                         } else {
                             // Sniffer manuale: velocità 3× rispetto alla centratura normale
@@ -838,10 +1074,60 @@ impl App {
                         self.player_enabled[1 - slot],
                     );
                 }
+            } else if !manual_aim_active[slot] && sight_active[slot] {
+                // Nessun altro bersaglio libero: se questo cannone sta ancora puntando il nemico
+                // già agganciato dall'altro cannone, si sposta fuori dalla sua area di intercettazione
+                if let Some(other_idx) = other_locked_idx {
+                    let other_enemy = &self.enemies[other_idx];
+                    if enemy_lock_score(aim_origin, aim_dir, other_enemy, scan_scale * 1.15)
+                        .is_some()
+                    {
+                        let to_other =
+                            (other_enemy.pos - self.player.cannon_base(slot)).normalize_or_zero();
+                        let other_yaw = to_other.x.atan2(-to_other.z);
+                        let other_pitch = to_other.y.clamp(-1.0, 1.0).asin();
+                        let cur_yaw = self.player.cannon_yaw(slot);
+                        let cur_pitch = self.player.cannon_pitch(slot);
+                        let yaw_diff = (cur_yaw - other_yaw + std::f32::consts::PI)
+                            .rem_euclid(std::f32::consts::TAU)
+                            - std::f32::consts::PI;
+                        let side = if yaw_diff.abs() > 0.04 {
+                            yaw_diff.signum()
+                        } else if slot == 0 {
+                            -1.0
+                        } else {
+                            1.0
+                        };
+                        let escape_offset =
+                            ((ENEMY_LOCK_TAN * scan_scale).atan() + 0.25).clamp(0.55, 1.25);
+                        let desired_yaw = other_yaw + side * escape_offset;
+                        let desired_pitch = if other_pitch > 0.75 {
+                            0.30_f32.clamp(MIN_NOSE_PITCH_RAD, max_pitch)
+                        } else {
+                            cur_pitch.clamp(0.10_f32.max(MIN_NOSE_PITCH_RAD), max_pitch.min(0.65))
+                        };
+                        let mut yaw_err = (desired_yaw - cur_yaw + std::f32::consts::PI)
+                            .rem_euclid(std::f32::consts::TAU)
+                            - std::f32::consts::PI;
+                        let mut pitch_err = desired_pitch - cur_pitch;
+                        let next_yaw =
+                            cur_yaw + step_toward_delta(&mut yaw_err, 3.2 * rot_mult, 8.0, dt);
+                        let next_pitch = (cur_pitch
+                            + step_toward_delta(&mut pitch_err, 2.4 * rot_mult, 8.0, dt))
+                        .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                        self.player.apply_cannon_aim(
+                            slot,
+                            next_yaw,
+                            next_pitch,
+                            self.player_enabled[1 - slot],
+                        );
+                    }
+                }
             }
 
             // Giocatore Automatico (AI): quando agganciato e centrato sul bersaglio, spara
-            if self.player_auto[slot] && self.match_phase != MatchPhase::Finished {
+            // (continua ad operare anche in modalità screensaver post-timeout)
+            if self.player_auto[slot] && allow_activity {
                 if let Some(idx) = locked_idx {
                     let cur_origin = self.player.cannon_tip(slot);
                     let cur_dir = self.player.cannon_dir(slot);
@@ -889,7 +1175,10 @@ impl App {
                     self.player_shots_fired[slot] += 1;
                 }
                 self.audio.play(
-                    SoundEffect::LaserBurst { owner: slot as u8 },
+                    SoundEffect::LaserBurst {
+                        sound: self.player_shot_sound[slot],
+                        owner: slot as u8,
+                    },
                     self.audio_enabled && self.audio_laser_enabled,
                     self.audio_volume_pct,
                 );
@@ -987,7 +1276,9 @@ impl App {
             let dist = to_player.length();
             if dist <= BARRIER_RADIUS {
                 // Disintegrazione sulla barriera semisferica invisibile di protezione
-                self.enemies_barrier_destroyed += 1;
+                if self.match_phase != MatchPhase::Finished {
+                    self.enemies_barrier_destroyed += 1;
+                }
                 self.audio.play(
                     SoundEffect::BarrierDisintegrate,
                     self.audio_enabled && self.audio_barrier_enabled,
@@ -1002,7 +1293,9 @@ impl App {
             enemy.pos += enemy.vel * dt;
             enemy.spin_yaw += enemy.kind.spin_speed() * dt;
             if (player_center - enemy.pos).length() <= BARRIER_RADIUS {
-                self.enemies_barrier_destroyed += 1;
+                if self.match_phase != MatchPhase::Finished {
+                    self.enemies_barrier_destroyed += 1;
+                }
                 self.audio.play(
                     SoundEffect::BarrierDisintegrate,
                     self.audio_enabled && self.audio_barrier_enabled,
@@ -1034,6 +1327,7 @@ impl App {
         if self.match_phase != MatchPhase::Finished && enemies_remaining == 0 {
             self.match_phase = MatchPhase::Finished;
             self.match_ended_by_timeout = false;
+            self.match_end_enemies_remaining = 0;
             self.paused = false;
         }
 
@@ -1255,7 +1549,16 @@ impl App {
             [0.0, 240.0 / 255.0, 0.0, 1.0], // G1: #00F000FF
             [0.16, 0.92, 1.0, 1.0],          // G2: ciano brillante
         ];
-        let mut locked_idx: [Option<usize>; 2] = [None, None];
+        let sight_on = [self.player_sight_on[0], self.player_sight_on[1]];
+        let locked_idx = Self::compute_exclusive_locks_for(
+            &self.player,
+            &self.enemies,
+            self.player_scan_scale,
+            self.player_auto,
+            self.locked_enemy_id,
+            active_slots,
+            sight_on,
+        );
         let mut crosshair_world_pos: [Option<Vec3>; 2] = [None, None];
 
         for slot in 0..2 {
@@ -1266,12 +1569,7 @@ impl App {
             let sight_start = self.player.cannon_tip(slot);
             let s_col = sight_colors[slot];
             let scan_scale = self.player_scan_scale[slot].clamp(1, 4) as f32;
-            let slot_locked = if self.player_sight_on[slot] {
-                find_locked_enemy(sight_start, sight_dir, &self.enemies, scan_scale)
-            } else {
-                None
-            };
-            locked_idx[slot] = slot_locked;
+            let slot_locked = locked_idx[slot];
             let dome_hit = ray_hit_dome(sight_start, sight_dir);
             crosshair_world_pos[slot] = dome_hit.map(|(_, hp)| hp);
 
@@ -1320,12 +1618,7 @@ impl App {
                 let right_v = to_cam.cross(up_ref).normalize_or_zero();
                 let up_v = right_v.cross(to_cam).normalize_or_zero();
                 let dist = (e_pos - eye).length();
-                let extra_scale = if slot == 1 && locked_idx[0] == Some(idx) {
-                    1.26
-                } else {
-                    1.0
-                };
-                let r = (dist * 0.036).clamp(0.75, 1.95) * extra_scale;
+                let r = (dist * 0.036).clamp(0.75, 1.95);
                 const CIRCLE_SEGMENTS: usize = 24;
                 for ring_r in [r, r * 1.12] {
                     for i in 0..CIRCLE_SEGMENTS {
@@ -1581,6 +1874,61 @@ impl App {
             bytemuck::cast_slice(&instances),
         );
 
+        let barrier_wire_draw_count: u32 = if self.show_barrier_dome && self.show_barrier_wire {
+            if self.cull_barrier_wire_back {
+                let front = filter_dome_wire_front(
+                    &gpu.barrier_wire_all,
+                    eye,
+                    BARRIER_RADIUS,
+                    BARRIER_RADIUS,
+                );
+                if !front.is_empty() {
+                    gpu.queue.write_buffer(
+                        &gpu.barrier_wire_vertex_buffer,
+                        0,
+                        bytemuck::cast_slice(&front),
+                    );
+                }
+                front.len() as u32
+            } else {
+                gpu.queue.write_buffer(
+                    &gpu.barrier_wire_vertex_buffer,
+                    0,
+                    bytemuck::cast_slice(&gpu.barrier_wire_all),
+                );
+                gpu.barrier_wire_all.len() as u32
+            }
+        } else {
+            0
+        };
+        let dome_wire_draw_count: u32 = if self.show_outer_dome && self.show_outer_wire {
+            if self.cull_outer_wire_back {
+                let front = filter_dome_wire_front(
+                    &gpu.dome_wire_all,
+                    eye,
+                    DOME_RADIUS_XZ,
+                    DOME_HEIGHT_Y,
+                );
+                if !front.is_empty() {
+                    gpu.queue.write_buffer(
+                        &gpu.dome_wire_vertex_buffer,
+                        0,
+                        bytemuck::cast_slice(&front),
+                    );
+                }
+                front.len() as u32
+            } else {
+                gpu.queue.write_buffer(
+                    &gpu.dome_wire_vertex_buffer,
+                    0,
+                    bytemuck::cast_slice(&gpu.dome_wire_all),
+                );
+                gpu.dome_wire_all.len() as u32
+            }
+        } else {
+            0
+        };
+
         let game_frame = match gpu.game_surface.get_current_texture() {
             Ok(f) => f,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
@@ -1656,6 +2004,10 @@ impl App {
                 show_arrow: &mut self.show_arrow,
                 show_outer_dome: &mut self.show_outer_dome,
                 show_barrier_dome: &mut self.show_barrier_dome,
+                show_outer_wire: &mut self.show_outer_wire,
+                show_barrier_wire: &mut self.show_barrier_wire,
+                cull_outer_wire_back: &mut self.cull_outer_wire_back,
+                cull_barrier_wire_back: &mut self.cull_barrier_wire_back,
                 ground_terrain: &mut self.ground_terrain,
                 show_enemy_droplines: &mut self.show_enemy_droplines,
                 depth_lighting_fog: &mut self.depth_lighting_fog,
@@ -1665,6 +2017,7 @@ impl App {
                 audio_available: self.audio.is_available(),
                 audio_enabled: &mut self.audio_enabled,
                 audio_laser_enabled: &mut self.audio_laser_enabled,
+                player_shot_sound: &mut self.player_shot_sound,
                 audio_hit_enabled: &mut self.audio_hit_enabled,
                 audio_barrier_enabled: &mut self.audio_barrier_enabled,
                 audio_volume_pct: &mut self.audio_volume_pct,
@@ -1726,6 +2079,7 @@ impl App {
                     self.match_elapsed_secs,
                     self.match_total_enemies,
                     enemies_remaining,
+                    self.match_end_enemies_remaining,
                     self.enemies.len(),
                 );
                 draw_game_clock_overlay(
@@ -1893,12 +2247,14 @@ impl App {
 
             // 6. Cupola di protezione interna (opzionale, rosa chiarissimo trasparente) + cupola esterna
             if self.show_barrier_dome {
-                pass.set_pipeline(&gpu.line_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.barrier_wire_vertex_buffer.slice(..));
-                pass.draw(0..gpu.barrier_wire_vertex_count, 0..1);
+                if barrier_wire_draw_count > 0 {
+                    pass.set_pipeline(&gpu.line_pipeline);
+                    pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                    pass.set_vertex_buffer(0, gpu.barrier_wire_vertex_buffer.slice(..));
+                    pass.draw(0..barrier_wire_draw_count, 0..1);
+                }
 
-                pass.set_pipeline(&gpu.dome_pipeline);
+                pass.set_pipeline(&gpu.barrier_dome_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
                 pass.set_vertex_buffer(0, gpu.barrier_vertex_buffer.slice(..));
                 pass.set_vertex_buffer(1, gpu.barrier_instance_buffer.slice(..));
@@ -1910,10 +2266,12 @@ impl App {
             }
 
             if self.show_outer_dome {
-                pass.set_pipeline(&gpu.line_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.dome_wire_vertex_buffer.slice(..));
-                pass.draw(0..gpu.dome_wire_vertex_count, 0..1);
+                if dome_wire_draw_count > 0 {
+                    pass.set_pipeline(&gpu.line_pipeline);
+                    pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                    pass.set_vertex_buffer(0, gpu.dome_wire_vertex_buffer.slice(..));
+                    pass.draw(0..dome_wire_draw_count, 0..1);
+                }
 
                 pass.set_pipeline(&gpu.dome_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
@@ -2062,11 +2420,13 @@ impl App {
             self.enemies_shot_down = 0;
             self.enemies_barrier_destroyed = 0;
             self.enemies.clear();
+            self.locked_enemy_id = [None, None];
             self.enemies_spawned_total = 0;
             self.enemy_spawn_timer = 0.4;
             self.match_time_left = self.match_duration_secs as f32;
             self.match_elapsed_secs = 0.0;
             self.match_ended_by_timeout = false;
+            self.match_end_enemies_remaining = 0;
             self.paused = false;
             self.auto_sniffer_mult = [
                 self.rng.range_f32(0.10, 0.40),
@@ -2084,11 +2444,13 @@ impl App {
             self.enemies_shot_down = 0;
             self.enemies_barrier_destroyed = 0;
             self.enemies.clear();
+            self.locked_enemy_id = [None, None];
             self.enemies_spawned_total = 0;
             self.enemy_spawn_timer = 0.4;
             self.match_time_left = self.match_duration_secs as f32;
             self.match_elapsed_secs = 0.0;
             self.match_ended_by_timeout = false;
+            self.match_end_enemies_remaining = 0;
             self.paused = false;
             self.auto_sniffer_mult = [
                 self.rng.range_f32(0.10, 0.40),
@@ -2105,6 +2467,7 @@ impl App {
         if ui_actions.stop_match_clicked {
             self.match_phase = MatchPhase::Idle;
             self.match_ended_by_timeout = false;
+            self.match_end_enemies_remaining = 0;
             self.paused = false;
             self.match_time_left = self.match_duration_secs as f32;
             self.match_elapsed_secs = 0.0;
@@ -2123,9 +2486,12 @@ impl App {
                 self.audio_volume_pct,
             );
         }
-        if ui_actions.test_laser_sound {
+        if let Some(slot) = ui_actions.test_laser_sound {
             self.audio.play(
-                SoundEffect::LaserBurst { owner: 0 },
+                SoundEffect::LaserBurst {
+                    sound: self.player_shot_sound[slot],
+                    owner: slot as u8,
+                },
                 self.audio_enabled,
                 self.audio_volume_pct,
             );

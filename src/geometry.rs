@@ -1469,6 +1469,56 @@ pub fn build_terrain_textures_128() -> [Vec<u8>; 3] {
 //
 //blk
 //--------------------------------------
+/// Filtra i segmenti dell'intelaiatura di una cupola ellissoidale (`radius_xz`, `height_y`)
+/// mantenendo solo quelli sul lato frontale rivolto verso la camera `eye`.
+/// Se la camera è all'interno della cupola (es. zoom dentro la cupola esterna) mantiene tutti i segmenti.
+pub fn filter_dome_wire_front(
+    all_verts: &[LineVertex],
+    eye: Vec3,
+    radius_xz: f32,
+    height_y: f32,
+) -> Vec<LineVertex> {
+    let r2 = radius_xz * radius_xz;
+    let h2 = height_y * height_y;
+    let eye_ellipsoid = (eye.x * eye.x + eye.z * eye.z) / r2 + (eye.y * eye.y) / h2;
+    if eye_ellipsoid <= 1.0 {
+        return all_verts.to_vec();
+    }
+
+    let mut out = Vec::with_capacity(all_verts.len());
+    for pair in all_verts.chunks_exact(2) {
+        let a = Vec3::from_array(pair[0].world_pos);
+        let b = Vec3::from_array(pair[1].world_pos);
+        let mid = (a + b) * 0.5;
+        let n = Vec3::new(mid.x / r2, mid.y / h2, mid.z / r2);
+        if n.dot(eye - mid) >= 0.0 {
+            out.push(pair[0]);
+            out.push(pair[1]);
+        }
+    }
+    out
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
 /// Disegna il filo a piombo verticale semitrasparente + cerchietto e ombra sul pavimento Y=0
 /// per facilitare la lettura immediata della posizione 3D di un bersaglio nella cupola.
 pub fn append_enemy_dropline(

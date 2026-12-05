@@ -56,19 +56,20 @@ pub struct GpuState {
     pub cylinder_instance_buffer: wgpu::Buffer,
 
     pub dome_pipeline: wgpu::RenderPipeline,
+    pub barrier_dome_pipeline: wgpu::RenderPipeline,
     pub dome_vertex_buffer: wgpu::Buffer,
     pub dome_index_buffer: wgpu::Buffer,
     pub dome_index_count: u32,
     pub dome_instance_buffer: wgpu::Buffer,
     pub dome_wire_vertex_buffer: wgpu::Buffer,
-    pub dome_wire_vertex_count: u32,
+    pub dome_wire_all: Vec<LineVertex>,
 
     pub barrier_vertex_buffer: wgpu::Buffer,
     pub barrier_index_buffer: wgpu::Buffer,
     pub barrier_index_count: u32,
     pub barrier_instance_buffer: wgpu::Buffer,
     pub barrier_wire_vertex_buffer: wgpu::Buffer,
-    pub barrier_wire_vertex_count: u32,
+    pub barrier_wire_all: Vec<LineVertex>,
 
     pub dot_vertex_buffer: wgpu::Buffer,
     pub dot_index_buffer: wgpu::Buffer,
@@ -444,6 +445,60 @@ impl GpuState {
             cache: None,
         });
 
+        let barrier_dome_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("barrier_dome_pipeline"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_sphere"),
+                    buffers: &[
+                        wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<MeshVertex>() as wgpu::BufferAddress,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+                        },
+                        wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<SphereInstance>()
+                                as wgpu::BufferAddress,
+                            step_mode: wgpu::VertexStepMode::Instance,
+                            attributes: &wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x4],
+                        },
+                    ],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_dome"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: config.format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: Some(wgpu::Face::Back),
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: false,
+                    depth_compare: wgpu::CompareFunction::Less,
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: MSAA_SAMPLE_COUNT,
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
+                multiview: None,
+                cache: None,
+            });
+
         let ground_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("ground_bgl"),
@@ -679,13 +734,13 @@ impl GpuState {
             contents: bytemuck::cast_slice(&[dome_instance]),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        let dome_wire_vertex_count = dome_wire_verts.len() as u32;
         let dome_wire_vertex_buffer =
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("dome_wire_vb"),
                 contents: bytemuck::cast_slice(&dome_wire_verts),
-                usage: wgpu::BufferUsages::VERTEX,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             });
+        let dome_wire_all = dome_wire_verts;
 
         // Cupola di protezione interna (semisfera r = BARRIER_RADIUS, rosa molto chiaro e più trasparente)
         let (barrier_verts, barrier_indices, barrier_wire_verts) = build_dome_mesh(
@@ -717,13 +772,13 @@ impl GpuState {
                 contents: bytemuck::cast_slice(&[barrier_instance]),
                 usage: wgpu::BufferUsages::VERTEX,
             });
-        let barrier_wire_vertex_count = barrier_wire_verts.len() as u32;
         let barrier_wire_vertex_buffer =
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("barrier_wire_vb"),
                 contents: bytemuck::cast_slice(&barrier_wire_verts),
-                usage: wgpu::BufferUsages::VERTEX,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             });
+        let barrier_wire_all = barrier_wire_verts;
 
         let (dot_verts, dot_indices) = build_dot_sphere(10, 16);
         let dot_index_count = dot_indices.len() as u32;
@@ -836,18 +891,19 @@ impl GpuState {
             cylinder_open_index_count,
             cylinder_instance_buffer,
             dome_pipeline,
+            barrier_dome_pipeline,
             dome_vertex_buffer,
             dome_index_buffer,
             dome_index_count,
             dome_instance_buffer,
             dome_wire_vertex_buffer,
-            dome_wire_vertex_count,
+            dome_wire_all,
             barrier_vertex_buffer,
             barrier_index_buffer,
             barrier_index_count,
             barrier_instance_buffer,
             barrier_wire_vertex_buffer,
-            barrier_wire_vertex_count,
+            barrier_wire_all,
             dot_vertex_buffer,
             dot_index_buffer,
             dot_index_count,

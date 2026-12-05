@@ -4,13 +4,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rodio::buffer::SamplesBuffer;
 use rodio::{OutputStream, OutputStreamHandle, Sink};
 
+use crate::state::ShotSound;
+
 const SAMPLE_RATE: u32 = 44_100;
 
 #[derive(Clone, Copy, Debug)]
 pub enum SoundEffect {
     EnemyShotDown,
     BarrierDisintegrate,
-    LaserBurst { owner: u8 },
+    LaserBurst { sound: ShotSound, owner: u8 },
 }
 
 pub struct AudioEngine {
@@ -117,7 +119,14 @@ impl AudioEngine {
                 }
             }
             SoundEffect::BarrierDisintegrate => synth_barrier_disintegrate(seed),
-            SoundEffect::LaserBurst { owner } => synth_laser_burst(seed, owner),
+            SoundEffect::LaserBurst { sound, owner } => match sound {
+                ShotSound::Laser => synth_laser_burst(seed, owner),
+                ShotSound::MachineGun => synth_machine_gun_burst(seed, owner),
+                ShotSound::Pistol => synth_pistol_shot(seed, owner),
+                ShotSound::Rifle => synth_rifle_shot(seed, owner),
+                ShotSound::Whistle => synth_whistle_shot(seed, owner),
+                ShotSound::Plasma => synth_plasma_shot(seed, owner),
+            },
         };
         let vol = (volume_pct / 100.0).clamp(0.0, 1.0);
         sink.set_volume(vol);
@@ -615,7 +624,7 @@ fn synth_barrier_disintegrate(seed: u32) -> Vec<f32> {
 //blk
 //--------------------------------------
 fn synth_laser_burst(seed: u32, owner: u8) -> Vec<f32> {
-    // Brevissimo sibilo "tsium" (~105 ms) per ogni singolo burst laser
+    // Brevissimo sibilo laser "tsium" (~105 ms)
     let duration_s = 0.105_f32;
     let count = (SAMPLE_RATE as f32 * duration_s) as usize;
     let mut out = Vec::with_capacity(count);
@@ -623,13 +632,11 @@ fn synth_laser_burst(seed: u32, owner: u8) -> Vec<f32> {
     let mut rng_state = (seed ^ 0x71E9_2B5D).max(1);
     let mut hp_prev = 0.0_f32;
 
-    // Micro variazione casuale di intonazione (±4%) + tono leggermente più acuto per G2
-    let jitter = 0.96 + 0.08 * ((next_noise(&mut rng_state) + 1.0) * 0.5);
-    let (f_hi, f_lo) = if owner == 0 {
-        (2350.0 * jitter, 340.0 * jitter)
-    } else {
-        (2850.0 * jitter, 430.0 * jitter)
-    };
+    // Micro variazione casuale di intonazione (±4%) + leggero spostamento per G2
+    let owner_pitch = if owner == 0 { 1.0 } else { 1.12 };
+    let jitter = (0.96 + 0.08 * ((next_noise(&mut rng_state) + 1.0) * 0.5)) * owner_pitch;
+    let f_hi = 2350.0 * jitter;
+    let f_lo = 340.0 * jitter;
 
     for i in 0..count {
         let t = i as f32 / SAMPLE_RATE as f32;
@@ -649,6 +656,345 @@ fn synth_laser_burst(seed: u32, owner: u8) -> Vec<f32> {
 
         let sample = ((sibilant + whistle) * attack * tail_fade).clamp(-0.60, 0.60);
         out.push(sample);
+    }
+
+    out
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn synth_machine_gun_burst(seed: u32, owner: u8) -> Vec<f32> {
+    // Breve raffica secca tipo mitragliatrice pesante (3 colpi rapidi
+    // distanziati di ~28,3 ms = 85 ms / 3, così le raffiche multi-colpo si fondono in ritmo continuo)
+    let duration_s = 0.120_f32;
+    let count = (SAMPLE_RATE as f32 * duration_s) as usize;
+    let mut out = Vec::with_capacity(count);
+    let mut rng_state = (seed ^ 0x3D6A_91F7).max(1);
+
+    let owner_pitch = if owner == 0 { 0.94 } else { 1.0 };
+    let jitter = (0.94 + 0.12 * ((next_noise(&mut rng_state) + 1.0) * 0.5)) * owner_pitch;
+    let hit_times = [0.000_f32, 0.0283_f32, 0.0567_f32];
+    let hit_gains = [1.00_f32, 0.92_f32, 0.86_f32];
+
+    let mut phases_body = [0.0_f32; 3];
+    let mut phases_bolt = [0.0_f32; 3];
+    let mut lp_fast = 0.0_f32;
+    let mut lp_slow = 0.0_f32;
+    let mut hp_prev = 0.0_f32;
+
+    for i in 0..count {
+        let t = i as f32 / SAMPLE_RATE as f32;
+        let tail_fade = ((duration_s - t) / 0.018).clamp(0.0, 1.0);
+
+        let raw_n = next_noise(&mut rng_state);
+        // Rumore passa-banda per la detonazione secca + crepitio metallico ad alta frequenza
+        lp_fast += (raw_n - lp_fast) * 0.42;
+        lp_slow += (raw_n - lp_slow) * 0.065;
+        let bark_noise = lp_fast - lp_slow;
+        let snap_noise = (raw_n - hp_prev) * 0.55;
+        hp_prev = raw_n;
+
+        let mut acc = 0.0_f32;
+        for h in 0..3 {
+            let dt = t - hit_times[h];
+            if dt < 0.0 {
+                continue;
+            }
+            let atk = (dt / 0.0008).min(1.0);
+            let punch_env = (-dt * 72.0).exp();
+            let bark_env = (-dt * 48.0).exp();
+            let snap_env = (-dt * 155.0).exp();
+            let bolt_env = (-dt * 110.0).exp();
+
+            // Colpo percussivo grave di camera/otturatore (245 -> 68 Hz)
+            let f_body = (68.0 + 177.0 * (-dt * 85.0).exp()) * jitter;
+            phases_body[h] += std::f32::consts::TAU * f_body / SAMPLE_RATE as f32;
+            let body = phases_body[h].sin() * punch_env * 0.52;
+
+            // Clack metallico dell'otturatore della mitragliatrice
+            let f_bolt = (1380.0 + 520.0 * (-dt * 130.0).exp()) * jitter;
+            phases_bolt[h] += std::f32::consts::TAU * f_bolt / SAMPLE_RATE as f32;
+            let bolt = phases_bolt[h].sin() * bolt_env * 0.14;
+
+            // Esplosione secca + crack iniziale
+            let gunfire = bark_noise * bark_env * 0.95 + snap_noise * snap_env * 0.55;
+            acc += (body + bolt + gunfire) * atk * hit_gains[h];
+        }
+
+        let saturated = (acc * 1.15).tanh() * 0.58;
+        out.push((saturated * tail_fade).clamp(-0.60, 0.60));
+    }
+
+    out
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn synth_pistol_shot(seed: u32, owner: u8) -> Vec<f32> {
+    // Colpo di pistola secco e brillante: crack supersonico iniziale + pop di camera + breve coda
+    let duration_s = 0.150_f32;
+    let count = (SAMPLE_RATE as f32 * duration_s) as usize;
+    let mut out = Vec::with_capacity(count);
+    let mut rng_state = (seed ^ 0xA419_6C23).max(1);
+
+    let owner_pitch = if owner == 0 { 1.0 } else { 1.08 };
+    let jitter = (0.95 + 0.10 * ((next_noise(&mut rng_state) + 1.0) * 0.5)) * owner_pitch;
+    let mut phase_pop = 0.0_f32;
+    let mut phase_slide = 0.0_f32;
+    let mut lp_hi = 0.0_f32;
+    let mut lp_lo = 0.0_f32;
+    let mut lp_tail = 0.0_f32;
+    let mut hp_prev = 0.0_f32;
+
+    for i in 0..count {
+        let t = i as f32 / SAMPLE_RATE as f32;
+        let atk = (t / 0.0006).min(1.0);
+        let tail_fade = ((duration_s - t) / 0.025).clamp(0.0, 1.0);
+
+        // Pop compatto di camera (330 -> 85 Hz)
+        let f_pop = (85.0 + 245.0 * (-t * 72.0).exp()) * jitter;
+        phase_pop += std::f32::consts::TAU * f_pop / SAMPLE_RATE as f32;
+        let pop = phase_pop.sin() * (-t * 52.0).exp() * 0.52;
+
+        // Scatto metallico del carrello a +14 ms
+        let ts = (t - 0.014).max(0.0);
+        let slide_on = if t >= 0.014 { 1.0 } else { 0.0 };
+        let f_slide = (1850.0 + 420.0 * (-ts * 120.0).exp()) * jitter;
+        phase_slide += std::f32::consts::TAU * f_slide / SAMPLE_RATE as f32;
+        let slide = slide_on * phase_slide.sin() * (-ts * 95.0).exp() * 0.12;
+
+        // Crack secco + coda d'eco corta
+        let raw_n = next_noise(&mut rng_state);
+        lp_hi += (raw_n - lp_hi) * 0.56;
+        lp_lo += (raw_n - lp_lo) * 0.10;
+        lp_tail += (raw_n - lp_tail) * 0.18;
+        let crack = (raw_n - hp_prev) * 0.60;
+        hp_prev = raw_n;
+
+        let mid_bark = (lp_hi - lp_lo) * (-t * 44.0).exp() * 1.05;
+        let tail = lp_tail * (-t * 21.0).exp() * 0.34;
+        let raw = (pop + slide + mid_bark + crack * (-t * 140.0).exp() * 0.72 + tail) * atk;
+
+        let saturated = (raw * 1.20).tanh() * 0.62;
+        out.push((saturated * tail_fade).clamp(-0.64, 0.64));
+    }
+
+    out
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn synth_rifle_shot(seed: u32, owner: u8) -> Vec<f32> {
+    // Colpo di fucile pesante: boato profondo di canna + esplosione ampia + riverbero aperto lungo
+    let duration_s = 0.270_f32;
+    let count = (SAMPLE_RATE as f32 * duration_s) as usize;
+    let mut out = Vec::with_capacity(count);
+    let mut rng_state = (seed ^ 0x5E2C_8B41).max(1);
+
+    let owner_pitch = if owner == 0 { 1.0 } else { 1.06 };
+    let jitter = (0.95 + 0.10 * ((next_noise(&mut rng_state) + 1.0) * 0.5)) * owner_pitch;
+    let mut phase_boom = 0.0_f32;
+    let mut lp_bark = 0.0_f32;
+    let mut lp_tail1 = 0.0_f32;
+    let mut lp_tail2 = 0.0_f32;
+    let mut hp_prev = 0.0_f32;
+
+    for i in 0..count {
+        let t = i as f32 / SAMPLE_RATE as f32;
+        let atk = (t / 0.0009).min(1.0);
+        let tail_fade = ((duration_s - t) / 0.045).clamp(0.0, 1.0);
+
+        // Boato grave di canna (180 -> 42 Hz) con 2a armonica calda
+        let f_boom = (42.0 + 138.0 * (-t * 32.0).exp()) * jitter;
+        phase_boom += std::f32::consts::TAU * f_boom / SAMPLE_RATE as f32;
+        let boom = (phase_boom.sin() * 0.78 + (phase_boom * 2.0).sin() * 0.28)
+            * (-t * 19.0).exp()
+            * 0.65;
+
+        // Onda d'urto esplosiva + coda riverberante esterna
+        let raw_n = next_noise(&mut rng_state);
+        lp_bark += (raw_n - lp_bark) * 0.34;
+        lp_tail1 += (raw_n - lp_tail1) * 0.14;
+        lp_tail2 += (lp_tail1 - lp_tail2) * 0.09;
+        let crack = (raw_n - hp_prev) * 0.65;
+        hp_prev = raw_n;
+
+        let blast = lp_bark * (-t * 23.0).exp() * 1.10
+            + crack * (-t * 85.0).exp() * 0.68
+            + lp_tail2 * (-t * 9.5).exp() * 0.62;
+
+        let raw = (boom + blast) * atk;
+        let saturated = (raw * 1.25).tanh() * 0.66;
+        out.push((saturated * tail_fade).clamp(-0.68, 0.68));
+    }
+
+    out
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn synth_whistle_shot(seed: u32, owner: u8) -> Vec<f32> {
+    // Sibilo aerodinamico veloce tipo freccia/proiettile che taglia l'aria ("FIIIUUU")
+    let duration_s = 0.165_f32;
+    let count = (SAMPLE_RATE as f32 * duration_s) as usize;
+    let mut out = Vec::with_capacity(count);
+    let mut rng_state = (seed ^ 0x8F4B_1D93).max(1);
+
+    let owner_pitch = if owner == 0 { 1.0 } else { 1.14 };
+    let jitter = (0.96 + 0.08 * ((next_noise(&mut rng_state) + 1.0) * 0.5)) * owner_pitch;
+    let mut phase_w = 0.0_f32;
+    let mut lp_air = 0.0_f32;
+    let mut hp_prev = 0.0_f32;
+
+    for i in 0..count {
+        let t = i as f32 / SAMPLE_RATE as f32;
+        let p = t / duration_s;
+        let env = (t / 0.009).min(1.0) * (1.0 - p).powf(1.35);
+        let tail_fade = ((duration_s - t) / 0.018).clamp(0.0, 1.0);
+
+        // Fischio puro modulato da leggera turbolenza d'aria (3300 -> 920 Hz)
+        let flutter = 1.0 + 0.035 * (t * std::f32::consts::TAU * 46.0).sin();
+        let freq = (920.0 + 2380.0 * (-t * 14.5).exp()) * jitter * flutter;
+        phase_w += std::f32::consts::TAU * freq / SAMPLE_RATE as f32;
+        let tone = (phase_w.sin() * 0.72 + (phase_w * 1.5).sin() * 0.14) * 0.30;
+
+        // Taglio d'aria sibilante ad alta frequenza
+        let raw_n = next_noise(&mut rng_state);
+        let high_air = (raw_n - hp_prev) * 0.52;
+        hp_prev = raw_n;
+        lp_air += (high_air - lp_air) * (0.55 - 0.35 * p);
+        let whoosh = (high_air * 0.34 + lp_air * 0.65) * (0.45 + 0.55 * (-t * 12.0).exp());
+
+        let sample = ((tone + whoosh) * env * tail_fade).clamp(-0.58, 0.58);
+        out.push(sample);
+    }
+
+    out
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn synth_plasma_shot(seed: u32, owner: u8) -> Vec<f32> {
+    // Impulso energetico plasma sci-fi: scarica grave + modulazione FM elettrica
+    let duration_s = 0.165_f32;
+    let count = (SAMPLE_RATE as f32 * duration_s) as usize;
+    let mut out = Vec::with_capacity(count);
+    let mut rng_state = (seed ^ 0x2C91_E57B).max(1);
+
+    let owner_pitch = if owner == 0 { 1.0 } else { 1.12 };
+    let jitter = (0.96 + 0.08 * ((next_noise(&mut rng_state) + 1.0) * 0.5)) * owner_pitch;
+    let mut phase_c = 0.0_f32;
+    let mut phase_m = 0.0_f32;
+    let mut hp_prev = 0.0_f32;
+
+    for i in 0..count {
+        let t = i as f32 / SAMPLE_RATE as f32;
+        let atk = (t / 0.002).min(1.0);
+        let tail_fade = ((duration_s - t) / 0.022).clamp(0.0, 1.0);
+        let env = (-t * 18.0).exp();
+
+        let fc = (95.0 + 480.0 * (-t * 24.0).exp()) * jitter;
+        let fm = (118.0 + 85.0 * (-t * 16.0).exp()) * jitter;
+        phase_c += std::f32::consts::TAU * fc / SAMPLE_RATE as f32;
+        phase_m += std::f32::consts::TAU * fm / SAMPLE_RATE as f32;
+        let plasma = (phase_c + phase_m.sin() * 2.1 * env).sin() * env * 0.48;
+
+        let raw_n = next_noise(&mut rng_state);
+        let zap = (raw_n - hp_prev) * 0.50 * (-t * 42.0).exp() * 0.36;
+        hp_prev = raw_n;
+
+        let saturated = ((plasma + zap) * 1.15).tanh() * 0.58;
+        out.push((saturated * atk * tail_fade).clamp(-0.60, 0.60));
     }
 
     out

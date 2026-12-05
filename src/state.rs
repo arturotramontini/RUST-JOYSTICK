@@ -266,6 +266,86 @@ pub fn default_p2_device() -> ControlDevice {
     ControlDevice::Keyboard
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ShotSound {
+    Laser,
+    MachineGun,
+    Pistol,
+    Rifle,
+    Whistle,
+    Plasma,
+}
+
+impl ShotSound {
+    pub const ALL: [ShotSound; 6] = [
+        ShotSound::Laser,
+        ShotSound::MachineGun,
+        ShotSound::Pistol,
+        ShotSound::Rifle,
+        ShotSound::Whistle,
+        ShotSound::Plasma,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ShotSound::Laser => "Laser (tsium)",
+            ShotSound::MachineGun => "Mitragliatrice",
+            ShotSound::Pistol => "Pistola",
+            ShotSound::Rifle => "Fucile",
+            ShotSound::Whistle => "Sibilo",
+            ShotSound::Plasma => "Plasma",
+        }
+    }
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn default_p1_shot_sound() -> ShotSound {
+    ShotSound::Laser
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn default_p2_shot_sound() -> ShotSound {
+    ShotSound::MachineGun
+}
+
 //--------------------------------------
 //
 //
@@ -476,6 +556,14 @@ pub struct SavedState {
     pub show_outer_dome: bool,
     #[serde(default = "default_true")]
     pub show_barrier_dome: bool,
+    #[serde(default = "default_true")]
+    pub show_outer_wire: bool,
+    #[serde(default = "default_true")]
+    pub show_barrier_wire: bool,
+    #[serde(default = "default_true")]
+    pub cull_outer_wire_back: bool,
+    #[serde(default = "default_true")]
+    pub cull_barrier_wire_back: bool,
     #[serde(default)]
     pub ground_terrain: u8,
     #[serde(default = "default_true")]
@@ -492,6 +580,10 @@ pub struct SavedState {
     pub audio_enabled: bool,
     #[serde(default = "default_true")]
     pub audio_laser_enabled: bool,
+    #[serde(default = "default_p1_shot_sound")]
+    pub p1_shot_sound: ShotSound,
+    #[serde(default = "default_p2_shot_sound")]
+    pub p2_shot_sound: ShotSound,
     #[serde(default = "default_true")]
     pub audio_hit_enabled: bool,
     #[serde(default = "default_true")]
@@ -1452,6 +1544,7 @@ impl EnemyKind {
 }
 
 pub struct Enemy {
+    pub id: u64,
     pub kind: EnemyKind,
     pub pos: Vec3,
     pub vel: Vec3,
@@ -1585,7 +1678,7 @@ impl SimpleRng {
 //
 //blk
 //--------------------------------------
-pub fn spawn_enemy_on_dome(rng: &mut SimpleRng, target_pos: Vec3) -> Enemy {
+pub fn spawn_enemy_on_dome(rng: &mut SimpleRng, target_pos: Vec3, id: u64) -> Enemy {
     let kind = match rng.next_u64() % 3 {
         0 => EnemyKind::Scout,
         1 => EnemyKind::Striker,
@@ -1601,6 +1694,7 @@ pub fn spawn_enemy_on_dome(rng: &mut SimpleRng, target_pos: Vec3) -> Enemy {
     let speed = kind.speed();
     let dir = (target_pos - pos).normalize_or_zero();
     Enemy {
+        id,
         kind,
         pos,
         vel: dir * speed,
@@ -1688,17 +1782,67 @@ pub fn scan_pyramid_half_side(proj: f32, scan_scale: f32) -> f32 {
 //
 //blk
 //--------------------------------------
+/// Restituisce uno score di centratura (`0.0` = centro perfetto, `<= 1.0` = dentro la piramide)
+/// se il nemico rientra nella sezione quadrata di intercettazione del cannone.
+pub fn enemy_lock_score(
+    origin: Vec3,
+    dir: Vec3,
+    enemy: &Enemy,
+    scan_scale: f32,
+) -> Option<f32> {
+    let (right_d, up_d) = cannon_aim_basis(dir);
+    let to_enemy = enemy.pos - origin;
+    let proj = to_enemy.dot(dir);
+    if proj <= 0.1 {
+        return None;
+    }
+    let lx = to_enemy.dot(right_d).abs();
+    let ly = to_enemy.dot(up_d).abs();
+    let half_side = scan_pyramid_half_side(proj, scan_scale);
+    let eff_half = half_side + enemy.radius;
+    if lx <= eff_half && ly <= eff_half {
+        Some(lx.max(ly) / eff_half.max(1e-4))
+    } else {
+        None
+    }
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
 /// Verifica l'intercettazione nella sezione quadrata alla distanza `proj`, tenendo conto
-/// del raggio fisico del bersaglio (aggancia appena il corpo entra nella zona).
-pub fn find_locked_enemy(
+/// del raggio fisico del bersaglio (aggancia appena il corpo entra nella zona),
+/// escludendo opzionalmente un nemico già agganciato dall'altro cannone.
+pub fn find_locked_enemy_with_score(
     origin: Vec3,
     dir: Vec3,
     enemies: &[Enemy],
     scan_scale: f32,
-) -> Option<usize> {
+    exclude_id: Option<u64>,
+) -> Option<(usize, f32)> {
     let (right_d, up_d) = cannon_aim_basis(dir);
     let mut best: Option<(usize, f32)> = None;
     for (i, enemy) in enemies.iter().enumerate() {
+        if exclude_id == Some(enemy.id) {
+            continue;
+        }
         let to_enemy = enemy.pos - origin;
         let proj = to_enemy.dot(dir);
         if proj <= 0.1 {
@@ -1715,7 +1859,7 @@ pub fn find_locked_enemy(
             }
         }
     }
-    best.map(|(i, _)| i)
+    best
 }
 
 //--------------------------------------

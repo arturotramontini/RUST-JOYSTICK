@@ -3,7 +3,7 @@ use glam::Vec3;
 
 use crate::state::{
     ray_hit_dome, CameraState, ControlDevice, Enemy, EnemyKind, LaserShot, MatchPhase, PlayerState,
-    APP_VERSION, BARRIER_RADIUS, TARGET_FPS,
+    ShotSound, APP_VERSION, BARRIER_RADIUS, TARGET_FPS,
 };
 
 #[derive(Default)]
@@ -17,7 +17,7 @@ pub struct UiActions {
     pub toggle_pause_clicked: bool,
     pub test_shot_sound: bool,
     pub test_barrier_sound: bool,
-    pub test_laser_sound: bool,
+    pub test_laser_sound: Option<usize>,
     pub exit_action: Option<bool>,
     pub cancel_exit: bool,
 }
@@ -65,6 +65,10 @@ pub struct UiStateMut<'a> {
     pub show_arrow: &'a mut bool,
     pub show_outer_dome: &'a mut bool,
     pub show_barrier_dome: &'a mut bool,
+    pub show_outer_wire: &'a mut bool,
+    pub show_barrier_wire: &'a mut bool,
+    pub cull_outer_wire_back: &'a mut bool,
+    pub cull_barrier_wire_back: &'a mut bool,
     pub ground_terrain: &'a mut u8,
     pub show_enemy_droplines: &'a mut bool,
     pub depth_lighting_fog: &'a mut bool,
@@ -74,6 +78,7 @@ pub struct UiStateMut<'a> {
     pub audio_available: bool,
     pub audio_enabled: &'a mut bool,
     pub audio_laser_enabled: &'a mut bool,
+    pub player_shot_sound: &'a mut [ShotSound; 2],
     pub audio_hit_enabled: &'a mut bool,
     pub audio_barrier_enabled: &'a mut bool,
     pub audio_volume_pct: &'a mut f32,
@@ -222,23 +227,22 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                 ui.add_space(6.0);
 
-                // Riquadro Countdown / Partita (impostabile e minimizzabile)
+                // Riquadro Countdown / Partita (impostabile fino a 20000 s e minimizzabile)
                 let shown_secs = match state.match_phase {
                     MatchPhase::Idle => *state.match_duration_secs,
                     MatchPhase::Running => state.match_time_left.ceil().max(0.0) as u32,
                     MatchPhase::Finished => 0,
                 };
-                let mm = shown_secs / 60;
-                let ss = shown_secs % 60;
+                let shown_hms = format_hms(shown_secs);
                 let countdown_hdr = match state.match_phase {
                     MatchPhase::Idle if state.paused => {
-                        format!("Countdown — {:02}:{:02} (IN PAUSA)", mm, ss)
+                        format!("Countdown — {} (IN PAUSA)", shown_hms)
                     }
-                    MatchPhase::Idle => format!("Countdown — {:02}:{:02} (Pronto)", mm, ss),
+                    MatchPhase::Idle => format!("Countdown — {} (Pronto)", shown_hms),
                     MatchPhase::Running if state.paused => {
-                        format!("Countdown — {:02}:{:02} (IN PAUSA)", mm, ss)
+                        format!("Countdown — {} (IN PAUSA)", shown_hms)
                     }
-                    MatchPhase::Running => format!("Countdown — {:02}:{:02} (In corso)", mm, ss),
+                    MatchPhase::Running => format!("Countdown — {} (In corso)", shown_hms),
                     MatchPhase::Finished => String::from("Countdown — 00:00 (Terminato!)"),
                 };
                 let countdown_col = if state.paused && state.match_phase != MatchPhase::Finished {
@@ -268,9 +272,9 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         .default_open(true)
                         .show(ui, |ui| {
                             let big_clock = if state.paused && state.match_phase != MatchPhase::Finished {
-                                format!("{:02}:{:02}  ⏸ PAUSA", mm, ss)
+                                format!("{}  ⏸ PAUSA", shown_hms)
                             } else {
-                                format!("{:02}:{:02}", mm, ss)
+                                shown_hms.clone()
                             };
                             ui.label(
                                 egui::RichText::new(big_clock)
@@ -279,10 +283,11 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                     .color(countdown_col),
                             );
                             let el_s = state.match_elapsed_secs.max(0.0) as u32;
+                            let el_hms = format_hms(el_s);
                             let el_label = if state.paused && state.match_phase != MatchPhase::Finished {
-                                format!("Tempo di gioco: {:02}:{:02} (in pausa)", el_s / 60, el_s % 60)
+                                format!("Tempo di gioco: {} (in pausa)", el_hms)
                             } else {
-                                format!("Tempo di gioco: {:02}:{:02}", el_s / 60, el_s % 60)
+                                format!("Tempo di gioco: {}", el_hms)
                             };
                             ui.small(
                                 egui::RichText::new(el_label).color(
@@ -295,15 +300,21 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                             );
                             let mut dur = *state.match_duration_secs;
                             ui.add(
-                                egui::Slider::new(&mut dur, 10..=300)
+                                egui::Slider::new(&mut dur, 10..=20000)
+                                    .logarithmic(true)
                                     .text("Durata")
-                                    .suffix(" s")
-                                    .step_by(5.0),
+                                    .suffix(" s"),
                             );
                             *state.match_duration_secs = dur;
                             ui.horizontal(|ui| {
-                                for preset in [30_u32, 60, 120] {
-                                    if ui.small_button(format!("{}s", preset)).clicked() {
+                                for (preset, lbl) in [
+                                    (30_u32, "30s"),
+                                    (60, "60s"),
+                                    (120, "120s"),
+                                    (600, "10m"),
+                                    (3600, "1h"),
+                                ] {
+                                    if ui.small_button(lbl).clicked() {
                                         *state.match_duration_secs = preset;
                                     }
                                 }
@@ -584,6 +595,48 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                             .step_by(1.0),
                                     );
                                     ui.checkbox(state.audio_laser_enabled, "Emissione laser");
+                                    ui.add_enabled_ui(*state.audio_laser_enabled, |ui| {
+                                        for (slot, label, id_salt, col) in [
+                                            (
+                                                0usize,
+                                                "Suono G1:",
+                                                "shot_sound_p1",
+                                                egui::Color32::from_rgb(130, 235, 130),
+                                            ),
+                                            (
+                                                1usize,
+                                                "Suono G2:",
+                                                "shot_sound_p2",
+                                                egui::Color32::from_rgb(120, 225, 255),
+                                            ),
+                                        ] {
+                                            ui.horizontal(|ui| {
+                                                ui.add_space(10.0);
+                                                ui.label(egui::RichText::new(label).color(col));
+                                                let prev = state.player_shot_sound[slot];
+                                                egui::ComboBox::from_id_salt(id_salt)
+                                                    .selected_text(
+                                                        state.player_shot_sound[slot].label(),
+                                                    )
+                                                    .width(122.0)
+                                                    .show_ui(ui, |ui| {
+                                                        for opt in ShotSound::ALL {
+                                                            ui.selectable_value(
+                                                                &mut state.player_shot_sound[slot],
+                                                                opt,
+                                                                opt.label(),
+                                                            );
+                                                        }
+                                                    });
+                                                if state.player_shot_sound[slot] != prev {
+                                                    actions.test_laser_sound = Some(slot);
+                                                }
+                                                if ui.small_button("Test").clicked() {
+                                                    actions.test_laser_sound = Some(slot);
+                                                }
+                                            });
+                                        }
+                                    });
                                     ui.checkbox(state.audio_hit_enabled, "Bersaglio colpito");
                                     ui.checkbox(
                                         state.audio_barrier_enabled,
@@ -592,9 +645,6 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                 },
                             );
                             ui.horizontal(|ui| {
-                                if ui.small_button("Test laser").clicked() {
-                                    actions.test_laser_sound = true;
-                                }
                                 if ui.small_button("Test abbattimento").clicked() {
                                     actions.test_shot_sound = true;
                                 }
@@ -622,6 +672,26 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 ui.horizontal(|ui| {
                     ui.checkbox(state.show_outer_dome, "Cupola esterna");
                     ui.checkbox(state.show_barrier_dome, "Cupola protezione interna");
+                });
+                ui.horizontal(|ui| {
+                    ui.add_enabled(
+                        *state.show_outer_dome,
+                        egui::Checkbox::new(state.show_outer_wire, "Fili cupola est."),
+                    );
+                    ui.add_enabled(
+                        *state.show_outer_dome && *state.show_outer_wire,
+                        egui::Checkbox::new(state.cull_outer_wire_back, "Solo fronte est."),
+                    );
+                });
+                ui.horizontal(|ui| {
+                    ui.add_enabled(
+                        *state.show_barrier_dome,
+                        egui::Checkbox::new(state.show_barrier_wire, "Fili cupola int."),
+                    );
+                    ui.add_enabled(
+                        *state.show_barrier_dome && *state.show_barrier_wire,
+                        egui::Checkbox::new(state.cull_barrier_wire_back, "Solo fronte int."),
+                    );
                 });
                 ui.horizontal(|ui| {
                     ui.label("Terreno:");
@@ -1132,6 +1202,7 @@ pub fn draw_game_scores_overlay(
     match_elapsed_secs: f32,
     match_total_enemies: u32,
     enemies_remaining: u32,
+    match_end_enemies_remaining: u32,
     active_enemies: usize,
 ) {
     let eff_for = |slot: usize| -> f32 {
@@ -1188,9 +1259,10 @@ pub fn draw_game_scores_overlay(
                         }
                         MatchPhase::Running => {
                             let secs = match_time_left.ceil().max(0.0) as u32;
+                            let hms = format_hms(secs);
                             if paused {
                                 (
-                                    format!("TEMPO {:02}:{:02}  ⏸ PAUSA", secs / 60, secs % 60),
+                                    format!("TEMPO {}  ⏸ PAUSA", hms),
                                     egui::Color32::from_rgb(250, 200, 70),
                                 )
                             } else {
@@ -1201,19 +1273,20 @@ pub fn draw_game_scores_overlay(
                                 } else {
                                     egui::Color32::from_rgb(230, 240, 255)
                                 };
-                                (format!("TEMPO {:02}:{:02}", secs / 60, secs % 60), col)
+                                (format!("TEMPO {}", hms), col)
                             }
                         }
                         MatchPhase::Idle => {
                             let el_s = match_elapsed_secs.max(0.0) as u32;
+                            let hms = format_hms(el_s);
                             if paused {
                                 (
-                                    format!("GIOCO {:02}:{:02}  ⏸ PAUSA", el_s / 60, el_s % 60),
+                                    format!("GIOCO {}  ⏸ PAUSA", hms),
                                     egui::Color32::from_rgb(250, 200, 70),
                                 )
                             } else {
                                 (
-                                    format!("GIOCO {:02}:{:02}", el_s / 60, el_s % 60),
+                                    format!("GIOCO {}", hms),
                                     egui::Color32::from_rgb(200, 215, 235),
                                 )
                             }
@@ -1375,9 +1448,9 @@ pub fn draw_game_scores_overlay(
             _ => ("PARTITA TERMINATA", egui::Color32::WHITE),
         };
         let elapsed_tenths = (match_elapsed_secs.max(0.0) * 10.0).round() as u32;
-        let el_min = elapsed_tenths / 600;
-        let el_sec = (elapsed_tenths % 600) / 10;
+        let el_secs_total = elapsed_tenths / 10;
         let el_dec = elapsed_tenths % 10;
+        let el_hms_dec = format!("{}.{}", format_hms(el_secs_total), el_dec);
 
         let (frame_fill, frame_stroke) = if time_expired {
             (
@@ -1421,8 +1494,8 @@ pub fn draw_game_scores_overlay(
                                 ui.add_space(4.0);
                                 ui.label(
                                     egui::RichText::new(format!(
-                                        "Countdown esaurito ({} nemici ancora rimasti)",
-                                        enemies_remaining
+                                        "Countdown esaurito ({} nemici rimasti allo scadere)",
+                                        match_end_enemies_remaining
                                     ))
                                     .strong()
                                     .size(13.5)
@@ -1536,13 +1609,10 @@ pub fn draw_game_scores_overlay(
                             );
                             ui.add_space(3.0);
                             ui.label(
-                                egui::RichText::new(format!(
-                                    "Tempo impiegato: {:02}:{:02}.{}",
-                                    el_min, el_sec, el_dec
-                                ))
-                                .strong()
-                                .size(16.0)
-                                .color(egui::Color32::from_rgb(255, 220, 110)),
+                                egui::RichText::new(format!("Tempo impiegato: {}", el_hms_dec))
+                                    .strong()
+                                    .size(16.0)
+                                    .color(egui::Color32::from_rgb(255, 220, 110)),
                             );
                             ui.add_space(6.0);
                             if both_enabled {
@@ -2005,4 +2075,35 @@ pub fn draw_game_clock_overlay(
                     );
                 });
         });
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn format_hms(total_secs: u32) -> String {
+    if total_secs >= 3600 {
+        let h = total_secs / 3600;
+        let m = (total_secs % 3600) / 60;
+        let s = total_secs % 60;
+        format!("{:02}:{:02}:{:02}", h, m, s)
+    } else {
+        format!("{:02}:{:02}", total_secs / 60, total_secs % 60)
+    }
 }
