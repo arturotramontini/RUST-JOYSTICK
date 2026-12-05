@@ -313,8 +313,8 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                 ui.label("Nemici totali partita:");
                                 ui.add(
                                     egui::DragValue::new(state.match_total_enemies)
-                                        .range(1..=200)
-                                        .speed(0.5),
+                                        .range(1..=5000)
+                                        .speed(2.0),
                                 );
                             });
                             ui.horizontal(|ui| {
@@ -1123,7 +1123,7 @@ pub fn draw_game_scores_overlay(
     player_kills: [u32; 2],
     player_shots_fired: [u32; 2],
     player_misses: [u32; 2],
-    locked_badge_timer: [f32; 2],
+    locked_enemy_idx: [Option<usize>; 2],
     barrier_destroyed: u32,
     match_phase: MatchPhase,
     match_ended_by_timeout: bool,
@@ -1181,7 +1181,7 @@ pub fn draw_game_scores_overlay(
                                 )
                             } else {
                                 (
-                                    String::from("✓ PARTITA COMPLETATA"),
+                                    String::from("★ PARTITA COMPLETATA"),
                                     egui::Color32::from_rgb(100, 240, 120),
                                 )
                             }
@@ -1317,8 +1317,8 @@ pub fn draw_game_scores_overlay(
                 });
         });
 
-    // Due indicatori "LOCKED" separati in alto (G1 a sinistra del centro, G2 a destra del centro)
-    // con scritta rossa, bordo colore giocatore e sfondo colore giocatore traslucido
+    // Due indicatori "LOCKED" separati in basso (G1 a sinistra del centro, G2 a destra del centro)
+    // con spegnimento immediato allo sgancio/distruzione del bersaglio
     if !paused {
         let lock_badges = [
             (
@@ -1335,9 +1335,9 @@ pub fn draw_game_scores_overlay(
             ),
         ];
         for (slot, (id_name, x_off, border_col, bg_col)) in lock_badges.into_iter().enumerate() {
-            if player_enabled[slot] && locked_badge_timer[slot] > 0.0 {
+            if player_enabled[slot] && locked_enemy_idx[slot].is_some() {
                 egui::Area::new(egui::Id::new(id_name))
-                    .anchor(egui::Align2::CENTER_TOP, egui::vec2(x_off, 14.0))
+                    .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(x_off, -14.0))
                     .interactable(false)
                     .show(ctx, |ui| {
                         egui::Frame::NONE
@@ -1437,7 +1437,7 @@ pub fn draw_game_scores_overlay(
                                 );
                             } else {
                                 ui.label(
-                                    egui::RichText::new("✓  TUTTI I NEMICI ELIMINATI!")
+                                    egui::RichText::new("★  TUTTI I NEMICI ELIMINATI!  ★")
                                         .strong()
                                         .size(16.5)
                                         .color(egui::Color32::from_rgb(110, 245, 135)),

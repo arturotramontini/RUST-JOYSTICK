@@ -74,7 +74,6 @@ struct App {
     auto_fire_delay: [f32; 2],
     auto_sniffer_mult: [f32; 2],
     auto_prev_locked: [bool; 2],
-    locked_badge_timer: [f32; 2],
     burst_remaining: [u8; 2],
     player_enabled: [bool; 2],
     player_auto: [bool; 2],
@@ -235,7 +234,7 @@ impl App {
                     audio_barrier_enabled = saved.audio_barrier_enabled;
                     audio_volume_pct = saved.audio_volume_pct.clamp(0.0, 100.0);
                     match_duration_secs = saved.match_duration_secs.clamp(10, 300);
-                    match_total_enemies = saved.match_total_enemies.clamp(1, 200);
+                    match_total_enemies = saved.match_total_enemies.clamp(1, 5000);
                     max_concurrent_enemies = saved.max_concurrent_enemies.clamp(1, 100);
                     move_speed_pct = saved.move_speed_pct.clamp(10.0, 150.0);
                     rot_speed_pct = saved.rot_speed_pct.clamp(10.0, 150.0);
@@ -292,7 +291,6 @@ impl App {
             auto_fire_delay: [0.0, 0.0],
             auto_sniffer_mult: [0.25, 0.25],
             auto_prev_locked: [false, false],
-            locked_badge_timer: [0.0, 0.0],
             burst_remaining: [0, 0],
             player_enabled,
             player_auto,
@@ -748,7 +746,6 @@ impl App {
                 && (self.player_auto[slot] || self.player_devices[slot] != ControlDevice::None);
             if !slot_active {
                 self.burst_remaining[slot] = 0;
-                self.locked_badge_timer[slot] = 0.0;
                 continue;
             }
             let max_pitch = PlayerState::max_pitch_for(slot);
@@ -761,14 +758,9 @@ impl App {
             } else {
                 None
             };
-            if locked_idx.is_some() {
-                self.locked_badge_timer[slot] = 0.25;
-            } else {
-                self.locked_badge_timer[slot] = (self.locked_badge_timer[slot] - dt).max(0.0);
+            if locked_idx.is_none() && self.player_auto[slot] && self.auto_prev_locked[slot] {
                 // In modalità Automatico ricalcola volta per volta (0.1x..0.4x) la velocità sniffer al nuovo bersaglio
-                if self.player_auto[slot] && self.auto_prev_locked[slot] {
-                    self.auto_sniffer_mult[slot] = self.rng.range_f32(0.10, 0.40);
-                }
+                self.auto_sniffer_mult[slot] = self.rng.range_f32(0.10, 0.40);
             }
             self.auto_prev_locked[slot] = locked_idx.is_some();
 
@@ -1124,7 +1116,11 @@ impl App {
         if self.camera.roll.abs() > 1e-5 {
             view = Mat4::from_axis_angle(Vec3::Z, self.camera.roll) * view;
         }
-        let proj = Mat4::perspective_rh(60.0_f32.to_radians(), aspect, 0.05, 400.0);
+        let mut proj = Mat4::perspective_rh(60.0_f32.to_radians(), aspect, 0.05, 400.0);
+        if !self.camera.first_person {
+            // Sposta la scena 3D verso l'alto nella finestra per sfruttare meglio lo spazio superiore
+            proj = Mat4::from_translation(Vec3::new(0.0, 0.18, 0.0)) * proj;
+        }
         let view_proj = proj * view;
 
         let cam_uniform = CameraUniform {
@@ -1721,7 +1717,7 @@ impl App {
                     self.player_kills,
                     self.player_shots_fired,
                     self.player_misses,
-                    self.locked_badge_timer,
+                    locked_idx,
                     self.enemies_barrier_destroyed,
                     self.match_phase,
                     self.match_ended_by_timeout,
