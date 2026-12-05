@@ -46,6 +46,8 @@ struct MeshVertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) world_normal: vec3<f32>,
     @location(1) color: vec4<f32>,
+    @location(2) world_pos: vec3<f32>,
+    @location(3) emissive_flag: f32,
 };
 
 @vertex
@@ -76,6 +78,8 @@ fn vs_sphere(v: MeshVertexInput, inst: SphereInstance) -> MeshVertexOutput {
     out.clip_position = camera.view_proj * vec4<f32>(world_pos, 1.0);
     out.world_normal = normalize(rot_normal);
     out.color = inst.color;
+    out.world_pos = world_pos;
+    out.emissive_flag = select(0.0, 1.0, is_emissive);
     return out;
 }
 
@@ -87,6 +91,28 @@ fn fs_sphere(in: MeshVertexOutput) -> @location(0) vec4<f32> {
     let n = normalize(in.world_normal);
     let key = max(dot(n, key_dir), 0.0);
     let fill = max(dot(n, fill_dir), 0.0);
+
+    if (camera.camera_pos.w > 0.5) {
+        // Luce puntiforme dalla camera (attenuazione quadratica + riflesso speculare) + nebbia di profondità
+        let to_cam = camera.camera_pos.xyz - in.world_pos;
+        let dist = length(to_cam);
+        let view_dir = to_cam / max(dist, 0.001);
+        let att = 1.0 / (1.0 + 0.0018 * dist * dist);
+        let ndotv = max(dot(n, view_dir), 0.0);
+        let cam_diff = ndotv * att;
+        let spec = pow(ndotv, 18.0) * att;
+
+        var lit_rgb = in.color.rgb;
+        if (in.emissive_flag < 0.5) {
+            let shade = 0.36 + 0.24 * key + 0.10 * fill + 0.62 * cam_diff;
+            lit_rgb = in.color.rgb * shade + vec3<f32>(1.0, 0.97, 0.90) * (spec * 0.38);
+        }
+        let fog_t = clamp((dist - 14.0) / 88.0, 0.0, 0.62);
+        let eff_fog = fog_t * select(1.0, 0.35, in.emissive_flag > 0.5);
+        let fog_col = vec3<f32>(0.045, 0.095, 0.135);
+        return vec4<f32>(mix(lit_rgb, fog_col, eff_fog), in.color.a);
+    }
+
     let shade = 0.58 + 0.30 * key + 0.12 * fill;
     return vec4<f32>(in.color.rgb * shade, in.color.a);
 }
@@ -182,5 +208,7 @@ fn vs_cylinder(v: MeshVertexInput, inst: CylinderInstance) -> MeshVertexOutput {
     out.clip_position = camera.view_proj * vec4<f32>(world_pos, 1.0);
     out.world_normal = world_normal;
     out.color = vec4<f32>(face_rgb, inst.color.a);
+    out.world_pos = world_pos;
+    out.emissive_flag = select(0.0, 1.0, is_emissive);
     return out;
 }

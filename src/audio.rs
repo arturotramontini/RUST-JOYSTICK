@@ -10,6 +10,7 @@ const SAMPLE_RATE: u32 = 44_100;
 pub enum SoundEffect {
     EnemyShotDown,
     BarrierDisintegrate,
+    LaserBurst { owner: u8 },
 }
 
 pub struct AudioEngine {
@@ -114,6 +115,7 @@ impl AudioEngine {
                 }
             }
             SoundEffect::BarrierDisintegrate => synth_barrier_disintegrate(seed),
+            SoundEffect::LaserBurst { owner } => synth_laser_burst(seed, owner),
         };
         let vol = (volume_pct / 100.0).clamp(0.0, 1.0);
         sink.set_volume(vol);
@@ -448,6 +450,66 @@ fn synth_barrier_disintegrate(seed: u32) -> Vec<f32> {
             + raw_n * (-t * 8.0).exp() * 0.28;
 
         let sample = ((zap + noise_layer) * attack * tail_fade).clamp(-0.95, 0.95);
+        out.push(sample);
+    }
+
+    out
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn synth_laser_burst(seed: u32, owner: u8) -> Vec<f32> {
+    // Brevissimo sibilo "tsium" (~105 ms) per ogni singolo burst laser
+    let duration_s = 0.105_f32;
+    let count = (SAMPLE_RATE as f32 * duration_s) as usize;
+    let mut out = Vec::with_capacity(count);
+    let mut phase = 0.0_f32;
+    let mut rng_state = (seed ^ 0x71E9_2B5D).max(1);
+    let mut hp_prev = 0.0_f32;
+
+    // Micro variazione casuale di intonazione (±4%) + tono leggermente più acuto per G2
+    let jitter = 0.96 + 0.08 * ((next_noise(&mut rng_state) + 1.0) * 0.5);
+    let (f_hi, f_lo) = if owner == 0 {
+        (2350.0 * jitter, 340.0 * jitter)
+    } else {
+        (2850.0 * jitter, 430.0 * jitter)
+    };
+
+    for i in 0..count {
+        let t = i as f32 / SAMPLE_RATE as f32;
+        let attack = (t / 0.002).min(1.0);
+        let tail_fade = ((duration_s - t) / 0.014).clamp(0.0, 1.0);
+
+        // Parte "ts-": breve sibilo ad alta frequenza iniziale + leggero fruscio d'aria
+        let raw_n = next_noise(&mut rng_state);
+        let hiss = (raw_n - hp_prev) * 0.5;
+        hp_prev = raw_n;
+        let sibilant = hiss * ((-t * 95.0).exp() * 0.24 + (-t * 28.0).exp() * 0.09);
+
+        // Parte "-ium": rapido fischio laser discendente
+        let freq = f_lo + (f_hi - f_lo) * (-t * 32.0).exp();
+        phase += std::f32::consts::TAU * freq / SAMPLE_RATE as f32;
+        let whistle = (phase.sin() + 0.22 * (phase * 2.0).sin()) * (-t * 24.0).exp() * 0.26;
+
+        let sample = ((sibilant + whistle) * attack * tail_fade).clamp(-0.60, 0.60);
         out.push(sample);
     }
 

@@ -3,7 +3,7 @@ use glam::Vec3;
 
 use crate::state::{
     ray_hit_dome, CameraState, ControlDevice, Enemy, EnemyKind, LaserShot, MatchPhase, PlayerState,
-    APP_VERSION, BARRIER_RADIUS, MAX_ACTIVE_ENEMIES, TARGET_FPS,
+    APP_VERSION, BARRIER_RADIUS, TARGET_FPS,
 };
 
 #[derive(Default)]
@@ -14,8 +14,10 @@ pub struct UiActions {
     pub reset_scores_clicked: bool,
     pub start_match_clicked: bool,
     pub stop_match_clicked: bool,
+    pub toggle_pause_clicked: bool,
     pub test_shot_sound: bool,
     pub test_barrier_sound: bool,
+    pub test_laser_sound: bool,
     pub exit_action: Option<bool>,
     pub cancel_exit: bool,
 }
@@ -31,23 +33,37 @@ pub struct UiStateMut<'a> {
     pub camera: &'a CameraState,
     pub active_lasers: usize,
     pub enemies: &'a [Enemy],
+    pub player_enabled: &'a mut [bool; 2],
     pub player_devices: &'a mut [ControlDevice; 2],
     pub player_sight_on: &'a mut [bool; 2],
+    pub player_burst_count: &'a mut [u8; 2],
+    pub player_scan_scale: &'a mut [u8; 2],
     pub locked_enemy_idx: [Option<usize>; 2],
     pub player_scores: [u32; 2],
     pub player_kills: [u32; 2],
     pub match_phase: MatchPhase,
+    pub paused: bool,
     pub match_duration_secs: &'a mut u32,
     pub match_time_left: f32,
+    pub match_total_enemies: &'a mut u32,
+    pub max_concurrent_enemies: &'a mut u32,
+    pub enemies_remaining: u32,
     pub enemies_shot_down: u32,
     pub enemies_barrier_destroyed: u32,
     pub swap_sticks: &'a mut bool,
     pub invert_cannon_y: &'a mut bool,
+    pub rotate_turret_with_world: &'a mut bool,
     pub show_joystick_widget: &'a mut bool,
     pub show_grid: &'a mut bool,
     pub show_compass: &'a mut bool,
+    pub show_minimap: &'a mut bool,
     pub show_arrow: &'a mut bool,
     pub show_barrier_dome: &'a mut bool,
+    pub show_enemy_droplines: &'a mut bool,
+    pub depth_lighting_fog: &'a mut bool,
+    pub hide_scan_on_lock: &'a mut bool,
+    pub show_scan_tunnel: &'a mut bool,
+    pub show_scan_target_slice: &'a mut bool,
     pub audio_available: bool,
     pub audio_enabled: &'a mut bool,
     pub audio_volume_pct: &'a mut f32,
@@ -155,17 +171,24 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                 .reduce(f32::min)
                             {
                                 format!(
-                                    "Nemici: {}/{} (vicino: {:.1} m)",
+                                    "Nemici: {}/{} attivi | rimasti {}/{} (vicino: {:.1} m)",
                                     state.enemies.len(),
-                                    MAX_ACTIVE_ENEMIES,
+                                    *state.max_concurrent_enemies,
+                                    state.enemies_remaining,
+                                    *state.match_total_enemies,
                                     min_dist
                                 )
                             } else {
-                                format!("Nemici: 0/{} (in arrivo...)", MAX_ACTIVE_ENEMIES)
+                                format!(
+                                    "Nemici: 0/{} attivi | rimasti {}/{}",
+                                    *state.max_concurrent_enemies,
+                                    state.enemies_remaining,
+                                    *state.match_total_enemies
+                                )
                             };
                             ui.label(enemy_info);
                             ui.label(format!(
-                                "Totale abbattuti: {} | Barriera: {}",
+                                "Totale abbattuti: {} | Schiantati cupola interna: {}",
                                 state.enemies_shot_down, state.enemies_barrier_destroyed
                             ));
                             ui.add_space(4.0);
@@ -233,8 +256,39 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                             });
                             ui.add_space(4.0);
                             ui.horizontal(|ui| {
+                                ui.label("Nemici totali partita:");
+                                ui.add(
+                                    egui::DragValue::new(state.match_total_enemies)
+                                        .range(1..=200)
+                                        .speed(0.5),
+                                );
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Max nemici insieme:");
+                                ui.add(
+                                    egui::DragValue::new(state.max_concurrent_enemies)
+                                        .range(1..=24)
+                                        .speed(0.25),
+                                );
+                            });
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
                                 if ui.button("Avvia / Nuova partita").clicked() {
                                     actions.start_match_clicked = true;
+                                }
+                                let pause_label = if state.paused {
+                                    "Riprendi (P)"
+                                } else {
+                                    "Pausa (P)"
+                                };
+                                if ui
+                                    .add_enabled(
+                                        state.match_phase != MatchPhase::Finished,
+                                        egui::Button::new(pause_label),
+                                    )
+                                    .clicked()
+                                {
+                                    actions.toggle_pause_clicked = true;
                                 }
                                 if ui
                                     .add_enabled(
@@ -252,7 +306,10 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 ui.add_space(6.0);
 
                 // Riquadri Giocatore 1 (cannone inferiore) e Giocatore 2 (cannone superiore), minimizzabili
-                let leader: Option<usize> = if state.player_scores[0] > state.player_scores[1] {
+                let both_enabled = state.player_enabled[0] && state.player_enabled[1];
+                let leader: Option<usize> = if !both_enabled {
+                    None
+                } else if state.player_scores[0] > state.player_scores[1] {
                     Some(0)
                 } else if state.player_scores[1] > state.player_scores[0] {
                     Some(1)
@@ -262,12 +319,19 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                 for slot in 0..2 {
                     let other_dev = state.player_devices[1 - slot];
+                    let my_enabled = &mut state.player_enabled[slot];
                     let my_dev = &mut state.player_devices[slot];
                     let my_sight = &mut state.player_sight_on[slot];
+                    let my_burst = &mut state.player_burst_count[slot];
+                    let my_scan_scale = &mut state.player_scan_scale[slot];
                     let is_leader = leader == Some(slot);
                     let score = state.player_scores[slot];
                     let kills = state.player_kills[slot];
-                    let locked_e = state.locked_enemy_idx[slot].and_then(|i| state.enemies.get(i));
+                    let locked_e = if *my_enabled {
+                        state.locked_enemy_idx[slot].and_then(|i| state.enemies.get(i))
+                    } else {
+                        None
+                    };
                     let (title_prefix, accent_col, cannon_note) = if slot == 0 {
                         (
                             "Giocatore 1",
@@ -281,7 +345,14 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                             "Cannone sopra (alzo max 89°) · Laser ciano / Mirino ciano",
                         )
                     };
-                    let hdr_text = if is_leader {
+                    let hdr_col = if *my_enabled {
+                        accent_col
+                    } else {
+                        egui::Color32::from_rgb(130, 138, 150)
+                    };
+                    let hdr_text = if !*my_enabled {
+                        format!("{} — OFF", title_prefix)
+                    } else if is_leader {
                         format!(
                             "{} — {} pt ({})  ★ IN TESTA",
                             title_prefix,
@@ -296,7 +367,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         .fill(egui::Color32::from_rgb(20, 24, 33))
                         .show(ui, |ui| {
                             egui::CollapsingHeader::new(
-                                egui::RichText::new(hdr_text).strong().color(accent_col),
+                                egui::RichText::new(hdr_text).strong().color(hdr_col),
                             )
                             .id_salt(if slot == 0 {
                                 "player1_box"
@@ -305,61 +376,86 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                             })
                             .default_open(true)
                             .show(ui, |ui| {
-                                ui.small(cannon_note);
-                                ui.horizontal(|ui| {
-                                    ui.label("Dispositivo:");
-                                    egui::ComboBox::from_id_salt(if slot == 0 {
-                                        "p1_device_combo"
-                                    } else {
-                                        "p2_device_combo"
-                                    })
-                                    .selected_text(my_dev.label())
-                                    .show_ui(ui, |ui| {
-                                        for dev in ControlDevice::ALL {
-                                            let taken =
-                                                dev != ControlDevice::None && dev == other_dev;
-                                            let label = if taken {
-                                                format!(
-                                                    "{} (in uso da G{})",
-                                                    dev.label(),
-                                                    2 - slot
-                                                )
-                                            } else {
-                                                dev.label().to_string()
-                                            };
-                                            ui.add_enabled_ui(!taken, |ui| {
-                                                ui.selectable_value(my_dev, dev, label);
-                                            });
-                                        }
+                                ui.checkbox(my_enabled, "Giocatore attivo (On/Off)");
+                                let enabled_now = *my_enabled;
+                                ui.add_enabled_ui(enabled_now, |ui| {
+                                    ui.small(cannon_note);
+                                    ui.horizontal(|ui| {
+                                        ui.label("Dispositivo:");
+                                        egui::ComboBox::from_id_salt(if slot == 0 {
+                                            "p1_device_combo"
+                                        } else {
+                                            "p2_device_combo"
+                                        })
+                                        .selected_text(my_dev.label())
+                                        .show_ui(ui, |ui| {
+                                            for dev in ControlDevice::ALL {
+                                                let taken = dev != ControlDevice::None
+                                                    && dev == other_dev;
+                                                let label = if taken {
+                                                    format!(
+                                                        "{} (in uso da G{})",
+                                                        dev.label(),
+                                                        2 - slot
+                                                    )
+                                                } else {
+                                                    dev.label().to_string()
+                                                };
+                                                ui.add_enabled_ui(!taken, |ui| {
+                                                    ui.selectable_value(my_dev, dev, label);
+                                                });
+                                            }
+                                        });
                                     });
-                                });
-                                if *my_dev == ControlDevice::Joystick2 {
-                                    ui.small(
-                                        egui::RichText::new(
-                                            "Nota: dualsense-mac gestisce 1 pad; Joystick 2 pronto per estensione multi-pad.",
-                                        )
-                                        .color(egui::Color32::from_rgb(235, 180, 95)),
-                                    );
-                                }
-                                ui.horizontal(|ui| {
-                                    ui.label(format!("Punti: {} | Abbattuti: {}", score, kills));
-                                    if let Some(e) = locked_e {
-                                        ui.label(
-                                            egui::RichText::new(format!(
-                                                " LOCK: {} ({}) ",
-                                                e.kind.label(),
-                                                e.value
-                                            ))
-                                            .strong()
-                                            .color(egui::Color32::BLACK)
-                                            .background_color(accent_col),
+                                    if *my_dev == ControlDevice::Joystick2 {
+                                        ui.small(
+                                            egui::RichText::new(
+                                                "Nota: dualsense-mac gestisce 1 pad; Joystick 2 pronto per estensione multi-pad.",
+                                            )
+                                            .color(egui::Color32::from_rgb(235, 180, 95)),
                                         );
                                     }
+                                    ui.horizontal(|ui| {
+                                        ui.label(format!(
+                                            "Punti: {} | Abbattuti: {}",
+                                            score, kills
+                                        ));
+                                        if let Some(e) = locked_e {
+                                            ui.label(
+                                                egui::RichText::new(format!(
+                                                    " LOCK: {} ({}) ",
+                                                    e.kind.label(),
+                                                    e.value
+                                                ))
+                                                .strong()
+                                                .color(egui::Color32::BLACK)
+                                                .background_color(accent_col),
+                                            );
+                                        }
+                                    });
+                                    ui.add_enabled(
+                                        *my_dev != ControlDevice::None,
+                                        egui::Checkbox::new(my_sight, "Raggio mirino (On/Off)"),
+                                    );
+                                    ui.add_enabled_ui(*my_dev != ControlDevice::None, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.label("Colpi per sparo:");
+                                            for n in 1_u8..=6 {
+                                                ui.selectable_value(my_burst, n, format!("{n}"));
+                                            }
+                                        });
+                                        ui.horizontal(|ui| {
+                                            ui.label("Area intercettazione:");
+                                            for n in 1_u8..=4 {
+                                                ui.selectable_value(
+                                                    my_scan_scale,
+                                                    n,
+                                                    format!("x{n}"),
+                                                );
+                                            }
+                                        });
+                                    });
                                 });
-                                ui.add_enabled(
-                                    *my_dev != ControlDevice::None,
-                                    egui::Checkbox::new(my_sight, "Raggio mirino (On/Off)"),
-                                );
                             });
                         });
                     ui.add_space(4.0);
@@ -408,6 +504,9 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                     .step_by(1.0),
                             );
                             ui.horizontal(|ui| {
+                                if ui.small_button("Test laser").clicked() {
+                                    actions.test_laser_sound = true;
+                                }
                                 if ui.small_button("Test abbattimento").clicked() {
                                     actions.test_shot_sound = true;
                                 }
@@ -421,13 +520,34 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 ui.add_space(6.0);
                 ui.checkbox(state.swap_sticks, "Inverti stick (SX <-> DX)");
                 ui.checkbox(state.invert_cannon_y, "Inverti su/giù cannone (Stick DX)");
+                ui.checkbox(
+                    state.rotate_turret_with_world,
+                    "Gira mondo ruota anche torretta",
+                );
                 ui.checkbox(state.show_joystick_widget, "Mostra joystick");
                 ui.horizontal(|ui| {
                     ui.checkbox(state.show_grid, "Griglia");
                     ui.checkbox(state.show_compass, "Bussola");
+                    ui.checkbox(state.show_minimap, "Minimappa");
                     ui.checkbox(state.show_arrow, "Freccia");
                 });
                 ui.checkbox(state.show_barrier_dome, "Cupola protezione interna");
+                ui.checkbox(
+                    state.show_enemy_droplines,
+                    "Filo a piombo e ombra bersagli",
+                );
+                ui.checkbox(
+                    state.depth_lighting_fog,
+                    "Luce camera + nebbia profondità",
+                );
+                ui.checkbox(
+                    state.hide_scan_on_lock,
+                    "Nascondi piramide su bersaglio",
+                );
+                ui.horizontal(|ui| {
+                    ui.checkbox(state.show_scan_tunnel, "Sezioni tunnel (A)");
+                    ui.checkbox(state.show_scan_target_slice, "Sezione bersaglio (B)");
+                });
 
                 ui.add_space(4.0);
                 ui.add(
@@ -894,14 +1014,29 @@ pub fn draw_stylized_joystick(ui: &mut egui::Ui, st: &DualSenseState, connected:
 #[allow(clippy::too_many_arguments)]
 pub fn draw_game_scores_overlay(
     ctx: &egui::Context,
+    player_enabled: [bool; 2],
     player_devices: [ControlDevice; 2],
     player_scores: [u32; 2],
     player_kills: [u32; 2],
     barrier_destroyed: u32,
     match_phase: MatchPhase,
+    paused: bool,
     match_time_left: f32,
+    match_elapsed_secs: f32,
+    match_total_enemies: u32,
+    enemies_remaining: u32,
+    active_enemies: usize,
 ) {
-    let leader: Option<usize> = if player_scores[0] > player_scores[1] {
+    let both_enabled = player_enabled[0] && player_enabled[1];
+    let leader: Option<usize> = if !both_enabled {
+        if player_enabled[0] {
+            Some(0)
+        } else if player_enabled[1] {
+            Some(1)
+        } else {
+            None
+        }
+    } else if player_scores[0] > player_scores[1] {
         Some(0)
     } else if player_scores[1] > player_scores[0] {
         Some(1)
@@ -956,6 +1091,9 @@ pub fn draw_game_scores_overlay(
                         ),
                     ];
                     for slot in 0..2 {
+                        if !player_enabled[slot] {
+                            continue;
+                        }
                         let active = player_devices[slot] != ControlDevice::None;
                         let (tag, name_col, score_col) = palette[slot];
                         let row_name_col = if active {
@@ -990,7 +1128,7 @@ pub fn draw_game_scores_overlay(
                                     .size(11.5)
                                     .color(egui::Color32::from_rgb(170, 180, 195)),
                             );
-                            if leader == Some(slot) {
+                            if both_enabled && leader == Some(slot) {
                                 ui.label(
                                     egui::RichText::new(" ★ IN TESTA ")
                                         .strong()
@@ -1001,15 +1139,34 @@ pub fn draw_game_scores_overlay(
                             }
                         });
                     }
+                    ui.separator();
+                    let rem_col = if enemies_remaining == 0 {
+                        egui::Color32::from_rgb(100, 240, 120)
+                    } else {
+                        egui::Color32::from_rgb(255, 210, 95)
+                    };
                     ui.label(
-                        egui::RichText::new(format!("Barriera: {}", barrier_destroyed))
-                            .size(11.0)
-                            .color(egui::Color32::from_rgb(225, 165, 195)),
+                        egui::RichText::new(format!(
+                            "Nemici rimasti: {} / {}  (in cupola: {})",
+                            enemies_remaining, match_total_enemies, active_enemies
+                        ))
+                        .strong()
+                        .size(12.5)
+                        .color(rem_col),
+                    );
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Schiantati su cupola interna: {}",
+                            barrier_destroyed
+                        ))
+                        .strong()
+                        .size(12.5)
+                        .color(egui::Color32::from_rgb(245, 165, 200)),
                     );
                 });
         });
 
-    // Notifica grande del vincitore al centro della finestra GPU quando il countdown arriva a 0
+    // Notifica grande del vincitore al centro della finestra GPU (0 nemici o tempo scaduto)
     if match_phase == MatchPhase::Finished {
         let (headline, accent) = match leader {
             Some(0) => (
@@ -1023,51 +1180,149 @@ pub fn draw_game_scores_overlay(
             None => ("PAREGGIO!", egui::Color32::from_rgb(250, 205, 55)),
             _ => ("PARTITA TERMINATA", egui::Color32::WHITE),
         };
+        let elapsed_tenths = (match_elapsed_secs.max(0.0) * 10.0).round() as u32;
+        let el_min = elapsed_tenths / 600;
+        let el_sec = (elapsed_tenths % 600) / 10;
+        let el_dec = elapsed_tenths % 10;
 
         egui::Area::new(egui::Id::new("game_winner_banner"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .interactable(false)
             .show(ctx, |ui| {
                 egui::Frame::NONE
-                    .fill(egui::Color32::from_rgba_unmultiplied(8, 12, 20, 225))
-                    .stroke(egui::Stroke::new(2.2_f32, accent))
-                    .corner_radius(10.0)
-                    .inner_margin(egui::Margin::symmetric(28, 20))
+                    .fill(egui::Color32::from_rgba_unmultiplied(8, 12, 20, 235))
+                    .stroke(egui::Stroke::new(2.6_f32, accent))
+                    .corner_radius(12.0)
+                    .inner_margin(egui::Margin::symmetric(34, 24))
                     .show(ui, |ui| {
                         ui.vertical_centered(|ui| {
+                            let end_reason = if enemies_remaining == 0 {
+                                "TUTTI I NEMICI ELIMINATI!"
+                            } else {
+                                "TEMPO SCADUTO!"
+                            };
                             ui.label(
-                                egui::RichText::new("TEMPO SCADUTO!")
+                                egui::RichText::new(end_reason)
                                     .strong()
-                                    .size(16.0)
+                                    .size(19.0)
                                     .color(egui::Color32::from_rgb(250, 205, 55)),
                             );
                             ui.add_space(6.0);
                             ui.label(
                                 egui::RichText::new(headline)
                                     .strong()
-                                    .size(30.0)
+                                    .size(36.0)
                                     .color(accent),
                             );
-                            ui.add_space(10.0);
+                            ui.add_space(12.0);
                             ui.label(
                                 egui::RichText::new(format!(
-                                    "G1: {} pt ({} abb.)   —   G2: {} pt ({} abb.)",
-                                    player_scores[0],
-                                    player_kills[0],
-                                    player_scores[1],
-                                    player_kills[1]
+                                    "Nemici totali nella partita: {}",
+                                    match_total_enemies
                                 ))
                                 .strong()
-                                .size(16.0)
-                                .color(egui::Color32::WHITE),
+                                .size(21.0)
+                                .color(egui::Color32::from_rgb(225, 235, 250)),
+                            );
+                            ui.add_space(4.0);
+                            if let Some(w) = leader {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "Abbattuti dal vincitore (G{}): {} / {}  ({} pt)",
+                                        w + 1,
+                                        player_kills[w],
+                                        match_total_enemies,
+                                        player_scores[w]
+                                    ))
+                                    .strong()
+                                    .size(21.0)
+                                    .color(accent),
+                                );
+                            } else {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "Abbattuti — G1: {} ({} pt)  |  G2: {} ({} pt)",
+                                        player_kills[0],
+                                        player_scores[0],
+                                        player_kills[1],
+                                        player_scores[1]
+                                    ))
+                                    .strong()
+                                    .size(20.0)
+                                    .color(egui::Color32::WHITE),
+                                );
+                            }
+                            ui.add_space(4.0);
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "Schiantati su cupola interna: {}",
+                                    barrier_destroyed
+                                ))
+                                .strong()
+                                .size(20.0)
+                                .color(egui::Color32::from_rgb(245, 165, 200)),
+                            );
+                            ui.add_space(4.0);
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "Tempo impiegato: {:02}:{:02}.{}",
+                                    el_min, el_sec, el_dec
+                                ))
+                                .strong()
+                                .size(21.0)
+                                .color(egui::Color32::from_rgb(255, 220, 110)),
                             );
                             ui.add_space(8.0);
+                            if both_enabled {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "G1: {} pt ({} abb.)   —   G2: {} pt ({} abb.)",
+                                        player_scores[0],
+                                        player_kills[0],
+                                        player_scores[1],
+                                        player_kills[1]
+                                    ))
+                                    .size(16.0)
+                                    .color(egui::Color32::from_rgb(200, 212, 230)),
+                                );
+                            }
+                            ui.add_space(10.0);
                             ui.label(
                                 egui::RichText::new(
                                     "Premi \"Azzera punteggi\" o \"Avvia / Nuova partita\" per ricominciare",
                                 )
-                                .size(12.5)
+                                .size(14.0)
                                 .color(egui::Color32::from_rgb(175, 190, 210)),
+                            );
+                        });
+                    });
+            });
+    } else if paused {
+        let pause_accent = egui::Color32::from_rgb(250, 200, 70);
+        egui::Area::new(egui::Id::new("game_pause_banner"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .interactable(false)
+            .show(ctx, |ui| {
+                egui::Frame::NONE
+                    .fill(egui::Color32::from_rgba_unmultiplied(8, 12, 20, 225))
+                    .stroke(egui::Stroke::new(2.4_f32, pause_accent))
+                    .corner_radius(12.0)
+                    .inner_margin(egui::Margin::symmetric(34, 22))
+                    .show(ui, |ui| {
+                        ui.vertical_centered(|ui| {
+                            ui.label(
+                                egui::RichText::new("⏸  GIOCO IN PAUSA")
+                                    .strong()
+                                    .size(32.0)
+                                    .color(pause_accent),
+                            );
+                            ui.add_space(8.0);
+                            ui.label(
+                                egui::RichText::new(
+                                    "Premi P, Options (DualSense) o clicca \"Riprendi (P)\" per continuare",
+                                )
+                                .size(15.0)
+                                .color(egui::Color32::from_rgb(205, 215, 230)),
                             );
                         });
                     });
@@ -1100,6 +1355,7 @@ pub fn draw_game_minimap_overlay(
     ctx: &egui::Context,
     player: &PlayerState,
     camera_yaw: f32,
+    radar_angle: f32,
     enemies: &[Enemy],
     lasers: &[LaserShot],
     active_slots: [bool; 2],
@@ -1114,6 +1370,7 @@ pub fn draw_game_minimap_overlay(
                 ui,
                 player,
                 camera_yaw,
+                radar_angle,
                 enemies,
                 lasers,
                 active_slots,
@@ -1148,17 +1405,18 @@ pub fn draw_minimap_square(
     ui: &mut egui::Ui,
     player: &PlayerState,
     camera_yaw: f32,
+    radar_angle: f32,
     enemies: &[Enemy],
     lasers: &[LaserShot],
     active_slots: [bool; 2],
     locked_enemy_idx: [Option<usize>; 2],
     crosshair_world_pos: [Option<Vec3>; 2],
 ) {
-    let size = egui::vec2(256.0, 256.0);
+    let size = egui::vec2(320.0, 320.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let p = ui.painter();
     let center = rect.center();
-    let half = 80.0_f32;
+    let half = 100.0_f32;
 
     // Proiezione mondo (X, Z) -> minimappa ruotata solidalmente con camera_yaw
     let cos_y = camera_yaw.cos();
@@ -1216,7 +1474,7 @@ pub fn draw_minimap_square(
     );
 
     // Etichette cardinali N / E / S / O che ruotano attorno al piano
-    let lbl_font = egui::FontId::proportional(11.5);
+    let lbl_font = egui::FontId::proportional(12.5);
     p.text(
         world_to_map(0.0, -58.5),
         egui::Align2::CENTER_CENTER,
@@ -1258,6 +1516,33 @@ pub fn draw_minimap_square(
         egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(80, 215, 255, 130)),
     );
 
+    // Scia (alone fosforescente) + riga radar rotante (#00800080, 2 giri/sec)
+    const TRAIL_STEPS: usize = 14;
+    const TRAIL_ARC: f32 = 1.15; // ~66° di alone dietro la lancetta
+    let radar_world_r = 45.0_f32;
+    for i in 0..TRAIL_STEPS {
+        let f0 = i as f32 / TRAIL_STEPS as f32;
+        let f1 = (i + 1) as f32 / TRAIL_STEPS as f32;
+        let a0 = radar_angle - TRAIL_ARC * (1.0 - f0);
+        let a1 = radar_angle - TRAIL_ARC * (1.0 - f1);
+        let p0 = world_to_map(radar_world_r * a0.sin(), -radar_world_r * a0.cos());
+        let p1 = world_to_map(radar_world_r * a1.sin(), -radar_world_r * a1.cos());
+        let alpha = (f1 * f1 * 82.0) as u8;
+        p.add(egui::Shape::convex_polygon(
+            vec![center, p0, p1],
+            egui::Color32::from_rgba_unmultiplied(0, 128, 0, alpha),
+            egui::Stroke::NONE,
+        ));
+    }
+    let sweep_tip = world_to_map(
+        radar_world_r * radar_angle.sin(),
+        -radar_world_r * radar_angle.cos(),
+    );
+    p.line_segment(
+        [center, sweep_tip],
+        egui::Stroke::new(2.2_f32, egui::Color32::from_rgba_unmultiplied(0, 128, 0, 128)),
+    );
+
     // Burst dei raggi laser in volo (G1 rosso, G2 ciano)
     for laser in lasers {
         let laser_col = if laser.owner == 0 {
@@ -1273,35 +1558,68 @@ pub fn draw_minimap_square(
         p.circle_filled(p1, 2.0, laser_col);
     }
 
-    // Posizione dei nemici (colore/dimensione per categoria; cerchietto verde G1 / ciano G2 se agganciati)
+    // Bersagli nemici: appaiono solo quando intercettati dalla lancetta radar e sfumano fino al giro successivo
     for (idx, enemy) in enemies.iter().enumerate() {
-        let epos = world_to_map(enemy.pos.x.clamp(-50.0, 50.0), enemy.pos.z.clamp(-50.0, 50.0));
+        if enemy.radar_blip_alpha <= 0.02 {
+            continue;
+        }
+        let a = (enemy.radar_blip_alpha.clamp(0.0, 1.0) * 255.0) as u8;
+        let epos = world_to_map(
+            enemy.radar_blip_pos.x.clamp(-50.0, 50.0),
+            enemy.radar_blip_pos.z.clamp(-50.0, 50.0),
+        );
         let (r, g, b) = enemy.kind.minimap_rgb();
         let dot_r = match enemy.kind {
-            EnemyKind::Scout => 3.8,
-            EnemyKind::Striker => 4.5,
-            EnemyKind::Heavy => 5.3,
+            EnemyKind::Scout => 4.5,
+            EnemyKind::Striker => 5.3,
+            EnemyKind::Heavy => 6.2,
         };
+        // Breve bagliore di "ping" verde appena intercettato
+        if enemy.radar_blip_alpha > 0.72 {
+            let ping_t = (enemy.radar_blip_alpha - 0.72) / 0.28;
+            p.circle_stroke(
+                epos,
+                dot_r + (1.0 - ping_t) * 7.5 + 1.5,
+                egui::Stroke::new(
+                    1.3_f32,
+                    egui::Color32::from_rgba_unmultiplied(40, 230, 80, (ping_t * 190.0) as u8),
+                ),
+            );
+        }
         let locked_p1 = locked_enemy_idx[0] == Some(idx);
         let locked_p2 = locked_enemy_idx[1] == Some(idx);
         if locked_p1 {
             p.circle_stroke(
                 epos,
-                dot_r + 3.6,
-                egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(0, 240, 0)),
+                dot_r + 4.2,
+                egui::Stroke::new(
+                    1.7_f32,
+                    egui::Color32::from_rgba_unmultiplied(0, 240, 0, a),
+                ),
             );
         }
         if locked_p2 {
             p.circle_stroke(
                 epos,
-                dot_r + if locked_p1 { 6.2 } else { 3.6 },
-                egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(40, 235, 255)),
+                dot_r + if locked_p1 { 7.2 } else { 4.2 },
+                egui::Stroke::new(
+                    1.7_f32,
+                    egui::Color32::from_rgba_unmultiplied(40, 235, 255, a),
+                ),
             );
         }
         if locked_p1 || locked_p2 {
-            p.circle_filled(epos, dot_r + 0.4, egui::Color32::from_rgb(255, 245, 50));
+            p.circle_filled(
+                epos,
+                dot_r + 0.5,
+                egui::Color32::from_rgba_unmultiplied(255, 245, 50, a),
+            );
         } else {
-            p.circle_filled(epos, dot_r, egui::Color32::from_rgb(r, g, b));
+            p.circle_filled(
+                epos,
+                dot_r,
+                egui::Color32::from_rgba_unmultiplied(r, g, b, a),
+            );
         }
     }
 
@@ -1328,8 +1646,8 @@ pub fn draw_minimap_square(
                 player.pos.z - yaw.cos() * 45.0,
             )
         };
-        let cross_arm = 7.0_f32;
-        let cross_stroke = egui::Stroke::new(2.0_f32, cross_cols[slot]);
+        let cross_arm = 8.5_f32;
+        let cross_stroke = egui::Stroke::new(2.2_f32, cross_cols[slot]);
         p.line_segment(
             [
                 egui::pos2(aim_pos.x - cross_arm, aim_pos.y),

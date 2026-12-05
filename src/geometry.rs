@@ -1,7 +1,10 @@
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 
-use crate::state::PlayerState;
+use crate::state::{
+    cannon_aim_basis, scan_pyramid_half_side, DOME_HEIGHT_Y, DOME_RADIUS_XZ, ENEMY_LOCK_TAN,
+    PlayerState,
+};
 
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
@@ -820,4 +823,481 @@ pub fn build_enemy_cube() -> (Vec<MeshVertex>, Vec<u16>) {
     }
 
     (vertices, indices)
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn project_ray_onto_dome(origin: Vec3, ray_dir: Vec3) -> Vec3 {
+    let ox = origin.x / DOME_RADIUS_XZ;
+    let oy = origin.y / DOME_HEIGHT_Y;
+    let oz = origin.z / DOME_RADIUS_XZ;
+    let dx = ray_dir.x / DOME_RADIUS_XZ;
+    let dy = ray_dir.y / DOME_HEIGHT_Y;
+    let dz = ray_dir.z / DOME_RADIUS_XZ;
+
+    let a = (dx * dx + dy * dy + dz * dz).max(1e-8);
+    let b = 2.0 * (ox * dx + oy * dy + oz * dz);
+    let c = ox * ox + oy * oy + oz * oz - 1.0;
+    let disc = (b * b - 4.0 * a * c).max(0.0);
+    let t = ((-b + disc.sqrt()) / (2.0 * a)).max(0.1);
+
+    let mut hit = origin + ray_dir * t;
+    if hit.y < 0.0 {
+        let xz = Vec3::new(hit.x, 0.0, hit.z);
+        let xz_len = xz.length();
+        hit = if xz_len > 1e-4 {
+            xz * (DOME_RADIUS_XZ / xz_len)
+        } else {
+            Vec3::new(DOME_RADIUS_XZ, 0.0, 0.0)
+        };
+        hit.y = 0.04;
+    }
+
+    let normal = Vec3::new(
+        hit.x / (DOME_RADIUS_XZ * DOME_RADIUS_XZ),
+        hit.y / (DOME_HEIGHT_Y * DOME_HEIGHT_Y),
+        hit.z / (DOME_RADIUS_XZ * DOME_RADIUS_XZ),
+    )
+    .normalize_or_zero();
+    let p = hit - normal * 0.08;
+    Vec3::new(p.x, p.y.max(0.03), p.z)
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+/// Aggiunge il quadrato esplorativo (4 lati) curvo sulla cupola esterna con opacità dimezzata
+/// (alpha 24/255) e il solido piramidale traslucido dalla punta del cannone ai 4 lati del quadrato
+/// con opacità ancora più bassa (tinta simile al laser-mirino del giocatore).
+pub fn append_dome_scan_pyramid_square(
+    origin: Vec3,
+    dir: Vec3,
+    sight_col: [f32; 4],
+    scan_scale: f32,
+    fill_verts: &mut Vec<LineVertex>,
+    outline_verts: &mut Vec<LineVertex>,
+) {
+    const SIDES: usize = 4;
+    const SUBDIVS: usize = 4;
+    const SAMPLES: usize = SIDES * SUBDIVS;
+    const RING_FRACS: [f32; 3] = [0.34, 0.68, 1.0];
+
+    // Quadrato esplorativo sulla cupola: metà trasparenza rispetto a prima (24/255 vs 48/255)
+    let fill_col = [
+        sight_col[0] * 0.72,
+        sight_col[1] * 0.72,
+        sight_col[2] * 0.72,
+        24.0 / 255.0,
+    ];
+    let edge_col = [
+        sight_col[0] * 0.85,
+        sight_col[1] * 0.85,
+        sight_col[2] * 0.85,
+        48.0 / 255.0,
+    ];
+    // Facce laterali della piramide: trasparenza ancora più bassa (sfuma dal cannone verso la cupola)
+    let pyr_apex_col = [
+        sight_col[0] * 0.75,
+        sight_col[1] * 0.75,
+        sight_col[2] * 0.75,
+        12.0 / 255.0,
+    ];
+    let pyr_base_col = [
+        sight_col[0] * 0.72,
+        sight_col[1] * 0.72,
+        sight_col[2] * 0.72,
+        7.0 / 255.0,
+    ];
+    let pyr_edge_col = [
+        sight_col[0] * 0.80,
+        sight_col[1] * 0.80,
+        sight_col[2] * 0.80,
+        24.0 / 255.0,
+    ];
+
+    let (right_d, up_d) = cannon_aim_basis(dir);
+
+    // 4 vertici del quadrato orientati a 45°/135°/225°/315° (lati orizzontali e verticali)
+    let mut corners = [Vec3::ZERO; SIDES];
+    for (k, corner) in corners.iter_mut().enumerate() {
+        let angle = std::f32::consts::FRAC_PI_4 + (k as f32) * std::f32::consts::FRAC_PI_2;
+        *corner = right_d * angle.cos() + up_d * angle.sin();
+    }
+
+    let center_pt = project_ray_onto_dome(origin, dir);
+    let mut rings = [[Vec3::ZERO; SAMPLES]; RING_FRACS.len()];
+
+    for (ring, &frac) in rings.iter_mut().zip(RING_FRACS.iter()) {
+        for (i, slot_pt) in ring.iter_mut().enumerate() {
+            let side = i / SUBDIVS;
+            let sub = (i % SUBDIVS) as f32 / SUBDIVS as f32;
+            let offset_vec = corners[side].lerp(corners[(side + 1) % SIDES], sub);
+            let ray = (dir + offset_vec * (ENEMY_LOCK_TAN * scan_scale * frac)).normalize_or_zero();
+            *slot_pt = project_ray_onto_dome(origin, ray);
+        }
+    }
+
+    // Ventaglio interno dal centro al primo anello
+    for i in 0..SAMPLES {
+        let j = (i + 1) % SAMPLES;
+        for p in [center_pt, rings[0][i], rings[0][j]] {
+            fill_verts.push(LineVertex {
+                world_pos: p.to_array(),
+                color: fill_col,
+            });
+        }
+    }
+
+    // Fasce concentriche curve fino al bordo esterno del quadrato
+    for r_idx in 0..(RING_FRACS.len() - 1) {
+        for i in 0..SAMPLES {
+            let j = (i + 1) % SAMPLES;
+            let a = rings[r_idx][i];
+            let b = rings[r_idx + 1][i];
+            let c = rings[r_idx + 1][j];
+            let d = rings[r_idx][j];
+            for p in [a, b, c, a, c, d] {
+                fill_verts.push(LineVertex {
+                    world_pos: p.to_array(),
+                    color: fill_col,
+                });
+            }
+        }
+    }
+
+    // Solido piramidale: triangoli dalla punta del cannone a ciascun segmento del perimetro del quadrato
+    let outer = &rings[RING_FRACS.len() - 1];
+    for i in 0..SAMPLES {
+        let j = (i + 1) % SAMPLES;
+        fill_verts.push(LineVertex {
+            world_pos: origin.to_array(),
+            color: pyr_apex_col,
+        });
+        fill_verts.push(LineVertex {
+            world_pos: outer[i].to_array(),
+            color: pyr_base_col,
+        });
+        fill_verts.push(LineVertex {
+            world_pos: outer[j].to_array(),
+            color: pyr_base_col,
+        });
+    }
+
+    // Bordo perimetrale sottile del quadrato sulla cupola + 4 spigoli tenui della piramide
+    for i in 0..SAMPLES {
+        let j = (i + 1) % SAMPLES;
+        outline_verts.push(LineVertex {
+            world_pos: outer[i].to_array(),
+            color: edge_col,
+        });
+        outline_verts.push(LineVertex {
+            world_pos: outer[j].to_array(),
+            color: edge_col,
+        });
+    }
+    for k in 0..SIDES {
+        let corner_pt = outer[k * SUBDIVS];
+        outline_verts.push(LineVertex {
+            world_pos: origin.to_array(),
+            color: pyr_edge_col,
+        });
+        outline_verts.push(LineVertex {
+            world_pos: corner_pt.to_array(),
+            color: pyr_edge_col,
+        });
+    }
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+/// Disegna le cornici fisse ("tunnel" A) lungo la piramide di intercettazione ogni 10 m,
+/// mostrando l'ampiezza reale della zona di intercettazione alle varie profondità.
+pub fn append_scan_tunnel_frames(
+    origin: Vec3,
+    dir: Vec3,
+    max_dist: f32,
+    sight_col: [f32; 4],
+    scan_scale: f32,
+    outline_verts: &mut Vec<LineVertex>,
+) {
+    let (right_d, up_d) = cannon_aim_basis(dir);
+    let frame_col = [
+        sight_col[0] * 0.92,
+        sight_col[1] * 0.92,
+        sight_col[2] * 0.92,
+        92.0 / 255.0,
+    ];
+    for d in [5.0_f32, 10.0, 20.0, 30.0, 40.0] {
+        if d >= max_dist - 0.6 {
+            break;
+        }
+        let center = origin + dir * d;
+        let half = scan_pyramid_half_side(d, scan_scale);
+        let c = [
+            center + (right_d + up_d) * half,
+            center + (-right_d + up_d) * half,
+            center + (-right_d - up_d) * half,
+            center + (right_d - up_d) * half,
+        ];
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            outline_verts.push(LineVertex {
+                world_pos: c[i].to_array(),
+                color: frame_col,
+            });
+            outline_verts.push(LineVertex {
+                world_pos: c[j].to_array(),
+                color: frame_col,
+            });
+        }
+    }
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+/// Disegna la sezione quadrata esatta della zona di intercettazione (B) sul piano
+/// perpendicolare al cannone alla distanza del bersaglio, con crocetta centrale e tratto verso il nemico.
+pub fn append_scan_target_slice(
+    origin: Vec3,
+    dir: Vec3,
+    enemy_pos: Vec3,
+    is_locked: bool,
+    sight_col: [f32; 4],
+    scan_scale: f32,
+    outline_verts: &mut Vec<LineVertex>,
+) {
+    let to_enemy = enemy_pos - origin;
+    let proj = to_enemy.dot(dir);
+    if proj <= 0.1 {
+        return;
+    }
+    let (right_d, up_d) = cannon_aim_basis(dir);
+    let center = origin + dir * proj;
+    let half = scan_pyramid_half_side(proj, scan_scale);
+
+    let frame_col = if is_locked {
+        [1.0, 0.95, 0.35, 0.92]
+    } else {
+        [sight_col[0], sight_col[1], sight_col[2], 0.85]
+    };
+    let link_col = if is_locked {
+        [1.0, 0.95, 0.35, 0.45]
+    } else {
+        [sight_col[0], sight_col[1], sight_col[2], 0.42]
+    };
+
+    let c = [
+        center + (right_d + up_d) * half,
+        center + (-right_d + up_d) * half,
+        center + (-right_d - up_d) * half,
+        center + (right_d - up_d) * half,
+    ];
+    for i in 0..4 {
+        let j = (i + 1) % 4;
+        outline_verts.push(LineVertex {
+            world_pos: c[i].to_array(),
+            color: frame_col,
+        });
+        outline_verts.push(LineVertex {
+            world_pos: c[j].to_array(),
+            color: frame_col,
+        });
+    }
+
+    // Piccola crocetta al centro del piano di sezione + linea di riferimento verso il bersaglio
+    let tick = (half * 0.14).clamp(0.12, 0.45);
+    for (a, b) in [
+        (center - right_d * tick, center + right_d * tick),
+        (center - up_d * tick, center + up_d * tick),
+    ] {
+        outline_verts.push(LineVertex {
+            world_pos: a.to_array(),
+            color: frame_col,
+        });
+        outline_verts.push(LineVertex {
+            world_pos: b.to_array(),
+            color: frame_col,
+        });
+    }
+    outline_verts.push(LineVertex {
+        world_pos: center.to_array(),
+        color: link_col,
+    });
+    outline_verts.push(LineVertex {
+        world_pos: enemy_pos.to_array(),
+        color: link_col,
+    });
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+/// Disegna il filo a piombo verticale semitrasparente + cerchietto e ombra sul pavimento Y=0
+/// per facilitare la lettura immediata della posizione 3D di un bersaglio nella cupola.
+pub fn append_enemy_dropline(
+    pos: Vec3,
+    radius: f32,
+    tint: [f32; 3],
+    is_locked: bool,
+    fill_verts: &mut Vec<LineVertex>,
+    outline_verts: &mut Vec<LineVertex>,
+) {
+    let ground_y = 0.032_f32;
+    let top_y = (pos.y - radius * 0.9).max(ground_y);
+
+    // 1. Filo a piombo verticale semitrasparente (più nitido vicino al bersaglio, più tenue a terra)
+    let top_col = if is_locked {
+        [1.0, 0.94, 0.35, 0.58]
+    } else {
+        [tint[0], tint[1], tint[2], 0.42]
+    };
+    let bot_col = if is_locked {
+        [1.0, 0.90, 0.30, 0.28]
+    } else {
+        [tint[0], tint[1], tint[2], 0.18]
+    };
+    outline_verts.push(LineVertex {
+        world_pos: [pos.x, top_y, pos.z],
+        color: top_col,
+    });
+    outline_verts.push(LineVertex {
+        world_pos: [pos.x, ground_y, pos.z],
+        color: bot_col,
+    });
+
+    // 2. Ombra morbida radiale sul pavimento (leggermente più stretta man mano che il nemico è alto)
+    let alt_scale = 1.0 - (pos.y / 38.0).clamp(0.0, 0.42);
+    let shadow_r = (radius * 1.45 * alt_scale).max(0.32);
+    let ring_r = (radius * 1.25 * alt_scale).max(0.28);
+    let shadow_center = [pos.x, 0.025, pos.z];
+    let center_col = [0.02, 0.03, 0.05, 0.48];
+    let edge_shadow_col = [0.02, 0.03, 0.05, 0.04];
+
+    const SHADOW_SEGS: usize = 12;
+    for i in 0..SHADOW_SEGS {
+        let a0 = (i as f32 / SHADOW_SEGS as f32) * std::f32::consts::TAU;
+        let a1 = ((i + 1) as f32 / SHADOW_SEGS as f32) * std::f32::consts::TAU;
+        let p0 = [pos.x + a0.cos() * shadow_r, 0.025, pos.z + a0.sin() * shadow_r];
+        let p1 = [pos.x + a1.cos() * shadow_r, 0.025, pos.z + a1.sin() * shadow_r];
+        fill_verts.push(LineVertex {
+            world_pos: shadow_center,
+            color: center_col,
+        });
+        fill_verts.push(LineVertex {
+            world_pos: p0,
+            color: edge_shadow_col,
+        });
+        fill_verts.push(LineVertex {
+            world_pos: p1,
+            color: edge_shadow_col,
+        });
+    }
+
+    // 3. Cerchietto nitido a terra sul punto di proiezione (X, Z)
+    let ring_col = if is_locked {
+        [1.0, 0.92, 0.30, 0.72]
+    } else {
+        [tint[0], tint[1], tint[2], 0.52]
+    };
+    const RING_SEGS: usize = 16;
+    for i in 0..RING_SEGS {
+        let a0 = (i as f32 / RING_SEGS as f32) * std::f32::consts::TAU;
+        let a1 = ((i + 1) as f32 / RING_SEGS as f32) * std::f32::consts::TAU;
+        outline_verts.push(LineVertex {
+            world_pos: [pos.x + a0.cos() * ring_r, ground_y, pos.z + a0.sin() * ring_r],
+            color: ring_col,
+        });
+        outline_verts.push(LineVertex {
+            world_pos: [pos.x + a1.cos() * ring_r, ground_y, pos.z + a1.sin() * ring_r],
+            color: ring_col,
+        });
+    }
 }

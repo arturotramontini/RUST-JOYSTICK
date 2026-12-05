@@ -13,10 +13,10 @@ pub const PLAYER_RADIUS: f32 = 0.125;
 pub const PLAYER_HALF_HEIGHT: f32 = PLAYER_RADIUS * 0.5;
 pub const NOSE_RADIUS: f32 = 0.04;
 pub const NOSE_PROTRUSION: f32 = 0.32;
-// Altezza asse del cannone inferiore sopra il centro dello scafo + distanza al cannone superiore
+// Altezza asse del cannone inferiore sopra il centro dello scafo + distanza al cannone superiore (+40%)
 pub const NOSE_BASE_OFFSET_Y: f32 =
-    PLAYER_HALF_HEIGHT + NOSE_RADIUS * std::f32::consts::FRAC_1_SQRT_2 + 0.008;
-pub const CANNON_SPACING_Y: f32 = 0.35; // Distanza verticale tra cannone 1 (sotto) e 2 (sopra) a scala 1x
+    (PLAYER_HALF_HEIGHT + NOSE_RADIUS * std::f32::consts::FRAC_1_SQRT_2 + 0.008) * 1.40;
+pub const CANNON_SPACING_Y: f32 = 0.35 * 1.40; // Distanza verticale tra cannone 1 (sotto) e 2 (sopra) a scala 1x (+40%)
 pub const MAST_RADIUS: f32 = 0.024;
 pub const MIN_ZOOM_DIST: f32 = 0.5;
 pub const MAX_ZOOM_DIST: f32 = 130.0;
@@ -29,27 +29,29 @@ pub const BASE_MOVE_SPEED: f32 = 5.5;
 pub const SPRINT_MULT: f32 = 2.0;
 
 pub const MAX_ARROW_VERTICES: usize = 128;
-pub const MAX_OUTLINE_VERTICES: usize = 512;
+pub const MAX_OUTLINE_VERTICES: usize = 2048;
+pub const MAX_HEX_FILL_VERTICES: usize = 2048;
 pub const MAX_CYLINDER_INSTANCES: usize = 96;
-pub const MAX_DOT_INSTANCES: usize = 128;
+pub const MAX_DOT_INSTANCES: usize = 192;
+pub const MAX_ENEMY_INSTANCES: usize = 32;
 pub const MSAA_SAMPLE_COUNT: u32 = 4;
 
-// Parametri laser, nemici (6 attivi, 3 categorie), barriera protettiva e aggancio automatico
+// Parametri laser, nemici (3 categorie), barriera protettiva e aggancio automatico
 pub const LASER_SPEED: f32 = 38.0;
 pub const ENEMY_SPEED: f32 = 0.38; // velocità base di riferimento
 pub const MAX_ACTIVE_ENEMIES: usize = 6;
 pub const BARRIER_RADIUS: f32 = 4.5;
-pub const ENEMY_LOCK_TAN: f32 = 0.66; // ~33.4° (3x) -> ~30 m di raggio aggancio sulla cupola
-pub const ENEMY_LOCK_MIN_RADIUS: f32 = 10.5;
+pub const ENEMY_LOCK_TAN: f32 = 0.2475; // ~13.9° (base 2x) -> ~11 m di raggio diagonale quadrato/piramide sulla cupola
+pub const ENEMY_LOCK_MIN_HALF_SIDE: f32 = 1.90; // Semi-lato minimo vicino alla cupola interna (base 2x)
 pub const ENEMY_HIT_RADIUS: f32 = 0.95;
 
-// Mezza cupola schiacciata: diametro = 90% del lato del piano (90 m -> raggio 45 m)
+// Cupola esterna: diametro = 90% del lato del piano (90 m -> raggio 45 m), altezza 65% del raggio (~29.25 m)
 pub const DOME_RADIUS_XZ: f32 = 50.0 * 0.90;
-pub const DOME_HEIGHT_Y: f32 = DOME_RADIUS_XZ * 0.35;
+pub const DOME_HEIGHT_Y: f32 = DOME_RADIUS_XZ * 0.65;
 
 pub const MIN_PITCH_RAD: f32 = 3.0 * std::f32::consts::PI / 180.0;
 pub const MAX_PITCH_RAD: f32 = 98.0 * std::f32::consts::PI / 180.0;
-pub const MIN_NOSE_PITCH_RAD: f32 = 0.0;
+pub const MIN_NOSE_PITCH_RAD: f32 = -20.0 * std::f32::consts::PI / 180.0;
 pub const MAX_LOWER_CANNON_PITCH_RAD: f32 = 65.0 * std::f32::consts::PI / 180.0;
 pub const MAX_NOSE_PITCH_RAD: f32 = 89.0 * std::f32::consts::PI / 180.0;
 
@@ -312,6 +314,110 @@ pub fn default_match_duration_secs() -> u32 {
     60
 }
 
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn default_burst_count() -> u8 {
+    1
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn default_scan_scale() -> u8 {
+    1
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn default_match_total_enemies() -> u32 {
+    20
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+pub fn default_max_concurrent_enemies() -> u32 {
+    MAX_ACTIVE_ENEMIES as u32
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct WindowRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct SavedState {
     pub player_pos: [f32; 3],
@@ -326,6 +432,8 @@ pub struct SavedState {
     pub swap_sticks: bool,
     #[serde(default)]
     pub invert_cannon_y: bool,
+    #[serde(default)]
+    pub rotate_turret_with_world: bool,
     #[serde(default = "default_true")]
     pub show_joystick_widget: bool,
     #[serde(default = "default_true")]
@@ -333,7 +441,13 @@ pub struct SavedState {
     #[serde(default = "default_true")]
     pub show_compass: bool,
     #[serde(default = "default_true")]
+    pub show_minimap: bool,
+    #[serde(default = "default_true")]
     pub show_arrow: bool,
+    #[serde(default = "default_true")]
+    pub p1_enabled: bool,
+    #[serde(default = "default_true")]
+    pub p2_enabled: bool,
     #[serde(default = "default_true")]
     pub sight_laser_on: bool,
     #[serde(default = "default_true")]
@@ -342,14 +456,36 @@ pub struct SavedState {
     pub p1_device: ControlDevice,
     #[serde(default = "default_p2_device")]
     pub p2_device: ControlDevice,
+    #[serde(default = "default_burst_count")]
+    pub p1_burst_count: u8,
+    #[serde(default = "default_burst_count")]
+    pub p2_burst_count: u8,
+    #[serde(default = "default_scan_scale")]
+    pub p1_scan_scale: u8,
+    #[serde(default = "default_scan_scale")]
+    pub p2_scan_scale: u8,
     #[serde(default = "default_true")]
     pub show_barrier_dome: bool,
+    #[serde(default = "default_true")]
+    pub show_enemy_droplines: bool,
+    #[serde(default = "default_true")]
+    pub depth_lighting_fog: bool,
+    #[serde(default = "default_true")]
+    pub hide_scan_on_lock: bool,
+    #[serde(default = "default_true")]
+    pub show_scan_tunnel: bool,
+    #[serde(default = "default_true")]
+    pub show_scan_target_slice: bool,
     #[serde(default = "default_true")]
     pub audio_enabled: bool,
     #[serde(default = "default_audio_volume_pct")]
     pub audio_volume_pct: f32,
     #[serde(default = "default_match_duration_secs")]
     pub match_duration_secs: u32,
+    #[serde(default = "default_match_total_enemies")]
+    pub match_total_enemies: u32,
+    #[serde(default = "default_max_concurrent_enemies")]
+    pub max_concurrent_enemies: u32,
     #[serde(default = "default_speed_pct")]
     pub move_speed_pct: f32,
     #[serde(default = "default_speed_pct")]
@@ -364,6 +500,10 @@ pub struct SavedState {
     pub turret_scale: f32,
     #[serde(default)]
     pub gyro_aim: bool,
+    #[serde(default)]
+    pub game_window_rect: Option<WindowRect>,
+    #[serde(default)]
+    pub hud_window_rect: Option<WindowRect>,
 }
 
 #[derive(Default)]
@@ -381,6 +521,7 @@ pub struct InputState {
     pub fire_pressed: bool,
     pub fire_held: bool,
     pub mouse_left_down: bool,
+    pub mouse_fire_pressed: bool,
     pub mouse_middle_down: bool,
     pub mouse_right_down: bool,
     pub last_mouse_pos: Option<(f64, f64)>,
@@ -759,9 +900,180 @@ impl PlayerState {
     //
     //blk
     //--------------------------------------
-    pub fn mast_top(&self) -> Vec3 {
-        self.cannon_base(1) + Vec3::Y * (NOSE_RADIUS * 1.35 * self.scale)
+    pub fn mast_top_for(&self, top_slot: usize) -> Vec3 {
+        self.cannon_base(top_slot) + Vec3::Y * (NOSE_RADIUS * 1.35 * self.scale)
     }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    /// Verifica che le due canne (cannone inferiore e superiore) non si sovrappongano in 3D.
+    pub fn cannons_clear(yaw0: f32, pitch0: f32, yaw1: f32, pitch1: f32) -> bool {
+        let dir0 = Vec3::new(
+            yaw0.sin() * pitch0.cos(),
+            pitch0.sin(),
+            -yaw0.cos() * pitch0.cos(),
+        );
+        let dir1 = Vec3::new(
+            yaw1.sin() * pitch1.cos(),
+            pitch1.sin(),
+            -yaw1.cos() * pitch1.cos(),
+        );
+        let base0 = Vec3::new(0.0, NOSE_BASE_OFFSET_Y, 0.0);
+        let base1 = Vec3::new(0.0, NOSE_BASE_OFFSET_Y + CANNON_SPACING_Y, 0.0);
+        let rear = PLAYER_RADIUS + 0.04;
+        let front = PLAYER_RADIUS + NOSE_PROTRUSION;
+
+        let s0 = base0 - dir0 * rear;
+        let t0 = base0 + dir0 * front;
+        let s1 = base1 - dir1 * rear;
+        let t1 = base1 + dir1 * front;
+
+        let min_clear = NOSE_RADIUS * 2.0;
+        segment_segment_dist_sq(s0, t0, s1, t1) >= min_clear * min_clear
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    /// Applica il nuovo orientamento (yaw, pitch) al cannone `slot` impedendo la sovrapposizione con l'altro (se attivo).
+    pub fn apply_cannon_aim(
+        &mut self,
+        slot: usize,
+        target_yaw: f32,
+        target_pitch: f32,
+        other_enabled: bool,
+    ) {
+        let clamped_pitch = target_pitch.clamp(MIN_NOSE_PITCH_RAD, Self::max_pitch_for(slot));
+        let (final_yaw, final_pitch) = if !other_enabled {
+            (target_yaw, clamped_pitch)
+        } else {
+            let (old_yaw, old_pitch) = (self.cannon_yaw(slot), self.cannon_pitch(slot));
+            let (other_yaw, other_pitch) =
+                (self.cannon_yaw(1 - slot), self.cannon_pitch(1 - slot));
+
+            let is_clear = |y: f32, p: f32| {
+                if slot == 0 {
+                    Self::cannons_clear(y, p, other_yaw, other_pitch)
+                } else {
+                    Self::cannons_clear(other_yaw, other_pitch, y, p)
+                }
+            };
+
+            if is_clear(target_yaw, clamped_pitch) {
+                (target_yaw, clamped_pitch)
+            } else if is_clear(target_yaw, old_pitch) {
+                (target_yaw, old_pitch)
+            } else if is_clear(old_yaw, clamped_pitch) {
+                (old_yaw, clamped_pitch)
+            } else {
+                (old_yaw, old_pitch)
+            }
+        };
+
+        if slot == 0 {
+            self.facing_yaw = final_yaw;
+            self.nose_pitch = final_pitch;
+        } else {
+            self.cannon2_yaw = final_yaw;
+            self.cannon2_pitch = final_pitch;
+        }
+    }
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+fn segment_segment_dist_sq(p1: Vec3, q1: Vec3, p2: Vec3, q2: Vec3) -> f32 {
+    let d1 = q1 - p1;
+    let d2 = q2 - p2;
+    let r = p1 - p2;
+    let a = d1.dot(d1);
+    let e = d2.dot(d2);
+    let f = d2.dot(r);
+
+    let (s, t) = if a <= 1e-8 && e <= 1e-8 {
+        (0.0, 0.0)
+    } else if a <= 1e-8 {
+        (0.0, (f / e).clamp(0.0, 1.0))
+    } else {
+        let c = d1.dot(r);
+        if e <= 1e-8 {
+            ((-c / a).clamp(0.0, 1.0), 0.0)
+        } else {
+            let b = d1.dot(d2);
+            let denom = a * e - b * b;
+            let mut s = if denom != 0.0 {
+                ((b * f - c * e) / denom).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let mut t = (b * s + f) / e;
+            if t < 0.0 {
+                t = 0.0;
+                s = (-c / a).clamp(0.0, 1.0);
+            } else if t > 1.0 {
+                t = 1.0;
+                s = ((b - c) / a).clamp(0.0, 1.0);
+            }
+            (s, t)
+        }
+    };
+
+    let c1 = p1 + d1 * s;
+    let c2 = p2 + d2 * t;
+    (c1 - c2).length_squared()
 }
 
 pub struct CameraState {
@@ -1129,6 +1441,8 @@ pub struct Enemy {
     pub speed: f32,
     pub value: u32,
     pub spin_yaw: f32,
+    pub radar_blip_alpha: f32,
+    pub radar_blip_pos: Vec3,
 }
 
 pub struct BurstParticle {
@@ -1276,6 +1590,8 @@ pub fn spawn_enemy_on_dome(rng: &mut SimpleRng, target_pos: Vec3) -> Enemy {
         speed,
         value: kind.value(),
         spin_yaw: rng.range_f32(0.0, std::f32::consts::TAU),
+        radar_blip_alpha: 0.0,
+        radar_blip_pos: pos,
     }
 }
 
@@ -1299,7 +1615,70 @@ pub fn spawn_enemy_on_dome(rng: &mut SimpleRng, target_pos: Vec3) -> Enemy {
 //
 //blk
 //--------------------------------------
-pub fn find_locked_enemy(origin: Vec3, dir: Vec3, enemies: &[Enemy]) -> Option<usize> {
+/// Restituisce la base ortonormale `(right, up)` coerente con il quadrato/piramide di scansione.
+pub fn cannon_aim_basis(dir: Vec3) -> (Vec3, Vec3) {
+    let up_ref = if dir.y.abs() > 0.92 { Vec3::Z } else { Vec3::Y };
+    let right_d = dir.cross(up_ref).normalize_or_zero();
+    let up_d = right_d.cross(dir).normalize_or_zero();
+    (right_d, up_d)
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+/// Semi-lato della sezione quadrata di intercettazione alla distanza `proj`
+/// (con soglia minima ravvicinata così la zona non si restringe troppo vicino alla cupola interna).
+pub fn scan_pyramid_half_side(proj: f32, scan_scale: f32) -> f32 {
+    let pyr_half = proj * ENEMY_LOCK_TAN * std::f32::consts::FRAC_1_SQRT_2 * scan_scale;
+    pyr_half.max(ENEMY_LOCK_MIN_HALF_SIDE * scan_scale)
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+/// Verifica l'intercettazione nella sezione quadrata alla distanza `proj`, tenendo conto
+/// del raggio fisico del bersaglio (aggancia appena il corpo entra nella zona).
+pub fn find_locked_enemy(
+    origin: Vec3,
+    dir: Vec3,
+    enemies: &[Enemy],
+    scan_scale: f32,
+) -> Option<usize> {
+    let (right_d, up_d) = cannon_aim_basis(dir);
     let mut best: Option<(usize, f32)> = None;
     for (i, enemy) in enemies.iter().enumerate() {
         let to_enemy = enemy.pos - origin;
@@ -1307,13 +1686,55 @@ pub fn find_locked_enemy(origin: Vec3, dir: Vec3, enemies: &[Enemy]) -> Option<u
         if proj <= 0.1 {
             continue;
         }
-        let perp = (to_enemy - dir * proj).length();
-        let lock_r = (proj * ENEMY_LOCK_TAN).max(ENEMY_LOCK_MIN_RADIUS);
-        if perp <= lock_r {
-            let score = perp / proj.max(0.1);
+        let lx = to_enemy.dot(right_d).abs();
+        let ly = to_enemy.dot(up_d).abs();
+        let half_side = scan_pyramid_half_side(proj, scan_scale);
+        let eff_half = half_side + enemy.radius;
+        if lx <= eff_half && ly <= eff_half {
+            let score = lx.max(ly) / eff_half.max(1e-4);
             if best.is_none_or(|(_, best_score)| score < best_score) {
                 best = Some((i, score));
             }
+        }
+    }
+    best.map(|(i, _)| i)
+}
+
+//--------------------------------------
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//blk
+//--------------------------------------
+/// Trova il nemico davanti al cannone angolarmente più vicino all'asse di mira (per la sezione B).
+pub fn find_nearest_ahead_enemy(origin: Vec3, dir: Vec3, enemies: &[Enemy]) -> Option<usize> {
+    let (right_d, up_d) = cannon_aim_basis(dir);
+    let mut best: Option<(usize, f32)> = None;
+    for (i, enemy) in enemies.iter().enumerate() {
+        let to_enemy = enemy.pos - origin;
+        let proj = to_enemy.dot(dir);
+        if proj <= 0.1 {
+            continue;
+        }
+        let lx = to_enemy.dot(right_d).abs();
+        let ly = to_enemy.dot(up_d).abs();
+        let ang_score = lx.max(ly) / proj;
+        if best.is_none_or(|(_, best_score)| ang_score < best_score) {
+            best = Some((i, ang_score));
         }
     }
     best.map(|(i, _)| i)
