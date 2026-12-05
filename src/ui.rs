@@ -1060,10 +1060,17 @@ pub fn draw_game_scores_overlay(
                     if match_phase != MatchPhase::Idle {
                         let secs = match_time_left.ceil().max(0.0) as u32;
                         let (t_text, t_col) = if match_phase == MatchPhase::Finished {
-                            (
-                                String::from("TEMPO: 00:00 — FINE PARTITA"),
-                                egui::Color32::from_rgb(250, 205, 55),
-                            )
+                            if enemies_remaining > 0 {
+                                (
+                                    String::from("⏱ TEMPO SCADUTO!"),
+                                    egui::Color32::from_rgb(255, 80, 75),
+                                )
+                            } else {
+                                (
+                                    String::from("✓ PARTITA COMPLETATA"),
+                                    egui::Color32::from_rgb(100, 240, 120),
+                                )
+                            }
                         } else {
                             let col = if secs <= 5 {
                                 egui::Color32::from_rgb(255, 85, 85)
@@ -1168,6 +1175,7 @@ pub fn draw_game_scores_overlay(
 
     // Notifica grande del vincitore al centro della finestra GPU (0 nemici o tempo scaduto)
     if match_phase == MatchPhase::Finished {
+        let time_expired = enemies_remaining > 0;
         let (headline, accent) = match leader {
             Some(0) => (
                 "★ GIOCATORE 1 VINCE! ★",
@@ -1185,35 +1193,74 @@ pub fn draw_game_scores_overlay(
         let el_sec = (elapsed_tenths % 600) / 10;
         let el_dec = elapsed_tenths % 10;
 
+        let (frame_fill, frame_stroke) = if time_expired {
+            (
+                egui::Color32::from_rgba_unmultiplied(30, 10, 14, 242),
+                egui::Stroke::new(3.2_f32, egui::Color32::from_rgb(255, 72, 68)),
+            )
+        } else {
+            (
+                egui::Color32::from_rgba_unmultiplied(8, 12, 20, 235),
+                egui::Stroke::new(2.6_f32, accent),
+            )
+        };
+
         egui::Area::new(egui::Id::new("game_winner_banner"))
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .interactable(false)
             .show(ctx, |ui| {
                 egui::Frame::NONE
-                    .fill(egui::Color32::from_rgba_unmultiplied(8, 12, 20, 235))
-                    .stroke(egui::Stroke::new(2.6_f32, accent))
+                    .fill(frame_fill)
+                    .stroke(frame_stroke)
                     .corner_radius(12.0)
-                    .inner_margin(egui::Margin::symmetric(34, 24))
+                    .inner_margin(egui::Margin::symmetric(36, 24))
                     .show(ui, |ui| {
                         ui.vertical_centered(|ui| {
-                            let end_reason = if enemies_remaining == 0 {
-                                "TUTTI I NEMICI ELIMINATI!"
+                            if time_expired {
+                                egui::Frame::NONE
+                                    .fill(egui::Color32::from_rgb(215, 38, 42))
+                                    .corner_radius(8.0)
+                                    .inner_margin(egui::Margin::symmetric(20, 8))
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            egui::RichText::new("⏱  TEMPO SCADUTO!  ⏱")
+                                                .strong()
+                                                .size(34.0)
+                                                .color(egui::Color32::WHITE),
+                                        );
+                                    });
+                                ui.add_space(6.0);
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "Partita interrotta allo scadere del countdown ({} nemici ancora rimasti)",
+                                        enemies_remaining
+                                    ))
+                                    .strong()
+                                    .size(16.5)
+                                    .color(egui::Color32::from_rgb(255, 145, 130)),
+                                );
+                                ui.add_space(8.0);
+                                ui.label(
+                                    egui::RichText::new(headline)
+                                        .strong()
+                                        .size(30.0)
+                                        .color(accent),
+                                );
                             } else {
-                                "TEMPO SCADUTO!"
-                            };
-                            ui.label(
-                                egui::RichText::new(end_reason)
-                                    .strong()
-                                    .size(19.0)
-                                    .color(egui::Color32::from_rgb(250, 205, 55)),
-                            );
-                            ui.add_space(6.0);
-                            ui.label(
-                                egui::RichText::new(headline)
-                                    .strong()
-                                    .size(36.0)
-                                    .color(accent),
-                            );
+                                ui.label(
+                                    egui::RichText::new("✓  TUTTI I NEMICI ELIMINATI!")
+                                        .strong()
+                                        .size(21.0)
+                                        .color(egui::Color32::from_rgb(110, 245, 135)),
+                                );
+                                ui.add_space(6.0);
+                                ui.label(
+                                    egui::RichText::new(headline)
+                                        .strong()
+                                        .size(36.0)
+                                        .color(accent),
+                                );
+                            }
                             ui.add_space(12.0);
                             ui.label(
                                 egui::RichText::new(format!(
