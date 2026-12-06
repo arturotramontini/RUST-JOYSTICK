@@ -15,7 +15,7 @@ pub struct UiActions {
     pub start_match_clicked: bool,
     pub stop_match_clicked: bool,
     pub toggle_pause_clicked: bool,
-    pub test_shot_sound: bool,
+    pub test_shot_sound: Option<EnemyKind>,
     pub test_barrier_sound: bool,
     pub test_laser_sound: Option<usize>,
     pub exit_action: Option<bool>,
@@ -40,6 +40,7 @@ pub struct UiStateMut<'a> {
     pub player_sight_on: &'a mut [bool; 2],
     pub player_burst_count: &'a mut [u8; 2],
     pub player_scan_scale: &'a mut [u8; 2],
+    pub player_multishot: &'a mut [u8; 2],
     pub locked_enemy_idx: [Option<usize>; 2],
     pub player_scores: [u32; 2],
     pub player_kills: [u32; 2],
@@ -82,6 +83,8 @@ pub struct UiStateMut<'a> {
     pub audio_hit_enabled: &'a mut bool,
     pub audio_barrier_enabled: &'a mut bool,
     pub audio_volume_pct: &'a mut f32,
+    pub color_wheel_hsva: &'a mut [f32; 4],
+    pub color_wheel_hex: &'a mut String,
     pub show_help: &'a mut bool,
     pub show_exit_confirm: bool,
     pub move_speed_pct: &'a mut f32,
@@ -391,6 +394,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     let my_sight = &mut state.player_sight_on[slot];
                     let my_burst = &mut state.player_burst_count[slot];
                     let my_scan_scale = &mut state.player_scan_scale[slot];
+                    let my_multishot = &mut state.player_multishot[slot];
                     let is_leader = leader == Some(slot);
                     let score = state.player_scores[slot];
                     let kills = state.player_kills[slot];
@@ -543,6 +547,28 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                                 );
                                             }
                                         });
+                                        ui.horizontal(|ui| {
+                                            ui.label("Multisparo:");
+                                            ui.add(
+                                                egui::DragValue::new(my_multishot)
+                                                    .range(0..=100)
+                                                    .speed(0.2),
+                                            );
+                                            if *my_multishot > 0 {
+                                                ui.small(
+                                                    egui::RichText::new(format!(
+                                                        "({} bersagli nel cono dal più vicino)",
+                                                        *my_multishot
+                                                    ))
+                                                    .color(egui::Color32::from_rgb(160, 215, 175)),
+                                                );
+                                            } else {
+                                                ui.small(
+                                                    egui::RichText::new("(0 = OFF)")
+                                                        .color(egui::Color32::from_rgb(145, 155, 170)),
+                                                );
+                                            }
+                                        });
                                     });
                                 });
                             });
@@ -645,15 +671,29 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                 },
                             );
                             ui.horizontal(|ui| {
-                                if ui.small_button("Test abbattimento").clicked() {
-                                    actions.test_shot_sound = true;
+                                ui.label("Test colpiti:");
+                                if ui.small_button("Corazzato (grave)").clicked() {
+                                    actions.test_shot_sound = Some(EnemyKind::Heavy);
                                 }
+                                if ui.small_button("Caccia (medio)").clicked() {
+                                    actions.test_shot_sound = Some(EnemyKind::Striker);
+                                }
+                                if ui.small_button("Sonda (acuto)").clicked() {
+                                    actions.test_shot_sound = Some(EnemyKind::Scout);
+                                }
+                            });
+                            ui.horizontal(|ui| {
                                 if ui.small_button("Test barriera").clicked() {
                                     actions.test_barrier_sound = true;
                                 }
                             });
                         });
                     });
+
+                ui.add_space(6.0);
+
+                // Riquadro 3: Ruota Colore interattiva con codice RGBA #rrggbbaa
+                draw_color_wheel_box(ui, state.color_wheel_hsva, state.color_wheel_hex);
 
                 ui.add_space(6.0);
                 ui.checkbox(state.swap_sticks, "Inverti stick (SX <-> DX)");
@@ -714,7 +754,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 );
                 ui.checkbox(
                     state.hide_scan_on_lock,
-                    "Nascondi piramide su bersaglio",
+                    "Nascondi piramide",
                 );
                 ui.horizontal(|ui| {
                     ui.checkbox(state.show_scan_tunnel, "Sezioni tunnel (A)");
@@ -1708,6 +1748,9 @@ pub fn draw_game_minimap_overlay(
     lasers: &[LaserShot],
     active_slots: [bool; 2],
     locked_enemy_idx: [Option<usize>; 2],
+    centered_enemy_idx: [Option<usize>; 2],
+    in_pyramid_mask: &[u8],
+    multishot_cand_mask: &[u8],
     crosshair_world_pos: [Option<Vec3>; 2],
 ) {
     egui::Area::new(egui::Id::new("game_minimap_overlay"))
@@ -1723,6 +1766,9 @@ pub fn draw_game_minimap_overlay(
                 lasers,
                 active_slots,
                 locked_enemy_idx,
+                centered_enemy_idx,
+                in_pyramid_mask,
+                multishot_cand_mask,
                 crosshair_world_pos,
             );
         });
@@ -1758,6 +1804,9 @@ pub fn draw_minimap_square(
     lasers: &[LaserShot],
     active_slots: [bool; 2],
     locked_enemy_idx: [Option<usize>; 2],
+    centered_enemy_idx: [Option<usize>; 2],
+    in_pyramid_mask: &[u8],
+    multishot_cand_mask: &[u8],
     crosshair_world_pos: [Option<Vec3>; 2],
 ) {
     let size = egui::vec2(320.0, 320.0);
@@ -1936,31 +1985,85 @@ pub fn draw_minimap_square(
         }
         let locked_p1 = locked_enemy_idx[0] == Some(idx);
         let locked_p2 = locked_enemy_idx[1] == Some(idx);
-        if locked_p1 {
-            p.circle_stroke(
-                epos,
-                dot_r + 4.2,
-                egui::Stroke::new(
-                    1.7_f32,
-                    egui::Color32::from_rgba_unmultiplied(0, 240, 0, a),
-                ),
-            );
-        }
-        if locked_p2 {
-            p.circle_stroke(
-                epos,
-                dot_r + if locked_p1 { 7.2 } else { 4.2 },
-                egui::Stroke::new(
-                    1.7_f32,
-                    egui::Color32::from_rgba_unmultiplied(40, 235, 255, a),
-                ),
-            );
-        }
+        let is_centered = centered_enemy_idx[0] == Some(idx) || centered_enemy_idx[1] == Some(idx);
+        let mask = in_pyramid_mask.get(idx).copied().unwrap_or(0);
+        let cand_mask = multishot_cand_mask.get(idx).copied().unwrap_or(0);
+        let in_p1 = (mask & 1) != 0;
+        let in_p2 = (mask & 2) != 0;
+        let cand_p1 = (cand_mask & 1) != 0;
+        let cand_p2 = (cand_mask & 2) != 0;
+
         if locked_p1 || locked_p2 {
+            // Bersaglio primario: cerchio + 4 tacche (#FF0000FF se centrato dal laser-mirino, altrimenti colore giocatore)
+            let (pr, pg, pb, tr, tg, tb) = if is_centered {
+                (255_u8, 0_u8, 0_u8, 255_u8, 0_u8, 0_u8)
+            } else if locked_p1 {
+                (0_u8, 250_u8, 0_u8, 210_u8, 255_u8, 210_u8)
+            } else {
+                (40_u8, 240_u8, 255_u8, 210_u8, 250_u8, 255_u8)
+            };
+            let ring_r = dot_r + 4.5;
+            p.circle_stroke(
+                epos,
+                ring_r,
+                egui::Stroke::new(2.0_f32, egui::Color32::from_rgba_unmultiplied(pr, pg, pb, a)),
+            );
+            let tick_stroke = egui::Stroke::new(
+                1.5_f32,
+                egui::Color32::from_rgba_unmultiplied(tr, tg, tb, a),
+            );
+            let t_in = ring_r - 1.5;
+            let t_out = ring_r + 3.0;
+            for (dx, dy) in [(1.0_f32, 0.0_f32), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                p.line_segment(
+                    [
+                        egui::pos2(epos.x + dx * t_in, epos.y + dy * t_in),
+                        egui::pos2(epos.x + dx * t_out, epos.y + dy * t_out),
+                    ],
+                    tick_stroke,
+                );
+            }
+            let (br, bg, bb) = enemy.kind.minimap_captured_rgb(true);
             p.circle_filled(
                 epos,
-                dot_r + 0.5,
-                egui::Color32::from_rgba_unmultiplied(255, 245, 50, a),
+                dot_r + 1.0,
+                egui::Color32::from_rgba_unmultiplied(br, bg, bb, a),
+            );
+            p.circle_filled(
+                epos,
+                1.8,
+                egui::Color32::from_rgba_unmultiplied(255, 255, 255, a),
+            );
+        } else if in_p1 || in_p2 {
+            // Bersaglio dentro la piramide: colore normale più luminoso; singolo cerchio se potenziale obiettivo multisparo
+            if cand_p1 || cand_p2 {
+                let cand_a = (a as f32 * 0.85) as u8;
+                if cand_p1 {
+                    p.circle_stroke(
+                        epos,
+                        dot_r + 3.2,
+                        egui::Stroke::new(
+                            1.2_f32,
+                            egui::Color32::from_rgba_unmultiplied(0, 240, 0, cand_a),
+                        ),
+                    );
+                }
+                if cand_p2 {
+                    p.circle_stroke(
+                        epos,
+                        dot_r + if cand_p1 { 5.4 } else { 3.2 },
+                        egui::Stroke::new(
+                            1.2_f32,
+                            egui::Color32::from_rgba_unmultiplied(40, 235, 255, cand_a),
+                        ),
+                    );
+                }
+            }
+            let (br, bg, bb) = enemy.kind.minimap_captured_rgb(false);
+            p.circle_filled(
+                epos,
+                dot_r + 0.3,
+                egui::Color32::from_rgba_unmultiplied(br, bg, bb, a),
             );
         } else {
             p.circle_filled(
@@ -2106,4 +2209,330 @@ fn format_hms(total_secs: u32) -> String {
     } else {
         format!("{:02}:{:02}", total_secs / 60, total_secs % 60)
     }
+}
+
+//--------------------------------------
+//
+//blk
+//--------------------------------------
+fn hsv_to_rgb_u8(h: f32, s: f32, v: f32) -> (u8, u8, u8) {
+    let h = h.rem_euclid(1.0);
+    let s = s.clamp(0.0, 1.0);
+    let v = v.clamp(0.0, 1.0);
+    let i = (h * 6.0).floor() as i32;
+    let f = h * 6.0 - i as f32;
+    let p = v * (1.0 - s);
+    let q = v * (1.0 - f * s);
+    let t = v * (1.0 - (1.0 - f) * s);
+    let (r, g, b) = match i.rem_euclid(6) {
+        0 => (v, t, p),
+        1 => (q, v, p),
+        2 => (p, v, t),
+        3 => (p, q, v),
+        4 => (t, p, v),
+        _ => (v, p, q),
+    };
+    (
+        (r * 255.0).round().clamp(0.0, 255.0) as u8,
+        (g * 255.0).round().clamp(0.0, 255.0) as u8,
+        (b * 255.0).round().clamp(0.0, 255.0) as u8,
+    )
+}
+
+fn rgb_u8_to_hsv(r: u8, g: u8, b: u8, fallback_h: f32) -> (f32, f32, f32) {
+    let rf = r as f32 / 255.0;
+    let gf = g as f32 / 255.0;
+    let bf = b as f32 / 255.0;
+    let max = rf.max(gf).max(bf);
+    let min = rf.min(gf).min(bf);
+    let d = max - min;
+    let v = max;
+    let s = if max > 1e-6 { d / max } else { 0.0 };
+    let h = if d <= 1e-6 {
+        fallback_h
+    } else if (max - rf).abs() <= 1e-6 {
+        ((gf - bf) / d).rem_euclid(6.0) / 6.0
+    } else if (max - gf).abs() <= 1e-6 {
+        ((bf - rf) / d + 2.0) / 6.0
+    } else {
+        ((rf - gf) / d + 4.0) / 6.0
+    };
+    (h.rem_euclid(1.0), s.clamp(0.0, 1.0), v.clamp(0.0, 1.0))
+}
+
+fn parse_rgba_hex(raw: &str) -> Option<(u8, u8, u8, u8)> {
+    let s = raw.trim().trim_start_matches('#');
+    match s.len() {
+        6 => {
+            let r = u8::from_str_radix(&s[0..2], 16).ok()?;
+            let g = u8::from_str_radix(&s[2..4], 16).ok()?;
+            let b = u8::from_str_radix(&s[4..6], 16).ok()?;
+            Some((r, g, b, 255))
+        }
+        8 => {
+            let r = u8::from_str_radix(&s[0..2], 16).ok()?;
+            let g = u8::from_str_radix(&s[2..4], 16).ok()?;
+            let b = u8::from_str_radix(&s[4..6], 16).ok()?;
+            let a = u8::from_str_radix(&s[6..8], 16).ok()?;
+            Some((r, g, b, a))
+        }
+        _ => None,
+    }
+}
+
+fn draw_color_wheel_box(ui: &mut egui::Ui, hsva: &mut [f32; 4], hex_buf: &mut String) {
+    let (mut r, mut g, mut b) = hsv_to_rgb_u8(hsva[0], hsva[1], hsva[2]);
+    let mut a = (hsva[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+    let hdr_hex = format!("#{r:02x}{g:02x}{b:02x}{a:02x}");
+
+    egui::Frame::group(ui.style())
+        .fill(egui::Color32::from_rgb(20, 24, 33))
+        .show(ui, |ui| {
+            egui::CollapsingHeader::new(
+                egui::RichText::new(format!("Ruota Colore ({hdr_hex})"))
+                    .strong()
+                    .color(egui::Color32::from_rgb(235, 195, 120)),
+            )
+            .id_salt("color_wheel_panel_box")
+            .default_open(true)
+            .show(ui, |ui| {
+                let mut changed_from_controls = false;
+                ui.horizontal(|ui| {
+                    // Ruota cromatica HSV interattiva (angolo = tonalità H, raggio = saturazione S)
+                    let wheel_size = 156.0_f32;
+                    let (rect, resp) = ui.allocate_exact_size(
+                        egui::vec2(wheel_size, wheel_size),
+                        egui::Sense::click_and_drag(),
+                    );
+                    let center = rect.center();
+                    let radius = wheel_size * 0.5 - 4.0;
+
+                    if resp.clicked() || resp.dragged() {
+                        if let Some(pos) = resp.interact_pointer_pos() {
+                            let d = pos - center;
+                            let dist = d.length();
+                            let s_new = (dist / radius).clamp(0.0, 1.0);
+                            let h_new = (d.y.atan2(d.x) / std::f32::consts::TAU).rem_euclid(1.0);
+                            hsva[0] = h_new;
+                            hsva[1] = s_new;
+                            changed_from_controls = true;
+                        }
+                    }
+
+                    // Disegna la ruota tramite mesh a settori e anelli concentrici
+                    let p = ui.painter();
+                    const SEGS: usize = 64;
+                    const RINGS: usize = 8;
+                    let v_cur = hsva[2].clamp(0.0, 1.0);
+                    let mut mesh = egui::Mesh::default();
+                    let (cr, cg, cb) = hsv_to_rgb_u8(0.0, 0.0, v_cur);
+                    mesh.colored_vertex(center, egui::Color32::from_rgb(cr, cg, cb));
+
+                    for ring in 1..=RINGS {
+                        let s_frac = ring as f32 / RINGS as f32;
+                        let rad = radius * s_frac;
+                        for seg in 0..SEGS {
+                            let h_frac = seg as f32 / SEGS as f32;
+                            let ang = h_frac * std::f32::consts::TAU;
+                            let pt = egui::pos2(
+                                center.x + ang.cos() * rad,
+                                center.y + ang.sin() * rad,
+                            );
+                            let (vr, vg, vb) = hsv_to_rgb_u8(h_frac, s_frac, v_cur);
+                            mesh.colored_vertex(pt, egui::Color32::from_rgb(vr, vg, vb));
+                        }
+                    }
+
+                    // Triangoli dal centro al primo anello
+                    for seg in 0..SEGS {
+                        let next = (seg + 1) % SEGS;
+                        mesh.add_triangle(0, (1 + seg) as u32, (1 + next) as u32);
+                    }
+                    // Anelli successivi
+                    for ring in 1..RINGS {
+                        let base0 = 1 + (ring - 1) * SEGS;
+                        let base1 = 1 + ring * SEGS;
+                        for seg in 0..SEGS {
+                            let next = (seg + 1) % SEGS;
+                            let i0 = (base0 + seg) as u32;
+                            let i1 = (base0 + next) as u32;
+                            let o0 = (base1 + seg) as u32;
+                            let o1 = (base1 + next) as u32;
+                            mesh.add_triangle(i0, o0, o1);
+                            mesh.add_triangle(i0, o1, i1);
+                        }
+                    }
+                    p.add(egui::Shape::mesh(mesh));
+                    p.circle_stroke(
+                        center,
+                        radius,
+                        egui::Stroke::new(1.2_f32, egui::Color32::from_rgb(80, 90, 110)),
+                    );
+
+                    // Cursore del colore selezionato sulla ruota
+                    let sel_ang = hsva[0] * std::f32::consts::TAU;
+                    let sel_r = hsva[1].clamp(0.0, 1.0) * radius;
+                    let sel_pos = egui::pos2(
+                        center.x + sel_ang.cos() * sel_r,
+                        center.y + sel_ang.sin() * sel_r,
+                    );
+                    p.circle_stroke(
+                        sel_pos,
+                        6.0,
+                        egui::Stroke::new(2.0_f32, egui::Color32::BLACK),
+                    );
+                    p.circle_stroke(
+                        sel_pos,
+                        4.5,
+                        egui::Stroke::new(1.6_f32, egui::Color32::WHITE),
+                    );
+
+                    ui.add_space(6.0);
+
+                    // Colonna destra: anteprima con scacchiera + slider Luminosità / Opacità + canali R/G/B/A
+                    ui.vertical(|ui| {
+                        let (pr, pg, pb) = hsv_to_rgb_u8(hsva[0], hsva[1], hsva[2]);
+                        let pa = (hsva[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+
+                        // Anteprima colore con sfondo a scacchiera per vedere l'alpha
+                        let (sw_rect, _) = ui.allocate_exact_size(
+                            egui::vec2(148.0, 32.0),
+                            egui::Sense::hover(),
+                        );
+                        let sp = ui.painter();
+                        let cell = 8.0_f32;
+                        let cols = (sw_rect.width() / cell).ceil() as i32;
+                        let rows = (sw_rect.height() / cell).ceil() as i32;
+                        for ry in 0..rows {
+                            for cx in 0..cols {
+                                let x0 = sw_rect.left() + cx as f32 * cell;
+                                let y0 = sw_rect.top() + ry as f32 * cell;
+                                let x1 = (x0 + cell).min(sw_rect.right());
+                                let y1 = (y0 + cell).min(sw_rect.bottom());
+                                let c = if (cx + ry) % 2 == 0 {
+                                    egui::Color32::from_rgb(72, 76, 86)
+                                } else {
+                                    egui::Color32::from_rgb(122, 128, 140)
+                                };
+                                sp.rect_filled(
+                                    egui::Rect::from_min_max(
+                                        egui::pos2(x0, y0),
+                                        egui::pos2(x1, y1),
+                                    ),
+                                    0.0,
+                                    c,
+                                );
+                            }
+                        }
+                        sp.rect_filled(
+                            sw_rect,
+                            3.0,
+                            egui::Color32::from_rgba_unmultiplied(pr, pg, pb, pa),
+                        );
+                        sp.rect_stroke(
+                            sw_rect,
+                            3.0,
+                            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(120, 130, 150)),
+                            egui::StrokeKind::Middle,
+                        );
+
+                        ui.add_space(4.0);
+                        let mut val_pct = hsva[2] * 100.0;
+                        if ui
+                            .add(
+                                egui::Slider::new(&mut val_pct, 0.0..=100.0)
+                                    .text("Lum.")
+                                    .suffix("%")
+                                    .step_by(1.0),
+                            )
+                            .changed()
+                        {
+                            hsva[2] = (val_pct / 100.0).clamp(0.0, 1.0);
+                            changed_from_controls = true;
+                        }
+                        let mut alpha_pct = hsva[3] * 100.0;
+                        if ui
+                            .add(
+                                egui::Slider::new(&mut alpha_pct, 0.0..=100.0)
+                                    .text("Alpha")
+                                    .suffix("%")
+                                    .step_by(1.0),
+                            )
+                            .changed()
+                        {
+                            hsva[3] = (alpha_pct / 100.0).clamp(0.0, 1.0);
+                            changed_from_controls = true;
+                        }
+
+                        ui.add_space(2.0);
+                        let (nr, ng, nb) = hsv_to_rgb_u8(hsva[0], hsva[1], hsva[2]);
+                        let na = (hsva[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+                        r = nr;
+                        g = ng;
+                        b = nb;
+                        a = na;
+                        let mut rgba_edited = false;
+                        ui.horizontal(|ui| {
+                            ui.label("R");
+                            rgba_edited |= ui
+                                .add(egui::DragValue::new(&mut r).range(0..=255))
+                                .changed();
+                            ui.label("G");
+                            rgba_edited |= ui
+                                .add(egui::DragValue::new(&mut g).range(0..=255))
+                                .changed();
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("B");
+                            rgba_edited |= ui
+                                .add(egui::DragValue::new(&mut b).range(0..=255))
+                                .changed();
+                            ui.label("A");
+                            rgba_edited |= ui
+                                .add(egui::DragValue::new(&mut a).range(0..=255))
+                                .changed();
+                        });
+                        if rgba_edited {
+                            let (nh, ns, nv) = rgb_u8_to_hsv(r, g, b, hsva[0]);
+                            hsva[0] = nh;
+                            hsva[1] = ns;
+                            hsva[2] = nv;
+                            hsva[3] = a as f32 / 255.0;
+                            changed_from_controls = true;
+                        }
+                    });
+                });
+
+                let (fr, fg, fb) = hsv_to_rgb_u8(hsva[0], hsva[1], hsva[2]);
+                let fa = (hsva[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+                let formatted_hex = format!("#{fr:02x}{fg:02x}{fb:02x}{fa:02x}");
+                if changed_from_controls {
+                    *hex_buf = formatted_hex.clone();
+                }
+
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label("RGBA (#rrggbbaa):");
+                    let edit_resp = ui.add(
+                        egui::TextEdit::singleline(hex_buf)
+                            .font(egui::TextStyle::Monospace)
+                            .desired_width(92.0),
+                    );
+                    if edit_resp.changed() {
+                        if let Some((pr, pg, pb, pa)) = parse_rgba_hex(hex_buf) {
+                            let (nh, ns, nv) = rgb_u8_to_hsv(pr, pg, pb, hsva[0]);
+                            hsva[0] = nh;
+                            hsva[1] = ns;
+                            hsva[2] = nv;
+                            hsva[3] = pa as f32 / 255.0;
+                        }
+                    } else if !edit_resp.has_focus() && *hex_buf != formatted_hex {
+                        *hex_buf = formatted_hex.clone();
+                    }
+                    if ui.small_button("Copia").clicked() {
+                        ui.ctx().copy_text(formatted_hex);
+                    }
+                });
+            });
+        });
 }

@@ -834,21 +834,66 @@ pub fn build_enemy_cube() -> (Vec<MeshVertex>, Vec<u16>) {
 
 //--------------------------------------
 //
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
+//blk
+//--------------------------------------
+/// Tronco di piramide a base quadrata centrato nell'origine, con la punta stretta rivolta
+/// verso `-Z` (in modo che con `yaw`/`pitch` punti sempre direttamente verso la torretta).
+pub fn build_enemy_frustum() -> (Vec<MeshVertex>, Vec<u16>) {
+    let mut vertices = Vec::with_capacity(36);
+    let mut indices = Vec::with_capacity(36);
+
+    let z_rear = 0.95_f32;  // base posteriore larga
+    let z_tip = -1.05_f32;  // punta anteriore stretta (rivolta verso la torretta)
+    let b = 0.82_f32;       // semi-lato base posteriore
+    let t = 0.24_f32;       // semi-lato punta anteriore
+
+    let c = [
+        // Base posteriore (+Z): 0..4
+        Vec3::new(-b, -b, z_rear),
+        Vec3::new(b, -b, z_rear),
+        Vec3::new(b, b, z_rear),
+        Vec3::new(-b, b, z_rear),
+        // Punta anteriore (-Z): 4..8
+        Vec3::new(-t, -t, z_tip),
+        Vec3::new(t, -t, z_tip),
+        Vec3::new(t, t, z_tip),
+        Vec3::new(-t, t, z_tip),
+    ];
+
+    let quads = [
+        (0, 1, 2, 3), // base posteriore (+Z)
+        (4, 7, 6, 5), // punta anteriore (-Z)
+        (3, 2, 6, 7), // faccia superiore (+Y)
+        (0, 4, 5, 1), // faccia inferiore (-Y)
+        (1, 5, 6, 2), // faccia destra (+X)
+        (0, 3, 7, 4), // faccia sinistra (-X)
+    ];
+
+    for (a, b_i, d, e) in quads {
+        for (p0, p1, p2) in [(c[a], c[b_i], c[d]), (c[a], c[d], c[e])] {
+            let mut n = (p1 - p0).cross(p2 - p0).normalize_or_zero();
+            let centroid = (p0 + p1 + p2) / 3.0;
+            let (v0, v1, v2) = if n.dot(centroid) < 0.0 {
+                n = -n;
+                (p0, p2, p1)
+            } else {
+                (p0, p1, p2)
+            };
+            let base = vertices.len() as u16;
+            for p in [v0, v1, v2] {
+                vertices.push(MeshVertex {
+                    local_pos: p.to_array(),
+                    local_normal: n.to_array(),
+                });
+            }
+            indices.extend_from_slice(&[base, base + 1, base + 2]);
+        }
+    }
+
+    (vertices, indices)
+}
+
+//--------------------------------------
 //
 //blk
 //--------------------------------------
@@ -916,6 +961,7 @@ pub fn append_dome_scan_pyramid_square(
     dir: Vec3,
     sight_col: [f32; 4],
     scan_scale: f32,
+    proximity: f32,
     fill_verts: &mut Vec<LineVertex>,
     outline_verts: &mut Vec<LineVertex>,
 ) {
@@ -924,38 +970,26 @@ pub fn append_dome_scan_pyramid_square(
     const SAMPLES: usize = SIDES * SUBDIVS;
     const RING_FRACS: [f32; 3] = [0.34, 0.68, 1.0];
 
-    // Quadrato esplorativo sulla cupola: metà trasparenza rispetto a prima (24/255 vs 48/255)
-    let fill_col = [
-        sight_col[0] * 0.72,
-        sight_col[1] * 0.72,
-        sight_col[2] * 0.72,
-        24.0 / 255.0,
-    ];
-    let edge_col = [
-        sight_col[0] * 0.85,
-        sight_col[1] * 0.85,
-        sight_col[2] * 0.85,
-        48.0 / 255.0,
-    ];
-    // Facce laterali della piramide: trasparenza ancora più bassa (sfuma dal cannone verso la cupola)
-    let pyr_apex_col = [
-        sight_col[0] * 0.75,
-        sight_col[1] * 0.75,
-        sight_col[2] * 0.75,
-        12.0 / 255.0,
-    ];
-    let pyr_base_col = [
-        sight_col[0] * 0.72,
-        sight_col[1] * 0.72,
-        sight_col[2] * 0.72,
-        7.0 / 255.0,
-    ];
-    let pyr_edge_col = [
-        sight_col[0] * 0.80,
-        sight_col[1] * 0.80,
-        sight_col[2] * 0.80,
-        24.0 / 255.0,
-    ];
+    // Modula luminosità e opacità del cono in funzione della vicinanza del bersaglio (0 = lontano/vuoto, 1 = vicinissimo)
+    let prox = proximity.clamp(0.0, 1.0);
+    let rgb_gain = 0.58 + 0.55 * prox;
+    let alpha_gain = 0.45 + 1.95 * prox;
+    let scale_rgba = |rgb_mul: f32, base_alpha: f32| -> [f32; 4] {
+        [
+            (sight_col[0] * rgb_mul * rgb_gain).clamp(0.0, 1.0),
+            (sight_col[1] * rgb_mul * rgb_gain).clamp(0.0, 1.0),
+            (sight_col[2] * rgb_mul * rgb_gain).clamp(0.0, 1.0),
+            (base_alpha * alpha_gain).clamp(0.0, 0.55),
+        ]
+    };
+
+    // Quadrato esplorativo sulla cupola
+    let fill_col = scale_rgba(0.72, 24.0 / 255.0);
+    let edge_col = scale_rgba(0.85, 48.0 / 255.0);
+    // Facce laterali della piramide (sfumano dal cannone verso la cupola)
+    let pyr_apex_col = scale_rgba(0.75, 12.0 / 255.0);
+    let pyr_base_col = scale_rgba(0.72, 7.0 / 255.0);
+    let pyr_edge_col = scale_rgba(0.80, 24.0 / 255.0);
 
     let (right_d, up_d) = cannon_aim_basis(dir);
 
@@ -1525,7 +1559,7 @@ pub fn append_enemy_dropline(
     pos: Vec3,
     radius: f32,
     tint: [f32; 3],
-    is_locked: bool,
+    highlight: Option<([f32; 3], bool)>,
     fill_verts: &mut Vec<LineVertex>,
     outline_verts: &mut Vec<LineVertex>,
 ) {
@@ -1533,15 +1567,10 @@ pub fn append_enemy_dropline(
     let top_y = (pos.y - radius * 0.9).max(ground_y);
 
     // 1. Filo a piombo verticale semitrasparente (più nitido vicino al bersaglio, più tenue a terra)
-    let top_col = if is_locked {
-        [1.0, 0.94, 0.35, 0.58]
-    } else {
-        [tint[0], tint[1], tint[2], 0.42]
-    };
-    let bot_col = if is_locked {
-        [1.0, 0.90, 0.30, 0.28]
-    } else {
-        [tint[0], tint[1], tint[2], 0.18]
+    let (top_col, bot_col) = match highlight {
+        Some((lc, true)) => ([lc[0], lc[1], lc[2], 0.68], [lc[0], lc[1], lc[2], 0.34]),
+        Some((lc, false)) => ([lc[0], lc[1], lc[2], 0.46], [lc[0], lc[1], lc[2], 0.20]),
+        None => ([tint[0], tint[1], tint[2], 0.42], [tint[0], tint[1], tint[2], 0.18]),
     };
     outline_verts.push(LineVertex {
         world_pos: [pos.x, top_y, pos.z],
@@ -1581,10 +1610,10 @@ pub fn append_enemy_dropline(
     }
 
     // 3. Cerchietto nitido a terra sul punto di proiezione (X, Z)
-    let ring_col = if is_locked {
-        [1.0, 0.92, 0.30, 0.72]
-    } else {
-        [tint[0], tint[1], tint[2], 0.52]
+    let ring_col = match highlight {
+        Some((lc, true)) => [lc[0], lc[1], lc[2], 0.82],
+        Some((lc, false)) => [lc[0], lc[1], lc[2], 0.56],
+        None => [tint[0], tint[1], tint[2], 0.52],
     };
     const RING_SEGS: usize = 16;
     for i in 0..RING_SEGS {

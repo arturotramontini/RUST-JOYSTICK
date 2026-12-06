@@ -48,6 +48,7 @@ struct MeshVertexOutput {
     @location(1) color: vec4<f32>,
     @location(2) world_pos: vec3<f32>,
     @location(3) emissive_flag: f32,
+    @location(4) fixed_color: f32,
 };
 
 @vertex
@@ -56,18 +57,33 @@ fn vs_sphere(v: MeshVertexInput, inst: SphereInstance) -> MeshVertexOutput {
     let radius = inst.pos_and_radius.w;
     let yaw = inst.yaw_and_pad.x;
     let is_emissive = inst.yaw_and_pad.y > 0.5;
+    let pitch = inst.yaw_and_pad.w;
+    let cp = cos(pitch);
+    let sp = sin(pitch);
     let c = cos(yaw);
     let s = sin(yaw);
 
+    // Prima applica l'eventuale pitch attorno a X (es. tronco di piramide Sonda rivolto verso la torretta), poi yaw attorno a Y
+    let p_pos = vec3<f32>(
+        v.local_pos.x,
+        v.local_pos.y * cp - v.local_pos.z * sp,
+        v.local_pos.y * sp + v.local_pos.z * cp,
+    );
+    let p_norm = vec3<f32>(
+        v.local_normal.x,
+        v.local_normal.y * cp - v.local_normal.z * sp,
+        v.local_normal.y * sp + v.local_normal.z * cp,
+    );
+
     let rot_pos = vec3<f32>(
-        v.local_pos.x * c - v.local_pos.z * s,
-        v.local_pos.y,
-        v.local_pos.x * s + v.local_pos.z * c,
+        p_pos.x * c - p_pos.z * s,
+        p_pos.y,
+        p_pos.x * s + p_pos.z * c,
     );
     var rot_normal = vec3<f32>(
-        v.local_normal.x * c - v.local_normal.z * s,
-        v.local_normal.y,
-        v.local_normal.x * s + v.local_normal.z * c,
+        p_norm.x * c - p_norm.z * s,
+        p_norm.y,
+        p_norm.x * s + p_norm.z * c,
     );
     if (is_emissive) {
         rot_normal = normalize(vec3<f32>(-0.65, 0.85, 0.45));
@@ -80,6 +96,7 @@ fn vs_sphere(v: MeshVertexInput, inst: SphereInstance) -> MeshVertexOutput {
     out.color = inst.color;
     out.world_pos = world_pos;
     out.emissive_flag = select(0.0, 1.0, is_emissive);
+    out.fixed_color = inst.yaw_and_pad.z;
     return out;
 }
 
@@ -93,24 +110,49 @@ fn fs_sphere(in: MeshVertexOutput) -> @location(0) vec4<f32> {
     let fill = max(dot(n, fill_dir), 0.0);
 
     if (camera.camera_pos.w > 0.5) {
-        // Luce puntiforme dalla camera (attenuazione quadratica + riflesso speculare) + nebbia di profondità
         let to_cam = camera.camera_pos.xyz - in.world_pos;
         let dist = length(to_cam);
+        let depth_t = clamp((dist - 14.0) / 96.0, 0.0, 1.0);
+        let near_k = pow(1.0 - depth_t, 1.4);
+        let fog_col = vec3<f32>(0.045, 0.095, 0.135);
+
+        if (in.fixed_color >= 0.5) {
+            // Bersagli: mantengono la propria tinta naturale ma con forte escursione di luminosità
+            // tra vicini alla camera (~1.35x) e lontani sul retro della cupola (~0.30x) + nebbia
+            var base_shade = 0.58 + 0.30 * key + 0.12 * fill;
+            if (in.fixed_color > 2.5) {
+                base_shade = 0.76 + 0.24 * key;
+            } else if (in.fixed_color > 1.5) {
+                base_shade = 0.68 + 0.26 * key + 0.06 * fill;
+            }
+            let depth_lum = 0.30 + 1.08 * near_k;
+            let lit_rgb = in.color.rgb * (base_shade * depth_lum);
+            let fog_strength = select(0.50, 0.28, in.fixed_color > 1.5);
+            return vec4<f32>(mix(lit_rgb, fog_col, depth_t * fog_strength), in.color.a);
+        }
+
+        // Torretta, cilindri e altri oggetti: forte luce camera + riflesso speculare + nebbia di profondità
         let view_dir = to_cam / max(dist, 0.001);
-        let att = 1.0 / (1.0 + 0.0018 * dist * dist);
         let ndotv = max(dot(n, view_dir), 0.0);
-        let cam_diff = ndotv * att;
-        let spec = pow(ndotv, 18.0) * att;
+        let cam_diff = ndotv * (0.14 + 1.20 * near_k);
+        let spec = pow(ndotv, 16.0) * (0.10 + 0.90 * near_k);
 
         var lit_rgb = in.color.rgb;
         if (in.emissive_flag < 0.5) {
-            let shade = 0.36 + 0.24 * key + 0.10 * fill + 0.62 * cam_diff;
-            lit_rgb = in.color.rgb * shade + vec3<f32>(1.0, 0.97, 0.90) * (spec * 0.38);
+            let shade = 0.20 + 0.20 * key + 0.08 * fill + 0.96 * cam_diff;
+            lit_rgb = in.color.rgb * shade + vec3<f32>(1.0, 0.97, 0.90) * (spec * 0.52);
         }
-        let fog_t = clamp((dist - 14.0) / 88.0, 0.0, 0.62);
-        let eff_fog = fog_t * select(1.0, 0.35, in.emissive_flag > 0.5);
-        let fog_col = vec3<f32>(0.045, 0.095, 0.135);
+        let eff_fog = depth_t * select(0.72, 0.28, in.emissive_flag > 0.5);
         return vec4<f32>(mix(lit_rgb, fog_col, eff_fog), in.color.a);
+    }
+
+    if (in.fixed_color > 2.5) {
+        let shade = 0.76 + 0.24 * key;
+        return vec4<f32>(in.color.rgb * shade, in.color.a);
+    }
+    if (in.fixed_color > 1.5) {
+        let shade = 0.68 + 0.26 * key + 0.06 * fill;
+        return vec4<f32>(in.color.rgb * shade, in.color.a);
     }
 
     let shade = 0.58 + 0.30 * key + 0.12 * fill;
@@ -210,6 +252,7 @@ fn vs_cylinder(v: MeshVertexInput, inst: CylinderInstance) -> MeshVertexOutput {
     out.color = vec4<f32>(face_rgb, inst.color.a);
     out.world_pos = world_pos;
     out.emissive_flag = select(0.0, 1.0, is_emissive);
+    out.fixed_color = 0.0;
     return out;
 }
 
@@ -258,10 +301,11 @@ fn fs_ground(in: GroundVertexOutput) -> @location(0) vec4<f32> {
     if (camera.camera_pos.w > 0.5) {
         let to_cam = camera.camera_pos.xyz - in.world_pos;
         let dist = length(to_cam);
-        let att = 1.0 / (1.0 + 0.0007 * dist * dist);
-        let shade = 0.56 + 0.34 * att;
+        let depth_t = clamp((dist - 14.0) / 96.0, 0.0, 1.0);
+        let near_k = pow(1.0 - depth_t, 1.4);
+        let shade = 0.18 + 1.08 * near_k;
         let lit = col * shade;
-        let fog_t = clamp((dist - 22.0) / 115.0, 0.0, 0.55);
+        let fog_t = depth_t * 0.72;
         let fog_col = vec3<f32>(0.045, 0.095, 0.135);
         return vec4<f32>(mix(lit, fog_col, fog_t), 1.0);
     }

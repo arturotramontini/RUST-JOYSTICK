@@ -6,7 +6,8 @@ use winit::window::Window;
 
 use crate::geometry::{
     build_cube, build_cylinder, build_dome_mesh, build_dot_sphere, build_enemy_cube,
-    build_ground_grid, build_ground_plane, build_octahedron, build_terrain_textures_128,
+    build_enemy_frustum, build_ground_grid, build_ground_plane, build_octahedron,
+    build_terrain_textures_128,
     CameraUniform, CylinderInstance, GroundVertex, LineVertex, MeshVertex, SphereInstance,
 };
 use crate::state::{
@@ -76,6 +77,10 @@ pub struct GpuState {
     pub dot_index_count: u32,
     pub dot_instance_buffer: wgpu::Buffer,
 
+    pub enemy_frustum_vertex_buffer: wgpu::Buffer,
+    pub enemy_frustum_index_buffer: wgpu::Buffer,
+    pub enemy_frustum_index_count: u32,
+    pub enemy_frustum_instance_buffer: wgpu::Buffer,
     pub enemy_octa_vertex_buffer: wgpu::Buffer,
     pub enemy_octa_index_buffer: wgpu::Buffer,
     pub enemy_octa_index_count: u32,
@@ -799,6 +804,27 @@ impl GpuState {
             mapped_at_creation: false,
         });
 
+        let (efrustum_verts, efrustum_indices) = build_enemy_frustum();
+        let enemy_frustum_index_count = efrustum_indices.len() as u32;
+        let enemy_frustum_vertex_buffer =
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("enemy_frustum_vb"),
+                contents: bytemuck::cast_slice(&efrustum_verts),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+        let enemy_frustum_index_buffer =
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("enemy_frustum_ib"),
+                contents: bytemuck::cast_slice(&efrustum_indices),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+        let enemy_frustum_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("enemy_frustum_instances"),
+            size: (std::mem::size_of::<SphereInstance>() * MAX_ENEMY_INSTANCES) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
         let (octa_verts, octa_indices) = build_octahedron();
         let enemy_octa_index_count = octa_indices.len() as u32;
         let enemy_octa_vertex_buffer =
@@ -908,6 +934,10 @@ impl GpuState {
             dot_index_buffer,
             dot_index_count,
             dot_instance_buffer,
+            enemy_frustum_vertex_buffer,
+            enemy_frustum_index_buffer,
+            enemy_frustum_index_count,
+            enemy_frustum_instance_buffer,
             enemy_octa_vertex_buffer,
             enemy_octa_index_buffer,
             enemy_octa_index_count,

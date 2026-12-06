@@ -29,7 +29,7 @@ pub const BASE_MOVE_SPEED: f32 = 5.5;
 pub const SPRINT_MULT: f32 = 2.0;
 
 pub const MAX_ARROW_VERTICES: usize = 128;
-pub const MAX_OUTLINE_VERTICES: usize = 4096;
+pub const MAX_OUTLINE_VERTICES: usize = 8192;
 pub const MAX_HEX_FILL_VERTICES: usize = 4608;
 pub const MAX_CYLINDER_INSTANCES: usize = 96;
 pub const MAX_DOT_INSTANCES: usize = 256;
@@ -444,6 +444,14 @@ pub fn default_scan_scale() -> u8 {
 
 //--------------------------------------
 //
+//blk
+//--------------------------------------
+pub fn default_multishot() -> u8 {
+    0
+}
+
+//--------------------------------------
+//
 //
 //
 //
@@ -552,6 +560,10 @@ pub struct SavedState {
     pub p1_scan_scale: u8,
     #[serde(default = "default_scan_scale")]
     pub p2_scan_scale: u8,
+    #[serde(default = "default_multishot")]
+    pub p1_multishot: u8,
+    #[serde(default = "default_multishot")]
+    pub p2_multishot: u8,
     #[serde(default = "default_true")]
     pub show_outer_dome: bool,
     #[serde(default = "default_true")]
@@ -570,7 +582,7 @@ pub struct SavedState {
     pub show_enemy_droplines: bool,
     #[serde(default = "default_true")]
     pub depth_lighting_fog: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub hide_scan_on_lock: bool,
     #[serde(default = "default_true")]
     pub show_scan_tunnel: bool,
@@ -1351,10 +1363,11 @@ impl EnemyKind {
     //blk
     //--------------------------------------
     pub fn speed(self) -> f32 {
+        // Più veloci i più piccoli (Sonda), più lenti i più grandi (Corazzato)
         match self {
-            EnemyKind::Scout => ENEMY_SPEED * 1.22,
+            EnemyKind::Scout => ENEMY_SPEED * 1.65,
             EnemyKind::Striker => ENEMY_SPEED,
-            EnemyKind::Heavy => ENEMY_SPEED * 0.78,
+            EnemyKind::Heavy => ENEMY_SPEED * 0.58,
         }
     }
 
@@ -1462,27 +1475,30 @@ impl EnemyKind {
     //
     //blk
     //--------------------------------------
-    pub fn color_for_far_t(self, far_t: f32) -> [f32; 4] {
-        // Più scuro vicino allo schermo (far_t = 0) -> più chiaro lontano (far_t = 1)
+    pub fn base_color(self) -> [f32; 4] {
+        // Colore fisso normale per categoria (nessuna variazione legata a distanza o nebbia)
         match self {
-            EnemyKind::Scout => [
-                0.48 + 0.52 * far_t,
-                0.22 + 0.62 * far_t,
-                0.02 + 0.46 * far_t,
-                1.0,
-            ],
-            EnemyKind::Striker => [
-                0.52 + 0.48 * far_t,
-                0.10 + 0.48 * far_t,
-                0.44 + 0.52 * far_t,
-                1.0,
-            ],
-            EnemyKind::Heavy => [
-                0.22 + 0.48 * far_t,
-                0.34 + 0.52 * far_t,
-                0.60 + 0.40 * far_t,
-                1.0,
-            ],
+            EnemyKind::Scout => [0.76, 0.30, 0.03, 1.0], // Arancione scuro
+            EnemyKind::Striker => [0.72, 0.16, 0.66, 1.0],
+            EnemyKind::Heavy => [0.20, 0.44, 0.78, 1.0],
+        }
+    }
+
+    pub fn captured_color(self) -> [f32; 4] {
+        // Stessa colorazione normale, giusto un po' più luminosa quando catturato nel cono
+        match self {
+            EnemyKind::Scout => [0.88, 0.37, 0.05, 1.0],
+            EnemyKind::Striker => [0.88, 0.24, 0.82, 1.0],
+            EnemyKind::Heavy => [0.28, 0.58, 0.94, 1.0],
+        }
+    }
+
+    pub fn primary_color(self) -> [f32; 4] {
+        // Stessa colorazione normale leggermente più luminosa per il bersaglio primario agganciato
+        match self {
+            EnemyKind::Scout => [0.96, 0.44, 0.08, 1.0],
+            EnemyKind::Striker => [0.98, 0.34, 0.92, 1.0],
+            EnemyKind::Heavy => [0.38, 0.68, 1.0, 1.0],
         }
     }
 
@@ -1508,7 +1524,7 @@ impl EnemyKind {
     //--------------------------------------
     pub fn explosion_rgb(self) -> [f32; 3] {
         match self {
-            EnemyKind::Scout => [1.0, 0.40, 0.05],
+            EnemyKind::Scout => [0.92, 0.38, 0.05],
             EnemyKind::Striker => [1.0, 0.25, 0.78],
             EnemyKind::Heavy => [0.45, 0.65, 1.0],
         }
@@ -1536,9 +1552,25 @@ impl EnemyKind {
     //--------------------------------------
     pub fn minimap_rgb(self) -> (u8, u8, u8) {
         match self {
-            EnemyKind::Scout => (255, 145, 25),
-            EnemyKind::Striker => (240, 85, 220),
-            EnemyKind::Heavy => (115, 165, 255),
+            EnemyKind::Scout => (194, 77, 8),
+            EnemyKind::Striker => (184, 41, 168),
+            EnemyKind::Heavy => (51, 112, 199),
+        }
+    }
+
+    pub fn minimap_captured_rgb(self, primary: bool) -> (u8, u8, u8) {
+        if primary {
+            match self {
+                EnemyKind::Scout => (248, 120, 26),
+                EnemyKind::Striker => (250, 92, 235),
+                EnemyKind::Heavy => (98, 174, 255),
+            }
+        } else {
+            match self {
+                EnemyKind::Scout => (224, 96, 14),
+                EnemyKind::Striker => (224, 62, 209),
+                EnemyKind::Heavy => (72, 148, 240),
+            }
         }
     }
 }
@@ -1552,6 +1584,13 @@ pub struct Enemy {
     pub speed: f32,
     pub value: u32,
     pub spin_yaw: f32,
+    pub weave_time: f32,
+    pub weave_phase_h: f32,
+    pub weave_phase_v: f32,
+    pub weave_freq_h: f32,
+    pub weave_freq_v: f32,
+    pub weave_amp_h: f32,
+    pub weave_amp_v: f32,
     pub radar_blip_alpha: f32,
     pub radar_blip_pos: Vec3,
 }
@@ -1691,7 +1730,15 @@ pub fn spawn_enemy_on_dome(rng: &mut SimpleRng, target_pos: Vec3, id: u64) -> En
         (DOME_HEIGHT_Y * phi.sin()).max(1.2),
         -DOME_RADIUS_XZ * phi.cos() * theta.cos(),
     );
-    let speed = kind.speed();
+    // Piccola variazione casuale (±12%) sulla velocità di ogni singolo nemico
+    let speed = kind.speed() * rng.range_f32(0.88, 1.12);
+    let (weave_amp_h, weave_freq_h) = match kind {
+        EnemyKind::Scout => (rng.range_f32(0.62, 0.92), rng.range_f32(0.45, 0.68)),
+        EnemyKind::Striker => (rng.range_f32(0.45, 0.72), rng.range_f32(0.32, 0.50)),
+        EnemyKind::Heavy => (rng.range_f32(0.28, 0.46), rng.range_f32(0.22, 0.34)),
+    };
+    let weave_amp_v = weave_amp_h * rng.range_f32(0.35, 0.55);
+    let weave_freq_v = weave_freq_h * rng.range_f32(0.72, 1.28);
     let dir = (target_pos - pos).normalize_or_zero();
     Enemy {
         id,
@@ -1702,6 +1749,13 @@ pub fn spawn_enemy_on_dome(rng: &mut SimpleRng, target_pos: Vec3, id: u64) -> En
         speed,
         value: kind.value(),
         spin_yaw: rng.range_f32(0.0, std::f32::consts::TAU),
+        weave_time: 0.0,
+        weave_phase_h: rng.range_f32(0.0, std::f32::consts::TAU),
+        weave_phase_v: rng.range_f32(0.0, std::f32::consts::TAU),
+        weave_freq_h,
+        weave_freq_v,
+        weave_amp_h,
+        weave_amp_v,
         radar_blip_alpha: 0.0,
         radar_blip_pos: pos,
     }
