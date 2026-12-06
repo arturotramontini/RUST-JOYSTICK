@@ -36,9 +36,10 @@ use crate::state::{
     BurstParticle, CameraState, ControlDevice, DomeHitDot, Enemy, EnemyKind, InputState, LaserShot,
     MatchPhase, PlayerState, SavedEnemy, SavedState, ShotSound, SimpleRng, WindowRect, APP_VERSION,
     BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, ENEMY_HIT_RADIUS, ENEMY_LOCK_TAN,
-    FRAME_DURATION, GRAVITY, JUMP_SPEED, LASER_SPEED, MAST_RADIUS, MAX_CYLINDER_INSTANCES,
-    MAX_DOT_INSTANCES, MAX_ENEMY_INSTANCES, MAX_HEX_FILL_VERTICES, MAX_OUTLINE_VERTICES,
-    MAX_ZOOM_DIST, MIN_NOSE_PITCH_RAD, MIN_ZOOM_DIST, ROLLING_WINDOW, TARGET_FPS,
+    FRAME_DURATION, GRAVITY, JUMP_SPEED, LASER_SPEED, MAST_RADIUS, MAX_AIM_GUIDE_VERTICES,
+    MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES, MAX_ENEMY_INSTANCES, MAX_HEX_FILL_VERTICES,
+    MAX_OUTLINE_VERTICES, MAX_ZOOM_DIST, MIN_NOSE_PITCH_RAD, MIN_ZOOM_DIST, ROLLING_WINDOW,
+    TARGET_FPS,
 };
 use crate::ui::{
     draw_game_clock_overlay, draw_game_minimap_overlay, draw_game_scores_overlay, draw_hud_ui,
@@ -134,6 +135,7 @@ struct App {
     cull_barrier_wire_back: bool,
     ground_terrain: u8,
     show_enemy_droplines: bool,
+    show_aim_arc_guides: bool,
     depth_lighting_fog: bool,
     hide_scan_on_lock: bool,
     show_scan_tunnel: bool,
@@ -192,6 +194,7 @@ impl App {
         let mut cull_barrier_wire_back = true;
         let mut ground_terrain = 0_u8;
         let mut show_enemy_droplines = true;
+        let mut show_aim_arc_guides = true;
         let mut depth_lighting_fog = true;
         let mut hide_scan_on_lock = false;
         let mut show_scan_tunnel = true;
@@ -273,6 +276,7 @@ impl App {
                     cull_barrier_wire_back = saved.cull_barrier_wire_back;
                     ground_terrain = saved.ground_terrain.min(3);
                     show_enemy_droplines = saved.show_enemy_droplines;
+                    show_aim_arc_guides = saved.show_aim_arc_guides;
                     depth_lighting_fog = saved.depth_lighting_fog;
                     hide_scan_on_lock = saved.hide_scan_on_lock;
                     show_scan_tunnel = saved.show_scan_tunnel;
@@ -414,6 +418,7 @@ impl App {
             cull_barrier_wire_back,
             ground_terrain,
             show_enemy_droplines,
+            show_aim_arc_guides,
             depth_lighting_fog,
             hide_scan_on_lock,
             show_scan_tunnel,
@@ -556,6 +561,7 @@ impl App {
             cull_barrier_wire_back: self.cull_barrier_wire_back,
             ground_terrain: self.ground_terrain.min(3),
             show_enemy_droplines: self.show_enemy_droplines,
+            show_aim_arc_guides: self.show_aim_arc_guides,
             depth_lighting_fog: self.depth_lighting_fog,
             hide_scan_on_lock: self.hide_scan_on_lock,
             show_scan_tunnel: self.show_scan_tunnel,
@@ -1993,6 +1999,113 @@ impl App {
             outline_verts = build_body_outlines(&self.player, &cannon_geoms, nose_radius);
         }
 
+        let mut aim_guide_verts: Vec<LineVertex> = Vec::with_capacity(MAX_AIM_GUIDE_VERTICES);
+        if self.show_aim_arc_guides {
+            let guide_col = [128.0 / 255.0, 128.0 / 255.0, 0.0, 240.0 / 255.0]; // #808000F0
+            let turret_plane_center = Vec3::new(self.player.pos.x, 0.0, self.player.pos.z);
+            for slot in 0..2 {
+                if !active_slots[slot] {
+                    continue;
+                }
+                let yaw = self.player.cannon_yaw(slot);
+                let horiz_dir = Vec3::new(yaw.sin(), 0.0, -yaw.cos());
+                let p_plane_hit = ray_hit_dome(turret_plane_center, horiz_dir)
+                    .map(|(_, p)| Vec3::new(p.x, 0.0, p.z))
+                    .unwrap_or_else(|| turret_plane_center + horiz_dir * DOME_RADIUS_XZ);
+
+                // 1) Riga sul piano: centro torretta -> bordo cupola esterna
+                aim_guide_verts.push(LineVertex {
+                    world_pos: turret_plane_center.to_array(),
+                    color: guide_col,
+                });
+                aim_guide_verts.push(LineVertex {
+                    world_pos: p_plane_hit.to_array(),
+                    color: guide_col,
+                });
+
+                // 2) Riga uscente dal cannone fino alla cupola esterna
+                let cannon_tip = self.player.cannon_tip(slot);
+                let cannon_dir = self.player.cannon_dir(slot);
+                if let Some((_, p_dome_hit)) = ray_hit_dome(cannon_tip, cannon_dir) {
+                    aim_guide_verts.push(LineVertex {
+                        world_pos: cannon_tip.to_array(),
+                        color: guide_col,
+                    });
+                    aim_guide_verts.push(LineVertex {
+                        world_pos: p_dome_hit.to_array(),
+                        color: guide_col,
+                    });
+
+                    // 3) Arco sulla cupola esterna tra le due intersezioni (piano e cannone)
+                    let u0 = Vec3::new(
+                        p_plane_hit.x / DOME_RADIUS_XZ,
+                        p_plane_hit.y / DOME_HEIGHT_Y,
+                        p_plane_hit.z / DOME_RADIUS_XZ,
+                    )
+                    .normalize_or_zero();
+                    let u1 = Vec3::new(
+                        p_dome_hit.x / DOME_RADIUS_XZ,
+                        p_dome_hit.y / DOME_HEIGHT_Y,
+                        p_dome_hit.z / DOME_RADIUS_XZ,
+                    )
+                    .normalize_or_zero();
+                    let cos_a = u0.dot(u1).clamp(-1.0, 1.0);
+                    let angle = cos_a.acos();
+                    if angle > 1e-4 {
+                        const ARC_SEGMENTS: usize = 48;
+                        let sin_a = angle.sin();
+                        let mut prev_pt = p_plane_hit;
+                        for i in 1..=ARC_SEGMENTS {
+                            let pt = if i == ARC_SEGMENTS {
+                                p_dome_hit
+                            } else {
+                                let t = i as f32 / ARC_SEGMENTS as f32;
+                                let u = if sin_a > 1e-4 {
+                                    (u0 * ((1.0 - t) * angle).sin() + u1 * (t * angle).sin())
+                                        / sin_a
+                                } else {
+                                    u0.lerp(u1, t).normalize_or_zero()
+                                };
+                                Vec3::new(
+                                    u.x * DOME_RADIUS_XZ,
+                                    (u.y * DOME_HEIGHT_Y).max(0.0),
+                                    u.z * DOME_RADIUS_XZ,
+                                )
+                            };
+                            aim_guide_verts.push(LineVertex {
+                                world_pos: prev_pt.to_array(),
+                                color: guide_col,
+                            });
+                            aim_guide_verts.push(LineVertex {
+                                world_pos: pt.to_array(),
+                                color: guide_col,
+                            });
+                            prev_pt = pt;
+                        }
+                    }
+                } else if cannon_dir.y < -1e-4 {
+                    let t_ground = (-cannon_tip.y / cannon_dir.y).clamp(0.0, DOME_RADIUS_XZ);
+                    let p_ground = cannon_tip + cannon_dir * t_ground;
+                    aim_guide_verts.push(LineVertex {
+                        world_pos: cannon_tip.to_array(),
+                        color: guide_col,
+                    });
+                    aim_guide_verts.push(LineVertex {
+                        world_pos: p_ground.to_array(),
+                        color: guide_col,
+                    });
+                }
+            }
+        }
+        aim_guide_verts.truncate(MAX_AIM_GUIDE_VERTICES);
+        if !aim_guide_verts.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.aim_guide_vertex_buffer,
+                0,
+                bytemuck::cast_slice(&aim_guide_verts),
+            );
+        }
+
         let mut dot_instances: Vec<SphereInstance> = Vec::with_capacity(MAX_DOT_INSTANCES);
         let mut hex_fill_verts: Vec<LineVertex> = Vec::with_capacity(MAX_HEX_FILL_VERTICES);
 
@@ -2747,6 +2860,7 @@ impl App {
                 cull_barrier_wire_back: &mut self.cull_barrier_wire_back,
                 ground_terrain: &mut self.ground_terrain,
                 show_enemy_droplines: &mut self.show_enemy_droplines,
+                show_aim_arc_guides: &mut self.show_aim_arc_guides,
                 depth_lighting_fog: &mut self.depth_lighting_fog,
                 hide_scan_on_lock: &mut self.hide_scan_on_lock,
                 show_scan_tunnel: &mut self.show_scan_tunnel,
@@ -2947,6 +3061,14 @@ impl App {
                 pass.set_bind_group(1, bg, &[]);
                 pass.set_vertex_buffer(0, gpu.ground_vertex_buffer.slice(..));
                 pass.draw(0..6, 0..1);
+            }
+
+            // 0b. Linee guida alzo e arco cupola esterna (#808000F0, priorità minima nel disegno)
+            if !aim_guide_verts.is_empty() {
+                pass.set_pipeline(&gpu.bg_line_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.aim_guide_vertex_buffer.slice(..));
+                pass.draw(0..aim_guide_verts.len() as u32, 0..1);
             }
 
             // 1. Griglia 3D

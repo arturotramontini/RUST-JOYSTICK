@@ -11,9 +11,9 @@ use crate::geometry::{
     CameraUniform, CylinderInstance, GroundVertex, LineVertex, MeshVertex, SphereInstance,
 };
 use crate::state::{
-    BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, MAX_ARROW_VERTICES, MAX_CYLINDER_INSTANCES,
-    MAX_DOT_INSTANCES, MAX_ENEMY_INSTANCES, MAX_HEX_FILL_VERTICES, MAX_OUTLINE_VERTICES,
-    MSAA_SAMPLE_COUNT,
+    BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, MAX_AIM_GUIDE_VERTICES, MAX_ARROW_VERTICES,
+    MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES, MAX_ENEMY_INSTANCES, MAX_HEX_FILL_VERTICES,
+    MAX_OUTLINE_VERTICES, MSAA_SAMPLE_COUNT,
 };
 
 pub struct GpuState {
@@ -33,12 +33,14 @@ pub struct GpuState {
     pub camera_bind_group: wgpu::BindGroup,
 
     pub line_pipeline: wgpu::RenderPipeline,
+    pub bg_line_pipeline: wgpu::RenderPipeline,
     pub hex_fill_pipeline: wgpu::RenderPipeline,
     pub ground_pipeline: wgpu::RenderPipeline,
     pub ground_vertex_buffer: wgpu::Buffer,
     pub ground_bind_groups: [wgpu::BindGroup; 3],
     pub grid_vertex_buffer: wgpu::Buffer,
     pub grid_vertex_count: u32,
+    pub aim_guide_vertex_buffer: wgpu::Buffer,
     pub arrow_vertex_buffer: wgpu::Buffer,
     pub outline_vertex_buffer: wgpu::Buffer,
     pub hex_fill_vertex_buffer: wgpu::Buffer,
@@ -255,6 +257,49 @@ impl GpuState {
                 ..Default::default()
             },
             depth_stencil: depth_stencil.clone(),
+            multisample: wgpu::MultisampleState {
+                count: MSAA_SAMPLE_COUNT,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview: None,
+            cache: None,
+        });
+
+        let bg_line_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("bg_line_pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_line"),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<LineVertex>() as wgpu::BufferAddress,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
+                }],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_line"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: config.format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::LineList,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
             multisample: wgpu::MultisampleState {
                 count: MSAA_SAMPLE_COUNT,
                 mask: !0,
@@ -653,6 +698,12 @@ impl GpuState {
             usage: wgpu::BufferUsages::VERTEX,
         });
 
+        let aim_guide_vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aim_guide_vb"),
+            size: (std::mem::size_of::<LineVertex>() * MAX_AIM_GUIDE_VERTICES) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let arrow_vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("arrow_vb"),
             size: (std::mem::size_of::<LineVertex>() * MAX_ARROW_VERTICES) as u64,
@@ -896,12 +947,14 @@ impl GpuState {
             camera_buffer,
             camera_bind_group,
             line_pipeline,
+            bg_line_pipeline,
             hex_fill_pipeline,
             ground_pipeline,
             ground_vertex_buffer,
             ground_bind_groups,
             grid_vertex_buffer,
             grid_vertex_count,
+            aim_guide_vertex_buffer,
             arrow_vertex_buffer,
             outline_vertex_buffer,
             hex_fill_vertex_buffer,

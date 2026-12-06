@@ -74,6 +74,7 @@ pub struct UiStateMut<'a> {
     pub cull_barrier_wire_back: &'a mut bool,
     pub ground_terrain: &'a mut u8,
     pub show_enemy_droplines: &'a mut bool,
+    pub show_aim_arc_guides: &'a mut bool,
     pub depth_lighting_fog: &'a mut bool,
     pub hide_scan_on_lock: &'a mut bool,
     pub show_scan_tunnel: &'a mut bool,
@@ -793,6 +794,10 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 ui.checkbox(
                     state.show_enemy_droplines,
                     "Filo a piombo e ombra bersagli",
+                );
+                ui.checkbox(
+                    state.show_aim_arc_guides,
+                    "Linee alzo e arco cupola esterna",
                 );
                 ui.checkbox(
                     state.depth_lighting_fog,

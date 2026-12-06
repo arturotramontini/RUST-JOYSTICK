@@ -29,6 +29,7 @@ pub const BASE_MOVE_SPEED: f32 = 5.5;
 pub const SPRINT_MULT: f32 = 2.0;
 
 pub const MAX_ARROW_VERTICES: usize = 128;
+pub const MAX_AIM_GUIDE_VERTICES: usize = 256;
 pub const MAX_OUTLINE_VERTICES: usize = 8192;
 pub const MAX_HEX_FILL_VERTICES: usize = 4608;
 pub const MAX_CYLINDER_INSTANCES: usize = 96;
@@ -588,6 +589,8 @@ pub struct SavedState {
     pub ground_terrain: u8,
     #[serde(default = "default_true")]
     pub show_enemy_droplines: bool,
+    #[serde(default = "default_true")]
+    pub show_aim_arc_guides: bool,
     #[serde(default = "default_true")]
     pub depth_lighting_fog: bool,
     #[serde(default)]
