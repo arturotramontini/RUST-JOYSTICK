@@ -49,10 +49,12 @@ pub struct UiStateMut<'a> {
     pub match_phase: MatchPhase,
     pub paused: bool,
     pub match_duration_secs: &'a mut u32,
+    pub continuous_mode: &'a mut bool,
     pub match_time_left: f32,
     pub match_elapsed_secs: f32,
     pub match_total_enemies: &'a mut u32,
     pub max_concurrent_enemies: &'a mut u32,
+    pub enemy_speed_mult: &'a mut f32,
     pub enemies_remaining: u32,
     pub enemies_shot_down: u32,
     pub enemies_barrier_destroyed: u32,
@@ -188,13 +190,27 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                 .map(|e| (e.pos - state.player.pos).length())
                                 .reduce(f32::min)
                             {
+                                if *state.continuous_mode {
+                                    format!(
+                                        "Nemici: {}/{} attivi | ∞ continuo (vicino: {:.1} m)",
+                                        state.enemies.len(),
+                                        *state.max_concurrent_enemies,
+                                        min_dist
+                                    )
+                                } else {
+                                    format!(
+                                        "Nemici: {}/{} attivi | rimasti {}/{} (vicino: {:.1} m)",
+                                        state.enemies.len(),
+                                        *state.max_concurrent_enemies,
+                                        state.enemies_remaining,
+                                        *state.match_total_enemies,
+                                        min_dist
+                                    )
+                                }
+                            } else if *state.continuous_mode {
                                 format!(
-                                    "Nemici: {}/{} attivi | rimasti {}/{} (vicino: {:.1} m)",
-                                    state.enemies.len(),
+                                    "Nemici: 0/{} attivi | ∞ continuo",
                                     *state.max_concurrent_enemies,
-                                    state.enemies_remaining,
-                                    *state.match_total_enemies,
-                                    min_dist
                                 )
                             } else {
                                 format!(
@@ -230,26 +246,37 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                 ui.add_space(6.0);
 
-                // Riquadro Countdown / Partita (impostabile fino a 20000 s e minimizzabile)
+                // Riquadro Countdown / Partita (impostabile fino a 20000 s, modalità Continuo e minimizzabile)
+                let is_continuous = *state.continuous_mode;
                 let shown_secs = match state.match_phase {
                     MatchPhase::Idle => *state.match_duration_secs,
                     MatchPhase::Running => state.match_time_left.ceil().max(0.0) as u32,
                     MatchPhase::Finished => 0,
                 };
                 let shown_hms = format_hms(shown_secs);
-                let countdown_hdr = match state.match_phase {
-                    MatchPhase::Idle if state.paused => {
-                        format!("Countdown — {} (IN PAUSA)", shown_hms)
+                let countdown_hdr = if is_continuous {
+                    if state.paused {
+                        String::from("Countdown — ∞ Continuo (IN PAUSA)")
+                    } else {
+                        String::from("Countdown — ∞ Continuo")
                     }
-                    MatchPhase::Idle => format!("Countdown — {} (Pronto)", shown_hms),
-                    MatchPhase::Running if state.paused => {
-                        format!("Countdown — {} (IN PAUSA)", shown_hms)
+                } else {
+                    match state.match_phase {
+                        MatchPhase::Idle if state.paused => {
+                            format!("Countdown — {} (IN PAUSA)", shown_hms)
+                        }
+                        MatchPhase::Idle => format!("Countdown — {} (Pronto)", shown_hms),
+                        MatchPhase::Running if state.paused => {
+                            format!("Countdown — {} (IN PAUSA)", shown_hms)
+                        }
+                        MatchPhase::Running => format!("Countdown — {} (In corso)", shown_hms),
+                        MatchPhase::Finished => String::from("Countdown — 00:00 (Terminato!)"),
                     }
-                    MatchPhase::Running => format!("Countdown — {} (In corso)", shown_hms),
-                    MatchPhase::Finished => String::from("Countdown — 00:00 (Terminato!)"),
                 };
                 let countdown_col = if state.paused && state.match_phase != MatchPhase::Finished {
                     egui::Color32::from_rgb(250, 200, 70)
+                } else if is_continuous {
+                    egui::Color32::from_rgb(100, 235, 210)
                 } else {
                     match state.match_phase {
                         MatchPhase::Idle => egui::Color32::from_rgb(200, 215, 240),
@@ -274,7 +301,13 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         .id_salt("match_countdown_box")
                         .default_open(true)
                         .show(ui, |ui| {
-                            let big_clock = if state.paused && state.match_phase != MatchPhase::Finished {
+                            let big_clock = if is_continuous {
+                                if state.paused {
+                                    String::from("∞  CONTINUO  ⏸ PAUSA")
+                                } else {
+                                    String::from("∞  CONTINUO")
+                                }
+                            } else if state.paused && state.match_phase != MatchPhase::Finished {
                                 format!("{}  ⏸ PAUSA", shown_hms)
                             } else {
                                 shown_hms.clone()
@@ -301,35 +334,41 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                     },
                                 ),
                             );
-                            let mut dur = *state.match_duration_secs;
-                            ui.add(
-                                egui::Slider::new(&mut dur, 10..=20000)
-                                    .logarithmic(true)
-                                    .text("Durata")
-                                    .suffix(" s"),
+                            ui.checkbox(
+                                state.continuous_mode,
+                                "Continuo (tempo e nemici illimitati)",
                             );
-                            *state.match_duration_secs = dur;
-                            ui.horizontal(|ui| {
-                                for (preset, lbl) in [
-                                    (30_u32, "30s"),
-                                    (60, "60s"),
-                                    (120, "120s"),
-                                    (600, "10m"),
-                                    (3600, "1h"),
-                                ] {
-                                    if ui.small_button(lbl).clicked() {
-                                        *state.match_duration_secs = preset;
-                                    }
-                                }
-                            });
-                            ui.add_space(4.0);
-                            ui.horizontal(|ui| {
-                                ui.label("Nemici totali partita:");
+                            ui.add_enabled_ui(!*state.continuous_mode, |ui| {
+                                let mut dur = *state.match_duration_secs;
                                 ui.add(
-                                    egui::DragValue::new(state.match_total_enemies)
-                                        .range(1..=5000)
-                                        .speed(2.0),
+                                    egui::Slider::new(&mut dur, 10..=20000)
+                                        .logarithmic(true)
+                                        .text("Durata")
+                                        .suffix(" s"),
                                 );
+                                *state.match_duration_secs = dur;
+                                ui.horizontal(|ui| {
+                                    for (preset, lbl) in [
+                                        (30_u32, "30s"),
+                                        (60, "60s"),
+                                        (120, "120s"),
+                                        (600, "10m"),
+                                        (3600, "1h"),
+                                    ] {
+                                        if ui.small_button(lbl).clicked() {
+                                            *state.match_duration_secs = preset;
+                                        }
+                                    }
+                                });
+                                ui.add_space(4.0);
+                                ui.horizontal(|ui| {
+                                    ui.label("Nemici totali partita:");
+                                    ui.add(
+                                        egui::DragValue::new(state.match_total_enemies)
+                                            .range(1..=5000)
+                                            .speed(2.0),
+                                    );
+                                });
                             });
                             ui.horizontal(|ui| {
                                 ui.label("Max nemici insieme:");
@@ -339,6 +378,13 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                         .speed(0.5),
                                 );
                             });
+                            ui.add(
+                                egui::Slider::new(state.enemy_speed_mult, 0.5..=3.0)
+                                    .text("Velocità nemici")
+                                    .prefix("x")
+                                    .step_by(0.1)
+                                    .fixed_decimals(1),
+                            );
                             ui.add_space(4.0);
                             ui.horizontal(|ui| {
                                 if ui.button("Avvia / Nuova partita").clicked() {
@@ -1236,6 +1282,7 @@ pub fn draw_game_scores_overlay(
     locked_enemy_idx: [Option<usize>; 2],
     barrier_destroyed: u32,
     match_phase: MatchPhase,
+    continuous_mode: bool,
     match_ended_by_timeout: bool,
     paused: bool,
     match_time_left: f32,
@@ -1283,52 +1330,68 @@ pub fn draw_game_scores_overlay(
                 .corner_radius(6.0)
                 .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
-                    let (t_text, t_col) = match match_phase {
-                        MatchPhase::Finished => {
-                            if match_ended_by_timeout {
-                                (
-                                    String::from("⏱ TEMPO SCADUTO!"),
-                                    egui::Color32::from_rgb(255, 80, 75),
-                                )
-                            } else {
-                                (
-                                    String::from("★ PARTITA COMPLETATA"),
-                                    egui::Color32::from_rgb(100, 240, 120),
-                                )
-                            }
+                    let (t_text, t_col) = if continuous_mode {
+                        let el_s = match_elapsed_secs.max(0.0) as u32;
+                        let hms = format_hms(el_s);
+                        if paused {
+                            (
+                                format!("∞ CONTINUO  {}  ⏸ PAUSA", hms),
+                                egui::Color32::from_rgb(250, 200, 70),
+                            )
+                        } else {
+                            (
+                                format!("∞ CONTINUO  {}", hms),
+                                egui::Color32::from_rgb(100, 235, 210),
+                            )
                         }
-                        MatchPhase::Running => {
-                            let secs = match_time_left.ceil().max(0.0) as u32;
-                            let hms = format_hms(secs);
-                            if paused {
-                                (
-                                    format!("TEMPO {}  ⏸ PAUSA", hms),
-                                    egui::Color32::from_rgb(250, 200, 70),
-                                )
-                            } else {
-                                let col = if secs <= 5 {
-                                    egui::Color32::from_rgb(255, 85, 85)
-                                } else if secs <= 15 {
-                                    egui::Color32::from_rgb(255, 195, 70)
+                    } else {
+                        match match_phase {
+                            MatchPhase::Finished => {
+                                if match_ended_by_timeout {
+                                    (
+                                        String::from("⏱ TEMPO SCADUTO!"),
+                                        egui::Color32::from_rgb(255, 80, 75),
+                                    )
                                 } else {
-                                    egui::Color32::from_rgb(230, 240, 255)
-                                };
-                                (format!("TEMPO {}", hms), col)
+                                    (
+                                        String::from("★ PARTITA COMPLETATA"),
+                                        egui::Color32::from_rgb(100, 240, 120),
+                                    )
+                                }
                             }
-                        }
-                        MatchPhase::Idle => {
-                            let el_s = match_elapsed_secs.max(0.0) as u32;
-                            let hms = format_hms(el_s);
-                            if paused {
-                                (
-                                    format!("GIOCO {}  ⏸ PAUSA", hms),
-                                    egui::Color32::from_rgb(250, 200, 70),
-                                )
-                            } else {
-                                (
-                                    format!("GIOCO {}", hms),
-                                    egui::Color32::from_rgb(200, 215, 235),
-                                )
+                            MatchPhase::Running => {
+                                let secs = match_time_left.ceil().max(0.0) as u32;
+                                let hms = format_hms(secs);
+                                if paused {
+                                    (
+                                        format!("TEMPO {}  ⏸ PAUSA", hms),
+                                        egui::Color32::from_rgb(250, 200, 70),
+                                    )
+                                } else {
+                                    let col = if secs <= 5 {
+                                        egui::Color32::from_rgb(255, 85, 85)
+                                    } else if secs <= 15 {
+                                        egui::Color32::from_rgb(255, 195, 70)
+                                    } else {
+                                        egui::Color32::from_rgb(230, 240, 255)
+                                    };
+                                    (format!("TEMPO {}", hms), col)
+                                }
+                            }
+                            MatchPhase::Idle => {
+                                let el_s = match_elapsed_secs.max(0.0) as u32;
+                                let hms = format_hms(el_s);
+                                if paused {
+                                    (
+                                        format!("GIOCO {}  ⏸ PAUSA", hms),
+                                        egui::Color32::from_rgb(250, 200, 70),
+                                    )
+                                } else {
+                                    (
+                                        format!("GIOCO {}", hms),
+                                        egui::Color32::from_rgb(200, 215, 235),
+                                    )
+                                }
                             }
                         }
                     };
@@ -1404,19 +1467,30 @@ pub fn draw_game_scores_overlay(
                         });
                     }
                     ui.separator();
-                    let rem_col = if enemies_remaining == 0 {
-                        egui::Color32::from_rgb(100, 240, 120)
+                    let (rem_text, rem_col) = if continuous_mode {
+                        (
+                            format!("Nemici: ∞ continuo  (in cupola: {})", active_enemies),
+                            egui::Color32::from_rgb(100, 235, 210),
+                        )
                     } else {
-                        egui::Color32::from_rgb(255, 210, 95)
+                        let c = if enemies_remaining == 0 {
+                            egui::Color32::from_rgb(100, 240, 120)
+                        } else {
+                            egui::Color32::from_rgb(255, 210, 95)
+                        };
+                        (
+                            format!(
+                                "Nemici rimasti: {} / {}  (in cupola: {})",
+                                enemies_remaining, match_total_enemies, active_enemies
+                            ),
+                            c,
+                        )
                     };
                     ui.label(
-                        egui::RichText::new(format!(
-                            "Nemici rimasti: {} / {}  (in cupola: {})",
-                            enemies_remaining, match_total_enemies, active_enemies
-                        ))
-                        .strong()
-                        .size(12.5)
-                        .color(rem_col),
+                        egui::RichText::new(rem_text)
+                            .strong()
+                            .size(12.5)
+                            .color(rem_col),
                     );
                     ui.label(
                         egui::RichText::new(format!(
@@ -1751,6 +1825,9 @@ pub fn draw_game_minimap_overlay(
     centered_enemy_idx: [Option<usize>; 2],
     in_pyramid_mask: &[u8],
     multishot_cand_mask: &[u8],
+    close_threat_present: bool,
+    prealarm_threat_present: bool,
+    show_barrier_dome: bool,
     crosshair_world_pos: [Option<Vec3>; 2],
 ) {
     egui::Area::new(egui::Id::new("game_minimap_overlay"))
@@ -1769,6 +1846,9 @@ pub fn draw_game_minimap_overlay(
                 centered_enemy_idx,
                 in_pyramid_mask,
                 multishot_cand_mask,
+                close_threat_present,
+                prealarm_threat_present,
+                show_barrier_dome,
                 crosshair_world_pos,
             );
         });
@@ -1807,6 +1887,9 @@ pub fn draw_minimap_square(
     centered_enemy_idx: [Option<usize>; 2],
     in_pyramid_mask: &[u8],
     multishot_cand_mask: &[u8],
+    close_threat_present: bool,
+    prealarm_threat_present: bool,
+    show_barrier_dome: bool,
     crosshair_world_pos: [Option<Vec3>; 2],
 ) {
     let size = egui::vec2(320.0, 320.0);
@@ -1912,6 +1995,30 @@ pub fn draw_minimap_square(
         half * (BARRIER_RADIUS / 50.0),
         egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(80, 215, 255, 130)),
     );
+    if prealarm_threat_present || show_barrier_dome {
+        let (stroke_w, col) = if prealarm_threat_present {
+            (1.3_f32, egui::Color32::from_rgba_unmultiplied(255, 136, 0, 255))
+        } else {
+            (1.0_f32, egui::Color32::from_rgba_unmultiplied(64, 64, 64, 64))
+        };
+        p.circle_stroke(
+            center,
+            half * ((BARRIER_RADIUS * 4.0) / 50.0),
+            egui::Stroke::new(stroke_w, col),
+        );
+    }
+    if close_threat_present || show_barrier_dome {
+        let (stroke_w, col) = if close_threat_present {
+            (1.4_f32, egui::Color32::from_rgba_unmultiplied(255, 0, 0, 255))
+        } else {
+            (1.0_f32, egui::Color32::from_rgba_unmultiplied(64, 64, 64, 64))
+        };
+        p.circle_stroke(
+            center,
+            half * ((BARRIER_RADIUS * 2.0) / 50.0),
+            egui::Stroke::new(stroke_w, col),
+        );
+    }
 
     // Scia (alone fosforescente) + riga radar rotante (#00800080, 2 giri/sec)
     const TRAIL_STEPS: usize = 14;

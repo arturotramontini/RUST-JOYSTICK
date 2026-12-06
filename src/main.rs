@@ -25,7 +25,8 @@ use crate::geometry::{
 };
 use crate::gpu::GpuState;
 use crate::state::{
-    cannon_aim_basis, default_audio_volume_pct, default_burst_count, default_match_duration_secs,
+    cannon_aim_basis, default_audio_volume_pct, default_burst_count, default_enemy_speed_mult,
+    default_match_duration_secs,
     default_match_total_enemies, default_max_concurrent_enemies, default_multishot,
     default_p1_device, default_p1_shot_sound, default_p2_device, default_p2_shot_sound,
     default_scan_scale, default_sphere_alpha_pct, default_turret_scale, enemy_lock_score,
@@ -33,7 +34,7 @@ use crate::state::{
     find_nearest_ahead_enemy, ray_hit_dome, segment_hits_sphere, smooth_axis,
     spawn_disintegration_burst, spawn_enemy_on_dome, state_json_path, step_toward_delta,
     BurstParticle, CameraState, ControlDevice, DomeHitDot, Enemy, EnemyKind, InputState, LaserShot,
-    MatchPhase, PlayerState, SavedState, ShotSound, SimpleRng, WindowRect, APP_VERSION,
+    MatchPhase, PlayerState, SavedEnemy, SavedState, ShotSound, SimpleRng, WindowRect, APP_VERSION,
     BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, ENEMY_HIT_RADIUS, ENEMY_LOCK_TAN,
     FRAME_DURATION, GRAVITY, JUMP_SPEED, LASER_SPEED, MAST_RADIUS, MAX_CYLINDER_INSTANCES,
     MAX_DOT_INSTANCES, MAX_ENEMY_INSTANCES, MAX_HEX_FILL_VERTICES, MAX_OUTLINE_VERTICES,
@@ -78,6 +79,11 @@ struct App {
     auto_fire_delay: [f32; 2],
     auto_sniffer_mult: [f32; 2],
     auto_prev_locked: [bool; 2],
+    auto_threat_timer: [f32; 2],
+    auto_priority_id: [Option<u64>; 2],
+    close_threat_check_timer: f32,
+    close_threat_present: bool,
+    prealarm_threat_present: bool,
     burst_remaining: [u8; 2],
     prev_fire_requested: [bool; 2],
     multishot_remaining: [u8; 2],
@@ -104,10 +110,12 @@ struct App {
     match_end_enemies_remaining: u32,
     paused: bool,
     match_duration_secs: u32,
+    continuous_mode: bool,
     match_time_left: f32,
     match_elapsed_secs: f32,
     match_total_enemies: u32,
     max_concurrent_enemies: u32,
+    enemy_speed_mult: f32,
     enemies_spawned_total: u32,
     swap_sticks: bool,
     invert_cannon_y: bool,
@@ -195,8 +203,10 @@ impl App {
         let mut audio_barrier_enabled = true;
         let mut audio_volume_pct = default_audio_volume_pct();
         let mut match_duration_secs = default_match_duration_secs();
+        let mut continuous_mode = false;
         let mut match_total_enemies = default_match_total_enemies();
         let mut max_concurrent_enemies = default_max_concurrent_enemies();
+        let mut enemy_speed_mult = default_enemy_speed_mult();
         let mut move_speed_pct = 100.0_f32;
         let mut rot_speed_pct = 100.0_f32;
         let mut mouse_sens_pct = 100.0_f32;
@@ -205,6 +215,10 @@ impl App {
         let mut turret_scale = default_turret_scale();
         let mut game_window_rect = None;
         let mut hud_window_rect = None;
+        let mut enemies: Vec<Enemy> = Vec::new();
+        let mut next_enemy_id: u64 = 1;
+        let mut enemies_spawned_total: u32 = 0;
+        let mut paused = false;
 
         if path.exists() {
             if let Ok(raw) = std::fs::read_to_string(&path) {
@@ -270,8 +284,10 @@ impl App {
                     audio_barrier_enabled = saved.audio_barrier_enabled;
                     audio_volume_pct = saved.audio_volume_pct.clamp(0.0, 100.0);
                     match_duration_secs = saved.match_duration_secs.clamp(10, 20000);
+                    continuous_mode = saved.continuous_mode;
                     match_total_enemies = saved.match_total_enemies.clamp(1, 5000);
                     max_concurrent_enemies = saved.max_concurrent_enemies.clamp(1, 100);
+                    enemy_speed_mult = saved.enemy_speed_mult.clamp(0.5, 3.0);
                     move_speed_pct = saved.move_speed_pct.clamp(10.0, 150.0);
                     rot_speed_pct = saved.rot_speed_pct.clamp(10.0, 150.0);
                     mouse_sens_pct = saved.mouse_sens_pct.clamp(10.0, 200.0);
@@ -279,6 +295,20 @@ impl App {
                     nose_alpha_pct = saved.nose_alpha_pct.clamp(10.0, 100.0);
                     game_window_rect = saved.game_window_rect;
                     hud_window_rect = saved.hud_window_rect;
+                    enemies = saved
+                        .saved_enemies
+                        .into_iter()
+                        .map(SavedEnemy::into_enemy)
+                        .collect();
+                    next_enemy_id = enemies
+                        .iter()
+                        .map(|e| e.id)
+                        .max()
+                        .unwrap_or(0)
+                        .saturating_add(1)
+                        .max(1);
+                    enemies_spawned_total = saved.enemies_spawned_total.max(enemies.len() as u32);
+                    paused = saved.paused;
                     last_save_status = format!("Caricato: {}", path.display());
                     println!("Stato caricato da {}", path.display());
                 }
@@ -317,8 +347,8 @@ impl App {
             lasers: Vec::new(),
             dome_hits: Vec::new(),
             rng: SimpleRng::from_time(),
-            enemies: Vec::new(),
-            next_enemy_id: 1,
+            enemies,
+            next_enemy_id,
             locked_enemy_id: [None, None],
             enemy_spawn_timer: 0.6,
             radar_angle: 0.0,
@@ -329,6 +359,11 @@ impl App {
             auto_fire_delay: [0.0, 0.0],
             auto_sniffer_mult: [0.25, 0.25],
             auto_prev_locked: [false, false],
+            auto_threat_timer: [0.0, 0.0],
+            auto_priority_id: [None, None],
+            close_threat_check_timer: 0.0,
+            close_threat_present: false,
+            prealarm_threat_present: false,
             burst_remaining: [0, 0],
             prev_fire_requested: [false, false],
             multishot_remaining: [0, 0],
@@ -353,13 +388,15 @@ impl App {
             match_phase: MatchPhase::Idle,
             match_ended_by_timeout: false,
             match_end_enemies_remaining: 0,
-            paused: false,
+            paused,
             match_duration_secs,
+            continuous_mode,
             match_time_left: match_duration_secs as f32,
             match_elapsed_secs: 0.0,
             match_total_enemies,
             max_concurrent_enemies,
-            enemies_spawned_total: 0,
+            enemy_speed_mult,
+            enemies_spawned_total,
             swap_sticks,
             invert_cannon_y,
             rotate_turret_with_world,
@@ -531,8 +568,10 @@ impl App {
             audio_barrier_enabled: self.audio_barrier_enabled,
             audio_volume_pct: self.audio_volume_pct,
             match_duration_secs: self.match_duration_secs,
+            continuous_mode: self.continuous_mode,
             match_total_enemies: self.match_total_enemies,
             max_concurrent_enemies: self.max_concurrent_enemies,
+            enemy_speed_mult: self.enemy_speed_mult.clamp(0.5, 3.0),
             move_speed_pct: self.move_speed_pct,
             rot_speed_pct: self.rot_speed_pct,
             mouse_sens_pct: self.mouse_sens_pct,
@@ -542,6 +581,9 @@ impl App {
             gyro_aim: self.gyro_aim,
             game_window_rect: self.game_window_rect,
             hud_window_rect: self.hud_window_rect,
+            saved_enemies: self.enemies.iter().map(SavedEnemy::from_enemy).collect(),
+            enemies_spawned_total: self.enemies_spawned_total,
+            paused: self.paused,
         };
         match serde_json::to_string_pretty(&saved) {
             Ok(json) => {
@@ -766,10 +808,15 @@ impl App {
         }
 
         // Aggiornamento tempo trascorso e countdown partita
+        if self.continuous_mode && self.match_phase == MatchPhase::Finished {
+            self.match_phase = MatchPhase::Running;
+            self.match_ended_by_timeout = false;
+            self.match_end_enemies_remaining = 0;
+        }
         if self.match_phase != MatchPhase::Finished {
             self.match_elapsed_secs += dt;
         }
-        if self.match_phase == MatchPhase::Running {
+        if !self.continuous_mode && self.match_phase == MatchPhase::Running {
             self.match_time_left = (self.match_time_left - dt).max(0.0);
             if self.match_time_left <= 0.0 {
                 self.match_phase = MatchPhase::Finished;
@@ -975,11 +1022,16 @@ impl App {
         // Spawn ondate nemici sulla cupola esterna rispettando il totale partita e il massimo simultaneo.
         // Se la partita è finita per tempo scaduto, eventuali nemici residui continuano a scendere e
         // operare come "screensaver" live (senza alterare i punteggi finali della partita).
-        let allow_activity = self.match_phase != MatchPhase::Finished || self.match_ended_by_timeout;
+        let allow_activity = self.continuous_mode
+            || self.match_phase != MatchPhase::Finished
+            || self.match_ended_by_timeout;
         let max_conc = (self.max_concurrent_enemies as usize).clamp(1, 100);
-        let remaining_to_spawn = self
-            .match_total_enemies
-            .saturating_sub(self.enemies_spawned_total) as usize;
+        let remaining_to_spawn = if self.continuous_mode {
+            max_conc.saturating_sub(self.enemies.len())
+        } else {
+            self.match_total_enemies
+                .saturating_sub(self.enemies_spawned_total) as usize
+        };
         if allow_activity && self.enemies.len() < max_conc && remaining_to_spawn > 0 {
             self.enemy_spawn_timer -= dt;
             if self.enemy_spawn_timer <= 0.0 {
@@ -992,7 +1044,9 @@ impl App {
                     self.next_enemy_id = self.next_enemy_id.wrapping_add(1).max(1);
                     let enemy = spawn_enemy_on_dome(&mut self.rng, target_pos, id);
                     self.enemies.push(enemy);
-                    self.enemies_spawned_total += 1;
+                    if !self.continuous_mode {
+                        self.enemies_spawned_total = self.enemies_spawned_total.saturating_add(1);
+                    }
                 }
                 self.enemy_spawn_timer = self.rng.range_f32(1.4, 3.8);
             }
@@ -1010,6 +1064,108 @@ impl App {
             self.player_sight_on[0] || self.player_auto[0],
             self.player_sight_on[1] || self.player_auto[1],
         ];
+        // Controllo periodico (~0.2 s) degli obiettivi nelle 2 zone attorno alla cupola interna:
+        // - ALLARME (cerchio rosso #FF0000FF): raggio = 2 * BARRIER_RADIUS (9 m)
+        // - PRE-ALLARME (cerchio arancione #FF8800FF): raggio = 4 * BARRIER_RADIUS (18 m)
+        // I cerchi sul piano/minimappa sono sempre attivi come avviso visivo; lo spostamento
+        // prioritario sul bersaglio più vicino alla torretta avviene quando Sniffer è attivo
+        // (in Automatico lo è sempre).
+        const AUTO_THREAT_CHECK_SECS: f32 = 0.2;
+        let red_radius_sq = (BARRIER_RADIUS * 2.0) * (BARRIER_RADIUS * 2.0);
+        let orange_radius_sq = (BARRIER_RADIUS * 4.0) * (BARRIER_RADIUS * 4.0);
+        let turret_pos = self.player.pos;
+        let planar_dist_sq = |pos: Vec3| -> f32 {
+            let dx = pos.x - turret_pos.x;
+            let dz = pos.z - turret_pos.z;
+            dx * dx + dz * dz
+        };
+        self.close_threat_check_timer -= dt;
+        if self.close_threat_check_timer <= 0.0 {
+            self.close_threat_check_timer = AUTO_THREAT_CHECK_SECS;
+            self.close_threat_present = self
+                .enemies
+                .iter()
+                .any(|e| planar_dist_sq(e.pos) <= red_radius_sq);
+            self.prealarm_threat_present = self
+                .enemies
+                .iter()
+                .any(|e| planar_dist_sq(e.pos) <= orange_radius_sq);
+        } else {
+            if self.close_threat_present
+                && !self
+                    .enemies
+                    .iter()
+                    .any(|e| planar_dist_sq(e.pos) <= red_radius_sq)
+            {
+                self.close_threat_present = false;
+            }
+            if self.prealarm_threat_present
+                && !self
+                    .enemies
+                    .iter()
+                    .any(|e| planar_dist_sq(e.pos) <= orange_radius_sq)
+            {
+                self.prealarm_threat_present = false;
+            }
+        }
+        for slot in 0..2 {
+            let sniffer_on = self.player_sniffer[slot] || self.player_auto[slot];
+            if !active_slots[slot] || !sniffer_on || !allow_activity {
+                self.auto_priority_id[slot] = None;
+                self.auto_threat_timer[slot] = 0.0;
+                continue;
+            }
+            if manual_aim_active[slot] {
+                self.auto_priority_id[slot] = None;
+            }
+            if let Some(pid) = self.auto_priority_id[slot] {
+                if !self.enemies.iter().any(|e| e.id == pid) {
+                    self.auto_priority_id[slot] = None;
+                }
+            }
+            self.auto_threat_timer[slot] -= dt;
+            if self.auto_threat_timer[slot] <= 0.0 {
+                self.auto_threat_timer[slot] = AUTO_THREAT_CHECK_SECS;
+                let base = self.player.cannon_base(slot);
+                let max_pitch = PlayerState::max_pitch_for(slot);
+                let other_prio = self.auto_priority_id[1 - slot];
+                // Cerca il bersaglio raggiungibile con proiezione al piano più vicina alla torretta entro 4x cupola interna
+                // (dando automaticamente priorità a quelli nella zona rossa 2x essendo più vicini)
+                let pick_threat = |exclude_other: bool| -> Option<u64> {
+                    self.enemies
+                        .iter()
+                        .filter(|e| !exclude_other || Some(e.id) != other_prio)
+                        .filter_map(|e| {
+                            let d2 = planar_dist_sq(e.pos);
+                            if d2 > orange_radius_sq {
+                                return None;
+                            }
+                            let v = (e.pos - base).normalize_or_zero();
+                            let pitch = v.y.clamp(-1.0, 1.0).asin();
+                            (pitch >= MIN_NOSE_PITCH_RAD - 0.02 && pitch <= max_pitch + 0.04)
+                                .then_some((e.id, d2))
+                        })
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                        .map(|(id, _)| id)
+                };
+                let nearest_threat = pick_threat(true).or_else(|| pick_threat(false));
+                if let Some(tid) = nearest_threat {
+                    let already_on_threat = self.auto_priority_id[slot] == Some(tid)
+                        || self.multishot_target_id[slot] == Some(tid)
+                        || (!self.is_multishot_active(slot) && self.locked_enemy_id[slot] == Some(tid));
+                    if !already_on_threat {
+                        self.cancel_multishot(slot);
+                        self.auto_priority_id[slot] = Some(tid);
+                        self.locked_enemy_id[slot] = Some(tid);
+                        self.auto_fire_delay[slot] = 0.0;
+                    }
+                }
+            }
+            if let Some(pid) = self.auto_priority_id[slot] {
+                self.locked_enemy_id[slot] = Some(pid);
+            }
+        }
+
         let resolved_locked = Self::compute_exclusive_locks_for(
             &self.player,
             &self.enemies,
@@ -1044,8 +1200,13 @@ impl App {
             self.auto_prev_locked[slot] = locked_idx.is_some();
 
             let use_sniffer = self.player_sniffer[slot] || self.player_auto[slot];
+            let prio_idx = self.auto_priority_id[slot]
+                .and_then(|pid| self.enemies.iter().position(|e| e.id == pid));
             let auto_target_idx = if multishot_busy {
                 None
+            } else if let Some(p_idx) = prio_idx {
+                // Minaccia ravvicinata entro 2x cupola interna: priorità assoluta verso il più vicino
+                Some(p_idx)
             } else if let Some(idx) = locked_idx {
                 // Bersaglio intercettato: continua sempre l'allineamento fino al centro del bersaglio
                 Some(idx)
@@ -1098,7 +1259,7 @@ impl App {
                         - std::f32::consts::PI;
                     let mut pitch_err = desired_pitch - cur_pitch;
 
-                    let (yaw_speed, pitch_speed, gain) = if locked_idx.is_none() {
+                    let (yaw_speed, pitch_speed, gain) = if locked_idx.is_none() && prio_idx.is_none() {
                         if self.player_auto[slot] {
                             // Automatico (AI): sniffer variabile 0.1x..0.4x della velocità normale;
                             // se sta liberando un bersaglio già lockato dall'altro cannone, si sposta via più prontamente
@@ -1117,6 +1278,9 @@ impl App {
                             // Sniffer manuale: velocità 3× rispetto alla centratura normale
                             (9.6 * rot_mult, 7.2 * rot_mult, 12.0)
                         }
+                    } else if prio_idx.is_some() && !self.player_auto[slot] {
+                        // Sniffer manuale su emergenza nel cerchio rosso: spostamento pronto
+                        ((9.6 * rot_mult).max(1.8), (7.2 * rot_mult).max(1.4), 12.0)
                     } else {
                         // Inseguimento del bersaglio agganciato: garantisce una velocità minima sufficiente
                         // a mantenerlo sempre centrato anche mentre si muove con traiettoria sinuosa
@@ -1188,7 +1352,12 @@ impl App {
             // (continua ad operare anche in modalità screensaver post-timeout)
             let mut ai_fired = false;
             if self.player_auto[slot] && allow_activity && !multishot_busy {
-                if let Some(idx) = locked_idx {
+                let ai_fire_idx = if let Some(p_idx) = prio_idx {
+                    (locked_idx == Some(p_idx)).then_some(p_idx)
+                } else {
+                    locked_idx
+                };
+                if let Some(idx) = ai_fire_idx {
                     let cur_origin = self.player.cannon_tip(slot);
                     let cur_dir = self.player.cannon_dir(slot);
                     let enemy = &self.enemies[idx];
@@ -1529,6 +1698,7 @@ impl App {
 
         // Avanzamento nemici verso il personaggio + disintegrazione sulla barriera + ping radar
         let player_center = self.player.pos + Vec3::Y * 0.15;
+        let enemy_speed_mult = self.enemy_speed_mult.clamp(0.5, 3.0);
         let mut surviving_enemies = Vec::with_capacity(self.enemies.len());
         for mut enemy in self.enemies.drain(..) {
             let to_player = player_center - enemy.pos;
@@ -1550,7 +1720,7 @@ impl App {
             }
             let inward_dir = to_player / dist;
             let (side_h, side_v) = cannon_aim_basis(inward_dir);
-            enemy.weave_time += dt;
+            enemy.weave_time += dt * enemy_speed_mult;
             // Traiettoria sinuosa evasiva (orizzontale + leggera oscillazione verticale)
             // che si attenua dolcemente avvicinandosi alla cupola interna
             let weave_scale = ((dist - BARRIER_RADIUS) / 10.0).clamp(0.15, 1.0);
@@ -1565,7 +1735,7 @@ impl App {
                 move_vec.y *= 0.2;
             }
             let move_dir = move_vec.normalize_or_zero();
-            enemy.vel = move_dir * enemy.speed;
+            enemy.vel = move_dir * (enemy.speed * enemy_speed_mult);
             enemy.pos += enemy.vel * dt;
             if enemy.pos.y < enemy.radius + 0.45 {
                 enemy.pos.y = enemy.radius + 0.45;
@@ -1603,7 +1773,7 @@ impl App {
             .match_total_enemies
             .saturating_sub(self.enemies_spawned_total)
             + self.enemies.len() as u32;
-        if self.match_phase != MatchPhase::Finished && enemies_remaining == 0 {
+        if !self.continuous_mode && self.match_phase != MatchPhase::Finished && enemies_remaining == 0 {
             self.match_phase = MatchPhase::Finished;
             self.match_ended_by_timeout = false;
             self.match_end_enemies_remaining = 0;
@@ -2154,6 +2324,56 @@ impl App {
                 }
             }
         }
+        // Circonferenze di riferimento (#40404040 se cupola interna ON) e di pre-allarme/allarme
+        // (arancione #FF8800FF a 4x cupola interna, rosso #FF0000FF a 2x cupola interna) sul piano
+        let ref_ring_col = [64.0 / 255.0, 64.0 / 255.0, 64.0 / 255.0, 64.0 / 255.0]; // #40404040
+        let cx = self.player.pos.x;
+        let cz = self.player.pos.z;
+        if self.prealarm_threat_present || self.show_barrier_dome {
+            const PREALARM_RING_SEGS: usize = 96;
+            let ring_r = BARRIER_RADIUS * 4.0;
+            let ring_y = 0.042_f32;
+            let col = if self.prealarm_threat_present {
+                [1.0, 136.0 / 255.0, 0.0, 1.0] // #FF8800FF
+            } else {
+                ref_ring_col
+            };
+            for i in 0..PREALARM_RING_SEGS {
+                let a0 = (i as f32 / PREALARM_RING_SEGS as f32) * std::f32::consts::TAU;
+                let a1 = ((i + 1) as f32 / PREALARM_RING_SEGS as f32) * std::f32::consts::TAU;
+                outline_verts.push(LineVertex {
+                    world_pos: [cx + a0.cos() * ring_r, ring_y, cz + a0.sin() * ring_r],
+                    color: col,
+                });
+                outline_verts.push(LineVertex {
+                    world_pos: [cx + a1.cos() * ring_r, ring_y, cz + a1.sin() * ring_r],
+                    color: col,
+                });
+            }
+        }
+        if self.close_threat_present || self.show_barrier_dome {
+            const THREAT_RING_SEGS: usize = 72;
+            let ring_r = BARRIER_RADIUS * 2.0;
+            let ring_y = 0.045_f32;
+            let col = if self.close_threat_present {
+                [1.0, 0.0, 0.0, 1.0] // #FF0000FF
+            } else {
+                ref_ring_col
+            };
+            for i in 0..THREAT_RING_SEGS {
+                let a0 = (i as f32 / THREAT_RING_SEGS as f32) * std::f32::consts::TAU;
+                let a1 = ((i + 1) as f32 / THREAT_RING_SEGS as f32) * std::f32::consts::TAU;
+                outline_verts.push(LineVertex {
+                    world_pos: [cx + a0.cos() * ring_r, ring_y, cz + a0.sin() * ring_r],
+                    color: col,
+                });
+                outline_verts.push(LineVertex {
+                    world_pos: [cx + a1.cos() * ring_r, ring_y, cz + a1.sin() * ring_r],
+                    color: col,
+                });
+            }
+        }
+
         // Nemici attivi (3 categorie/forme: tronco di piramide Sonda, ottaedro Caccia, cubo Corazzato)
         let mut enemy_frustum_instances: Vec<SphereInstance> =
             Vec::with_capacity(MAX_ENEMY_INSTANCES);
@@ -2164,19 +2384,24 @@ impl App {
         let turret_center = self.player.pos + Vec3::Y * 0.15;
         for (idx, enemy) in self.enemies.iter().enumerate() {
             let is_primary = locked_idx[0] == Some(idx) || locked_idx[1] == Some(idx);
+            let is_centered = centered_idx[0] == Some(idx) || centered_idx[1] == Some(idx);
             let mask = in_pyramid_mask[idx];
             let cand_mask = multishot_cand_mask[idx];
-            // Colore fisso nella colorazione normale della categoria:
-            // - libero: normale (z=1.0)
-            // - catturato nel cono (secondario): abbastanza più luminoso nella sua colorazione (z=2.0)
-            //   (+ singolo cerchio se è un potenziale obiettivo del multisparo)
-            // - primario agganciato: ancora più luminoso nella sua colorazione (z=3.0) + ingrandito 1.22x + doppio anello e tacche
+            // Colore fisso nella colorazione normale della categoria; filo a piombo + cerchio alla base
+            // seguono esattamente il colore della circonferenza attorno al bersaglio
             let (col, r, fixed_mode, dropline_hl) = if is_primary {
                 let c = enemy.kind.primary_color();
-                (c, enemy.radius * 1.22, 3.0_f32, Some(([c[0], c[1], c[2]], true)))
+                let ring_rgb = if is_centered {
+                    [1.0, 0.0, 0.0] // #FF0000FF
+                } else if locked_idx[0] == Some(idx) {
+                    [sight_colors[0][0], sight_colors[0][1], sight_colors[0][2]]
+                } else {
+                    [sight_colors[1][0], sight_colors[1][1], sight_colors[1][2]]
+                };
+                (c, enemy.radius * 1.22, 3.0_f32, Some((ring_rgb, true)))
             } else if mask != 0 {
                 let c = enemy.kind.captured_color();
-                if cand_mask != 0 {
+                let cand_hl = if cand_mask != 0 {
                     // Singolo cerchio attorno ai potenziali obiettivi del multisparo
                     let e_pos = enemy.pos;
                     let to_cam = (eye - e_pos).normalize_or_zero();
@@ -2214,8 +2439,12 @@ impl App {
                             });
                         }
                     }
-                }
-                (c, enemy.radius, 2.0_f32, Some(([c[0], c[1], c[2]], false)))
+                    let sc = sight_colors[if (cand_mask & 1) != 0 { 0 } else { 1 }];
+                    Some(([sc[0], sc[1], sc[2]], false))
+                } else {
+                    None
+                };
+                (c, enemy.radius, 2.0_f32, cand_hl)
             } else {
                 (enemy.kind.base_color(), enemy.radius, 1.0_f32, None)
             };
@@ -2488,10 +2717,12 @@ impl App {
                 match_phase: self.match_phase,
                 paused: self.paused,
                 match_duration_secs: &mut self.match_duration_secs,
+                continuous_mode: &mut self.continuous_mode,
                 match_time_left: self.match_time_left,
                 match_elapsed_secs: self.match_elapsed_secs,
                 match_total_enemies: &mut self.match_total_enemies,
                 max_concurrent_enemies: &mut self.max_concurrent_enemies,
+                enemy_speed_mult: &mut self.enemy_speed_mult,
                 enemies_remaining,
                 enemies_shot_down: self.enemies_shot_down,
                 enemies_barrier_destroyed: self.enemies_barrier_destroyed,
@@ -2534,7 +2765,21 @@ impl App {
                 turret_scale: &mut self.turret_scale,
                 last_save_status: &self.last_save_status,
             };
+            let prev_continuous = *ui_state.continuous_mode;
             ui_actions = draw_hud_ui(ctx, &mut ui_state);
+            drop(ui_state);
+            if !prev_continuous && self.continuous_mode {
+                if self.match_phase == MatchPhase::Finished {
+                    self.match_phase = MatchPhase::Running;
+                    self.match_ended_by_timeout = false;
+                    self.match_end_enemies_remaining = 0;
+                }
+            } else if prev_continuous && !self.continuous_mode {
+                // Ripristina la modalità a tempo/nemici con le impostazioni salvate intatte
+                self.match_time_left = self.match_duration_secs as f32;
+                self.enemies_spawned_total =
+                    (self.enemies.len() as u32).min(self.match_total_enemies.saturating_sub(1));
+            }
         });
 
         gpu.egui_state
@@ -2576,6 +2821,7 @@ impl App {
                     locked_idx,
                     self.enemies_barrier_destroyed,
                     self.match_phase,
+                    self.continuous_mode,
                     self.match_ended_by_timeout,
                     self.paused,
                     self.match_time_left,
@@ -2603,6 +2849,9 @@ impl App {
                         centered_idx,
                         &in_pyramid_mask,
                         &multishot_cand_mask,
+                        self.close_threat_present,
+                        self.prealarm_threat_present,
+                        self.show_barrier_dome,
                         crosshair_world_pos,
                     );
                 }
@@ -2946,6 +3195,11 @@ impl App {
             self.multishot_remaining = [0, 0];
             self.multishot_target_id = [None, None];
             self.multishot_shot_ids = [Vec::new(), Vec::new()];
+            self.auto_threat_timer = [0.0, 0.0];
+            self.auto_priority_id = [None, None];
+            self.close_threat_check_timer = 0.0;
+            self.close_threat_present = false;
+            self.prealarm_threat_present = false;
             self.enemies_spawned_total = 0;
             self.enemy_spawn_timer = 0.4;
             self.match_time_left = self.match_duration_secs as f32;
@@ -2974,6 +3228,11 @@ impl App {
             self.multishot_remaining = [0, 0];
             self.multishot_target_id = [None, None];
             self.multishot_shot_ids = [Vec::new(), Vec::new()];
+            self.auto_threat_timer = [0.0, 0.0];
+            self.auto_priority_id = [None, None];
+            self.close_threat_check_timer = 0.0;
+            self.close_threat_present = false;
+            self.prealarm_threat_present = false;
             self.enemies_spawned_total = 0;
             self.enemy_spawn_timer = 0.4;
             self.match_time_left = self.match_duration_secs as f32;

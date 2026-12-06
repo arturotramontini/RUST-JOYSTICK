@@ -121,7 +121,11 @@ impl AudioEngine {
                 ShotSound::Plasma => synth_plasma_shot(seed, owner),
             },
         };
-        let vol = (volume_pct / 100.0).clamp(0.0, 1.0);
+        let effect_gain = match effect {
+            SoundEffect::BarrierDisintegrate => 2.0_f32,
+            _ => 1.0_f32,
+        };
+        let vol = (volume_pct / 100.0).clamp(0.0, 1.0) * effect_gain;
         sink.set_volume(vol);
         sink.append(SamplesBuffer::new(1, SAMPLE_RATE, samples));
         sink.detach();

@@ -498,6 +498,14 @@ pub fn default_max_concurrent_enemies() -> u32 {
     MAX_ACTIVE_ENEMIES as u32
 }
 
+//--------------------------------------
+//
+//blk
+//--------------------------------------
+pub fn default_enemy_speed_mult() -> f32 {
+    1.0
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct WindowRect {
     pub x: f64,
@@ -604,10 +612,14 @@ pub struct SavedState {
     pub audio_volume_pct: f32,
     #[serde(default = "default_match_duration_secs")]
     pub match_duration_secs: u32,
+    #[serde(default)]
+    pub continuous_mode: bool,
     #[serde(default = "default_match_total_enemies")]
     pub match_total_enemies: u32,
     #[serde(default = "default_max_concurrent_enemies")]
     pub max_concurrent_enemies: u32,
+    #[serde(default = "default_enemy_speed_mult")]
+    pub enemy_speed_mult: f32,
     #[serde(default = "default_speed_pct")]
     pub move_speed_pct: f32,
     #[serde(default = "default_speed_pct")]
@@ -626,6 +638,76 @@ pub struct SavedState {
     pub game_window_rect: Option<WindowRect>,
     #[serde(default)]
     pub hud_window_rect: Option<WindowRect>,
+    #[serde(default)]
+    pub saved_enemies: Vec<SavedEnemy>,
+    #[serde(default)]
+    pub enemies_spawned_total: u32,
+    #[serde(default)]
+    pub paused: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SavedEnemy {
+    pub id: u64,
+    pub kind: EnemyKind,
+    pub pos: [f32; 3],
+    pub vel: [f32; 3],
+    pub radius: f32,
+    pub speed: f32,
+    pub value: u32,
+    pub spin_yaw: f32,
+    pub weave_time: f32,
+    pub weave_phase_h: f32,
+    pub weave_phase_v: f32,
+    pub weave_freq_h: f32,
+    pub weave_freq_v: f32,
+    pub weave_amp_h: f32,
+    pub weave_amp_v: f32,
+}
+
+impl SavedEnemy {
+    pub fn from_enemy(e: &Enemy) -> Self {
+        Self {
+            id: e.id,
+            kind: e.kind,
+            pos: e.pos.to_array(),
+            vel: e.vel.to_array(),
+            radius: e.radius,
+            speed: e.speed,
+            value: e.value,
+            spin_yaw: e.spin_yaw,
+            weave_time: e.weave_time,
+            weave_phase_h: e.weave_phase_h,
+            weave_phase_v: e.weave_phase_v,
+            weave_freq_h: e.weave_freq_h,
+            weave_freq_v: e.weave_freq_v,
+            weave_amp_h: e.weave_amp_h,
+            weave_amp_v: e.weave_amp_v,
+        }
+    }
+
+    pub fn into_enemy(self) -> Enemy {
+        let pos = Vec3::from_array(self.pos);
+        Enemy {
+            id: self.id,
+            kind: self.kind,
+            pos,
+            vel: Vec3::from_array(self.vel),
+            radius: self.radius,
+            speed: self.speed,
+            value: self.value,
+            spin_yaw: self.spin_yaw,
+            weave_time: self.weave_time,
+            weave_phase_h: self.weave_phase_h,
+            weave_phase_v: self.weave_phase_v,
+            weave_freq_h: self.weave_freq_h,
+            weave_freq_v: self.weave_freq_v,
+            weave_amp_h: self.weave_amp_h,
+            weave_amp_v: self.weave_amp_v,
+            radar_blip_alpha: 0.0,
+            radar_blip_pos: pos,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -1323,7 +1405,7 @@ pub fn ray_hit_dome(origin: Vec3, dir: Vec3) -> Option<(f32, Vec3)> {
     None
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EnemyKind {
     /// Sfera arancione: più piccola e veloce
     Scout,
