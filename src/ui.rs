@@ -926,7 +926,8 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         ui.add_space(6.0);
 
                         ui.heading("Vista Mondo & Scorciatoie");
-                        ui.label("• Stick SX (laterale) / Mouse Centrale + laterale: ruota mondo e minimappa.");
+                        ui.label("• Stick SX: laterale = ruota mondo e minimappa | verticale = inclina il piano (da leggermente sotto fino a verticale dall'alto).");
+                        ui.label("• Mouse Centrale + laterale: ruota mondo e minimappa.");
                         ui.label("• Shift + Frecce / WASD: ruota e inclina la vista del mondo.");
                         ui.label("• Rotellina Mouse / L2–R2: Zoom in 3ª persona (0.5 m – 130 m).");
                         ui.label("• V / C / △: 1ª/3ª Persona | Create: Reset Vista | R / ○: Reset Posizione.");

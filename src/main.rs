@@ -896,6 +896,7 @@ impl App {
         // Se il tasto sparo è rilasciato e giro il mondo, termina la sequenza multisparo e ricalcola i bersagli
         let world_turned = self.world_turned_event
             || lx.abs() > 1e-4
+            || ly.abs() > 1e-4
             || (self.input.sprint
                 && (self.input.kb_smooth_x.abs() > 1e-4 || self.input.kb_smooth_y.abs() > 1e-4));
         self.world_turned_event = false;
@@ -914,6 +915,10 @@ impl App {
             if self.rotate_turret_with_world {
                 world_turned_turret = true;
             }
+        }
+        if ly.abs() > 1e-4 {
+            self.camera.pitch -= ly * 1.6 * rot_mult * dt;
+            self.camera.clamp_pitch();
         }
         if self.input.sprint
             && (self.input.kb_smooth_x.abs() > 1e-4 || self.input.kb_smooth_y.abs() > 1e-4)

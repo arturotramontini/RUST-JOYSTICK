@@ -171,3 +171,5 @@ Elenco puntato delle richieste e modifiche implementate in questo progetto:
 - **Volume raddoppiato (`2×`) per lo schianto su cupola interna**: applicato guadagno `2.0×` a `SoundEffect::BarrierDisintegrate` in `src/audio.rs` (sia in gioco sia nel pulsante `Test barriera`).
 - **Salvataggio e ripristino dello stato di pausa (`paused`)**: aggiunto `paused` in `SavedState` (`src/state.rs`) e ripristinato al riavvio in `src/main.rs`.
 - **Release `v1.6.0` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `1.6.0` (`v1.6.0`), rigenerato `dist/RustJoystick-v1.6.0-arm64.dmg`, committato, taggato `v1.6.0` e pubblicato su GitHub.
+- **Pitch vista mondo da Stick SX verticale (`-15°`..`90°`)**: il movimento verticale dello Stick SX modifica ora il pitch del piano/camera (spingendo su fino alla vista verticale dall'alto a `90°`, spingendo giù fino a `-15°` per vedere leggermente sotto il piano), coerente con `Shift + Frecce/WASD`.
+- **Release `v1.6.1` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `1.6.1` (`v1.6.1`), rigenerato `dist/RustJoystick-v1.6.1-arm64.dmg`, committato, taggato `v1.6.1` e pubblicato su GitHub.

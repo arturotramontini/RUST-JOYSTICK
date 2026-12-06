@@ -49,8 +49,8 @@ pub const ENEMY_HIT_RADIUS: f32 = 0.95;
 pub const DOME_RADIUS_XZ: f32 = 50.0 * 0.90;
 pub const DOME_HEIGHT_Y: f32 = DOME_RADIUS_XZ * 0.65;
 
-pub const MIN_PITCH_RAD: f32 = 3.0 * std::f32::consts::PI / 180.0;
-pub const MAX_PITCH_RAD: f32 = 98.0 * std::f32::consts::PI / 180.0;
+pub const MIN_PITCH_RAD: f32 = -15.0 * std::f32::consts::PI / 180.0;
+pub const MAX_PITCH_RAD: f32 = 90.0 * std::f32::consts::PI / 180.0;
 pub const MIN_NOSE_PITCH_RAD: f32 = -20.0 * std::f32::consts::PI / 180.0;
 pub const MAX_LOWER_CANNON_PITCH_RAD: f32 = 65.0 * std::f32::consts::PI / 180.0;
 pub const MAX_NOSE_PITCH_RAD: f32 = 89.0 * std::f32::consts::PI / 180.0;
