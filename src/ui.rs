@@ -5,6 +5,7 @@ use crate::enemies::{
     draw_enemies_panel, toxic_carrier_minimap_captured_rgb, EnemyOptions,
     TOXIC_CARRIER_MINIMAP_RGB,
 };
+use crate::haptics::{HapticsOptions, HapticsTestAction};
 use crate::state::{
     ray_hit_dome, CameraState, ControlDevice, Enemy, EnemyKind, LaserShot, MatchPhase, PlayerState,
     ShotSound, APP_VERSION, BARRIER_RADIUS, TARGET_FPS,
@@ -24,6 +25,7 @@ pub struct UiActions {
     pub test_shot_sound: Option<EnemyKind>,
     pub test_barrier_sound: bool,
     pub test_laser_sound: Option<usize>,
+    pub test_haptics: Option<HapticsTestAction>,
     pub exit_action: Option<bool>,
     pub cancel_exit: bool,
 }
@@ -33,6 +35,9 @@ pub struct UiStateMut<'a> {
     pub avg_calc_ms: f64,
     pub budget_ms: f64,
     pub pad_connected: bool,
+    pub pad_usb_connected: bool,
+    pub pad_output_io_return: i32,
+    pub pad_output_sent_count: u64,
     pub raw_pad_state: &'a DualSenseState,
     pub sticks: ((f32, f32), (f32, f32)),
     pub player: &'a PlayerState,
@@ -97,6 +102,7 @@ pub struct UiStateMut<'a> {
     pub audio_hit_enabled: &'a mut bool,
     pub audio_barrier_enabled: &'a mut bool,
     pub audio_volume_pct: &'a mut f32,
+    pub haptics_options: &'a mut HapticsOptions,
     pub color_wheel_hsva: &'a mut [f32; 4],
     pub color_wheel_hex: &'a mut String,
     pub show_help: &'a mut bool,
@@ -157,9 +163,12 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                             );
                             ui.separator();
 
-                            let pad_label = if state.pad_connected {
-                                egui::RichText::new("DualSense: Connesso")
+                            let pad_label = if state.pad_usb_connected {
+                                egui::RichText::new("DualSense: Connesso (USB)")
                                     .color(egui::Color32::from_rgb(110, 220, 255))
+                            } else if state.pad_connected {
+                                egui::RichText::new("DualSense: Connesso (Bluetooth)")
+                                    .color(egui::Color32::from_rgb(170, 210, 255))
                             } else {
                                 egui::RichText::new("DualSense: Non connesso")
                                     .color(egui::Color32::from_rgb(230, 160, 90))
@@ -767,6 +776,151 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                 ui.add_space(6.0);
 
+                // Riquadro 2a: Feedback DualSense (solo USB)
+                egui::Frame::group(ui.style())
+                    .fill(egui::Color32::from_rgb(20, 24, 33))
+                    .show(ui, |ui| {
+                        let fb_status = if !state.haptics_options.enabled {
+                            "OFF"
+                        } else if state.pad_usb_connected {
+                            "USB"
+                        } else if state.pad_connected {
+                            "Solo USB"
+                        } else {
+                            "In attesa"
+                        };
+                        egui::CollapsingHeader::new(
+                            egui::RichText::new(format!(
+                                "Feedback DualSense ({fb_status} — {:.0}%)",
+                                state.haptics_options.intensity_pct
+                            ))
+                            .strong()
+                            .color(egui::Color32::from_rgb(120, 220, 255)),
+                        )
+                        .id_salt("dualsense_feedback_box")
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            if state.pad_usb_connected {
+                                let io_info = if state.pad_output_io_return == 0 {
+                                    format!(
+                                        "USB attivo — report inviati: {}",
+                                        state.pad_output_sent_count
+                                    )
+                                } else {
+                                    format!(
+                                        "USB attivo — IOReturn: 0x{:08x} (pkt: {})",
+                                        state.pad_output_io_return, state.pad_output_sent_count
+                                    )
+                                };
+                                let col = if state.pad_output_io_return == 0 {
+                                    egui::Color32::from_rgb(120, 235, 160)
+                                } else {
+                                    egui::Color32::from_rgb(245, 145, 95)
+                                };
+                                ui.small(egui::RichText::new(io_info).color(col));
+                            } else if state.pad_connected {
+                                ui.small(
+                                    egui::RichText::new(
+                                        "Controller connesso via Bluetooth: collega il cavo USB per attivare il feedback.",
+                                    )
+                                    .color(egui::Color32::from_rgb(235, 180, 95)),
+                                );
+                            } else {
+                                ui.small(
+                                    egui::RichText::new(
+                                        "Collega il DualSense via cavo USB per vibrazione, Lightbar e grilletti adattivi.",
+                                    )
+                                    .color(egui::Color32::from_rgb(175, 185, 200)),
+                                );
+                            }
+
+                            ui.checkbox(
+                                &mut state.haptics_options.enabled,
+                                "Feedback DualSense USB (On/Off)",
+                            );
+                            ui.add_enabled_ui(state.haptics_options.enabled, |ui| {
+                                ui.add(
+                                    egui::Slider::new(
+                                        &mut state.haptics_options.intensity_pct,
+                                        0.0..=100.0,
+                                    )
+                                    .text("Intensità")
+                                    .suffix("%")
+                                    .step_by(1.0),
+                                );
+                                ui.checkbox(
+                                    &mut state.haptics_options.rumble_enabled,
+                                    "Vibrazione motori (Rumble)",
+                                );
+                                ui.add_enabled_ui(state.haptics_options.rumble_enabled, |ui| {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.add_space(10.0);
+                                        ui.checkbox(
+                                            &mut state.haptics_options.rumble_laser,
+                                            "Sparo",
+                                        );
+                                        ui.checkbox(
+                                            &mut state.haptics_options.rumble_hit,
+                                            "Colpito",
+                                        );
+                                        ui.checkbox(
+                                            &mut state.haptics_options.rumble_barrier,
+                                            "Barriera",
+                                        );
+                                        ui.checkbox(
+                                            &mut state.haptics_options.rumble_lock,
+                                            "LOCK",
+                                        );
+                                    });
+                                });
+                                ui.checkbox(
+                                    &mut state.haptics_options.lightbar_enabled,
+                                    "Lightbar RGB + Player LEDs",
+                                );
+                                ui.checkbox(
+                                    &mut state.haptics_options.triggers_enabled,
+                                    "Grilletti adattivi (L2 / R2)",
+                                );
+                                ui.checkbox(
+                                    &mut state.haptics_options.r2_fire_enabled,
+                                    "Sparo anche con R2 (grilletto arma)",
+                                )
+                                .on_hover_text(
+                                    "R1 resta sempre attivo. Con R2 dedicato allo sparo, usa D-Pad Su/Giù, L2 o rotellina per lo zoom.",
+                                );
+                            });
+
+                            ui.separator();
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Test USB:");
+                                let can_test =
+                                    state.pad_usb_connected && state.haptics_options.enabled;
+                                ui.add_enabled_ui(can_test, |ui| {
+                                    if ui.small_button("Leggera").clicked() {
+                                        actions.test_haptics = Some(HapticsTestAction::RumbleLight);
+                                    }
+                                    if ui.small_button("Forte").clicked() {
+                                        actions.test_haptics = Some(HapticsTestAction::RumbleHeavy);
+                                    }
+                                    if ui.small_button("Barriera").clicked() {
+                                        actions.test_haptics =
+                                            Some(HapticsTestAction::RumbleBarrier);
+                                    }
+                                    if ui.small_button("Lightbar").clicked() {
+                                        actions.test_haptics =
+                                            Some(HapticsTestAction::LightbarFlash);
+                                    }
+                                    if ui.small_button("Grilletti (3s)").clicked() {
+                                        actions.test_haptics =
+                                            Some(HapticsTestAction::AdaptiveTriggers);
+                                    }
+                                });
+                            });
+                        });
+                    });
+
+                ui.add_space(6.0);
+
                 // Riquadro 2b: Gestione avversari (modulo dedicato src/enemies/)
                 draw_enemies_panel(
                     ui,
@@ -986,7 +1140,8 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         ui.heading("Comandi Cannone (per dispositivo)");
                         ui.label("• Mouse: DX premuto + movimento = rotazione/alzo diretto | SX = sparo continuo.");
                         ui.label("• Tastiera: A/D o ←/→ = rotazione | W/S, ↑/↓, Q/E = alzo | Spazio / F = sparo continuo.");
-                        ui.label("• DualSense (Joystick 1): Stick DX = rotazione + alzo (invertibile) | R1 = sparo | X = salto.");
+                        ui.label("• DualSense (Joystick 1): Stick DX = rotazione + alzo (invertibile) | R1 / R2 = sparo | X = salto.");
+                        ui.label("• Feedback DualSense (solo USB): vibrazione doppio motore, Lightbar RGB/LED e grilletti adattivi L2/R2 configurabili dal pannello dedicato.");
                         ui.add_space(6.0);
 
                         ui.heading("Vista Mondo & Scorciatoie");
@@ -2327,17 +2482,20 @@ pub fn draw_minimap_square(
 //
 //blk
 //--------------------------------------
-/// Riquadro discreto in basso a sinistra sulla finestra GPU con data/ora di avvio e durata sessione.
+/// Riquadro discreto in basso a sinistra sulla finestra GPU con data/ora di avvio e durata sessione,
+/// affiancato dal pulsante cliccabile per portare in primo piano / mandare dietro la finestra Opzioni.
+/// Ritorna `true` se il pulsante Opzioni è stato cliccato in questo frame.
 pub fn draw_game_clock_overlay(
     ctx: &egui::Context,
     app_start_label: &str,
     session_elapsed_secs: u64,
-) {
+    hud_on_top: bool,
+) -> bool {
     let hh = session_elapsed_secs / 3600;
     let mm = (session_elapsed_secs % 3600) / 60;
     let ss = session_elapsed_secs % 60;
 
-    egui::Area::new(egui::Id::new("game_clock_overlay"))
+    let clock_resp = egui::Area::new(egui::Id::new("game_clock_overlay"))
         .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(14.0, -14.0))
         .interactable(false)
         .show(ctx, |ui| {
@@ -2366,6 +2524,49 @@ pub fn draw_game_clock_overlay(
                     );
                 });
         });
+
+    let clock_rect = clock_resp.response.rect;
+    let mut toggle_clicked = false;
+
+    egui::Area::new(egui::Id::new("game_options_toggle_overlay"))
+        .fixed_pos(egui::pos2(clock_rect.right() + 8.0, clock_rect.top()))
+        .interactable(true)
+        .show(ctx, |ui| {
+            let (fill_col, stroke_col, title_col, sub_text) = if hud_on_top {
+                (
+                    egui::Color32::from_rgba_unmultiplied(18, 48, 72, 215),
+                    egui::Color32::from_rgba_unmultiplied(95, 225, 255, 220),
+                    egui::Color32::from_rgb(155, 240, 255),
+                    "▼ Dietro",
+                )
+            } else {
+                (
+                    egui::Color32::from_rgba_unmultiplied(10, 14, 22, 185),
+                    egui::Color32::from_rgba_unmultiplied(95, 115, 145, 170),
+                    egui::Color32::from_rgb(215, 230, 250),
+                    "▲ 1° piano",
+                )
+            };
+
+            let btn_h = clock_rect.height().max(40.0);
+            let btn = egui::Button::new(
+                egui::RichText::new(format!("Opzioni\n{sub_text}"))
+                    .size(11.5)
+                    .strong()
+                    .color(title_col),
+            )
+            .fill(fill_col)
+            .stroke(egui::Stroke::new(1.2_f32, stroke_col))
+            .corner_radius(6.0)
+            .min_size(egui::vec2(84.0, btn_h));
+
+            let resp = ui.add(btn).on_hover_cursor(egui::CursorIcon::PointingHand);
+            if resp.clicked() {
+                toggle_clicked = true;
+            }
+        });
+
+    toggle_clicked
 }
 
 //--------------------------------------

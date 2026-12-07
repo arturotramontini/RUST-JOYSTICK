@@ -2,6 +2,7 @@ mod audio;
 mod enemies;
 mod geometry;
 mod gpu;
+mod haptics;
 mod mesh_asset;
 mod state;
 mod ui;
@@ -31,6 +32,7 @@ use crate::geometry::{
     CameraUniform, CylinderInstance, LineVertex, SphereInstance, StarInstance,
 };
 use crate::gpu::GpuState;
+use crate::haptics::{HapticsEngine, HapticsFrameContext, HapticsOptions};
 use crate::state::{
     cannon_aim_basis, default_audio_volume_pct, default_burst_count, default_enemy_speed_mult,
     default_match_duration_secs,
@@ -56,6 +58,124 @@ use crate::ui::{
     draw_game_clock_overlay, draw_game_minimap_overlay, draw_game_scores_overlay, draw_hud_ui,
     UiStateMut,
 };
+
+#[cfg(target_os = "macos")]
+mod macos_window {
+    use std::ffi::{c_char, c_void};
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use winit::window::{Window, WindowLevel};
+
+    extern "C" {
+        fn sel_registerName(name: *const c_char) -> *const c_void;
+        fn objc_msgSend();
+    }
+
+    const NS_WINDOW_COLLECTION_BEHAVIOR_CAN_JOIN_ALL_SPACES: usize = 1 << 0;
+    const NS_WINDOW_COLLECTION_BEHAVIOR_MOVE_TO_ACTIVE_SPACE: usize = 1 << 1;
+    const NS_WINDOW_COLLECTION_BEHAVIOR_FULL_SCREEN_PRIMARY: usize = 1 << 7;
+    const NS_WINDOW_COLLECTION_BEHAVIOR_FULL_SCREEN_AUXILIARY: usize = 1 << 8;
+    const NS_WINDOW_BELOW: isize = -1;
+
+    unsafe fn ns_window_from(window: &Window) -> Option<*mut c_void> {
+        let handle = window.window_handle().ok()?;
+        let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+            return None;
+        };
+        let ns_view = appkit.ns_view.as_ptr();
+        if ns_view.is_null() {
+            return None;
+        }
+        let sel_window = sel_registerName(b"window\0".as_ptr().cast::<c_char>());
+        let msg_send: unsafe extern "C" fn(*mut c_void, *const c_void) -> *mut c_void =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        let ns_win = msg_send(ns_view, sel_window);
+        if ns_win.is_null() {
+            None
+        } else {
+            Some(ns_win)
+        }
+    }
+
+    /// Configura la finestra Opzioni macOS come ausiliaria così che possa flottare
+    /// anche sopra la finestra GPU in Full Screen nativo senza cambiare Space.
+    pub fn configure_hud_for_fullscreen_overlay(hud_window: &Window) {
+        unsafe {
+            let Some(ns_win) = ns_window_from(hud_window) else {
+                return;
+            };
+            let sel_get = sel_registerName(b"collectionBehavior\0".as_ptr().cast::<c_char>());
+            let sel_set = sel_registerName(b"setCollectionBehavior:\0".as_ptr().cast::<c_char>());
+            let get_fn: unsafe extern "C" fn(*mut c_void, *const c_void) -> usize =
+                std::mem::transmute(objc_msgSend as *const c_void);
+            let set_fn: unsafe extern "C" fn(*mut c_void, *const c_void, usize) =
+                std::mem::transmute(objc_msgSend as *const c_void);
+            let current = get_fn(ns_win, sel_get);
+            let desired = (current
+                & !NS_WINDOW_COLLECTION_BEHAVIOR_MOVE_TO_ACTIVE_SPACE
+                & !NS_WINDOW_COLLECTION_BEHAVIOR_FULL_SCREEN_PRIMARY)
+                | NS_WINDOW_COLLECTION_BEHAVIOR_CAN_JOIN_ALL_SPACES
+                | NS_WINDOW_COLLECTION_BEHAVIOR_FULL_SCREEN_AUXILIARY;
+            set_fn(ns_win, sel_set, desired);
+        }
+    }
+
+    /// Porta la finestra Opzioni in primo piano (anche sopra Full Screen) o la manda dietro la finestra GPU.
+    pub fn set_hud_on_top(hud_window: &Window, game_window: &Window, on_top: bool) {
+        configure_hud_for_fullscreen_overlay(hud_window);
+        if on_top {
+            hud_window.set_window_level(WindowLevel::AlwaysOnTop);
+            hud_window.set_minimized(false);
+            hud_window.set_visible(true);
+            unsafe {
+                if let Some(ns_hud) = ns_window_from(hud_window) {
+                    let sel_front =
+                        sel_registerName(b"orderFrontRegardless\0".as_ptr().cast::<c_char>());
+                    let front_fn: unsafe extern "C" fn(*mut c_void, *const c_void) =
+                        std::mem::transmute(objc_msgSend as *const c_void);
+                    front_fn(ns_hud, sel_front);
+                }
+            }
+            hud_window.focus_window();
+        } else {
+            hud_window.set_window_level(WindowLevel::Normal);
+            unsafe {
+                if let (Some(ns_hud), Some(ns_game)) =
+                    (ns_window_from(hud_window), ns_window_from(game_window))
+                {
+                    let sel_win_num = sel_registerName(b"windowNumber\0".as_ptr().cast::<c_char>());
+                    let win_num_fn: unsafe extern "C" fn(*mut c_void, *const c_void) -> isize =
+                        std::mem::transmute(objc_msgSend as *const c_void);
+                    let game_num = win_num_fn(ns_game, sel_win_num);
+
+                    let sel_order =
+                        sel_registerName(b"orderWindow:relativeTo:\0".as_ptr().cast::<c_char>());
+                    let order_fn: unsafe extern "C" fn(*mut c_void, *const c_void, isize, isize) =
+                        std::mem::transmute(objc_msgSend as *const c_void);
+                    order_fn(ns_hud, sel_order, NS_WINDOW_BELOW, game_num);
+                }
+            }
+            game_window.focus_window();
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod macos_window {
+    use winit::window::{Window, WindowLevel};
+
+    pub fn configure_hud_for_fullscreen_overlay(_hud_window: &Window) {}
+
+    pub fn set_hud_on_top(hud_window: &Window, game_window: &Window, on_top: bool) {
+        if on_top {
+            hud_window.set_window_level(WindowLevel::AlwaysOnTop);
+            hud_window.set_minimized(false);
+            hud_window.focus_window();
+        } else {
+            hud_window.set_window_level(WindowLevel::Normal);
+            game_window.focus_window();
+        }
+    }
+}
 
 struct App {
     gpu: Option<GpuState>,
@@ -166,6 +286,9 @@ struct App {
     audio_hit_enabled: bool,
     audio_barrier_enabled: bool,
     audio_volume_pct: f32,
+    haptics: HapticsEngine,
+    haptics_options: HapticsOptions,
+    prev_joy_locked_id: Option<u64>,
     color_wheel_hsva: [f32; 4],
     color_wheel_hex: String,
     show_help: bool,
@@ -179,6 +302,7 @@ struct App {
     game_window_rect: Option<WindowRect>,
     hud_window_rect: Option<WindowRect>,
     last_save_status: String,
+    hud_on_top: bool,
     show_exit_confirm: bool,
     should_exit: bool,
 }
@@ -323,6 +447,9 @@ impl App {
             audio_hit_enabled: true,
             audio_barrier_enabled: true,
             audio_volume_pct: default_audio_volume_pct(),
+            haptics: HapticsEngine::new(),
+            haptics_options: HapticsOptions::default(),
+            prev_joy_locked_id: None,
             color_wheel_hsva: [240.0 / 360.0, 1.0, 112.0 / 255.0, 1.0],
             color_wheel_hex: String::from("#000070ff"),
             show_help: false,
@@ -336,6 +463,7 @@ impl App {
             game_window_rect: None,
             hud_window_rect: None,
             last_save_status,
+            hud_on_top: false,
             show_exit_confirm: false,
             should_exit: false,
         };
@@ -465,6 +593,9 @@ impl App {
         self.audio_hit_enabled = saved.audio_hit_enabled;
         self.audio_barrier_enabled = saved.audio_barrier_enabled;
         self.audio_volume_pct = saved.audio_volume_pct.clamp(0.0, 100.0);
+
+        self.haptics_options = saved.haptics_options;
+        self.haptics_options.intensity_pct = self.haptics_options.intensity_pct.clamp(0.0, 100.0);
 
         self.match_duration_secs = saved.match_duration_secs.clamp(10, 20000);
         self.match_time_left = self.match_duration_secs as f32;
@@ -724,6 +855,11 @@ impl App {
                 eo.striker_mesh_scale = eo.striker_mesh_scale.clamp(0.25, 3.0);
                 eo.heavy_mesh_scale = eo.heavy_mesh_scale.clamp(0.25, 3.0);
                 eo
+            },
+            haptics_options: {
+                let mut ho = self.haptics_options.clone();
+                ho.intensity_pct = ho.intensity_pct.clamp(0.0, 100.0);
+                ho
             },
             show_universe: self.show_universe,
             universe_stars: self.universe_stars.clone(),
@@ -987,7 +1123,9 @@ impl App {
                 (rx, ry) = (raw_rx, raw_ry);
             }
 
-            pad_r1 = st.r1;
+            let pad_r2_fire =
+                self.haptics_options.r2_fire_enabled && (st.r2 || st.r2_analog > 0.45);
+            pad_r1 = st.r1 || pad_r2_fire;
             if st.cross && !self.prev_cross {
                 jump = true;
             }
@@ -1001,9 +1139,19 @@ impl App {
             }
             if !self.camera.first_person {
                 let zoom_step = (self.camera.distance * 1.4).max(1.5);
-                self.camera.distance =
-                    (self.camera.distance + (st.l2_analog - st.r2_analog) * zoom_step * dt)
-                        .clamp(MIN_ZOOM_DIST, MAX_ZOOM_DIST);
+                let zoom_in = if self.haptics_options.r2_fire_enabled {
+                    0.0
+                } else {
+                    st.r2_analog
+                };
+                let dpad_zoom = if self.haptics_options.r2_fire_enabled {
+                    (st.dpad_down as i8 - st.dpad_up as i8) as f32 * 0.65
+                } else {
+                    0.0
+                };
+                self.camera.distance = (self.camera.distance
+                    + (st.l2_analog - zoom_in + dpad_zoom) * zoom_step * dt)
+                    .clamp(MIN_ZOOM_DIST, MAX_ZOOM_DIST);
             }
 
             self.prev_cross = st.cross;
@@ -1167,6 +1315,7 @@ impl App {
         if jump && self.player.on_ground {
             self.player.vel_y = JUMP_SPEED;
             self.player.on_ground = false;
+            self.haptics.trigger_jump(&self.haptics_options);
         }
         let ground_y = self.player.half_height();
         if self.player.on_ground {
@@ -1338,6 +1487,14 @@ impl App {
             active_slots,
         );
         self.locked_enemy_id = resolved_locked.map(|opt| opt.map(|i| self.enemies[i].id));
+        let joy_slot = (0..2).find(|&s| {
+            self.player_enabled[s] && self.player_devices[s] == ControlDevice::Joystick1
+        });
+        let cur_joy_lock = joy_slot.and_then(|s| self.locked_enemy_id[s]);
+        if cur_joy_lock.is_some() && cur_joy_lock != self.prev_joy_locked_id {
+            self.haptics.trigger_lock_acquired(&self.haptics_options);
+        }
+        self.prev_joy_locked_id = cur_joy_lock;
 
         // Aggancio mirino, sniffer/automatico AI, inseguimento, multisparo e sparo per ciascuno dei 2 cannoni
         for slot in 0..2 {
@@ -1807,6 +1964,10 @@ impl App {
                     self.audio_enabled && self.audio_laser_enabled,
                     self.audio_volume_pct,
                 );
+                if self.player_devices[slot] == ControlDevice::Joystick1 {
+                    self.haptics
+                        .trigger_laser(&self.haptics_options, self.player_shot_sound[slot]);
+                }
                 self.burst_remaining[slot] -= 1;
                 if self.burst_remaining[slot] == 0 && self.multishot_remaining[slot] == 0 {
                     self.multishot_target_id[slot] = None;
@@ -1858,6 +2019,18 @@ impl App {
                         self.audio_enabled && self.audio_hit_enabled,
                         self.audio_volume_pct * dist_gain * 0.45,
                     );
+                    let owner_slot = (laser.owner as usize).min(1);
+                    let hit_scale = if self.player_devices[owner_slot] == ControlDevice::Joystick1 {
+                        1.0
+                    } else {
+                        0.45
+                    };
+                    self.haptics.trigger_enemy_hit(
+                        &self.haptics_options,
+                        hit_kind,
+                        false,
+                        dist_gain * hit_scale,
+                    );
                     let sparks =
                         spawn_disintegration_burst(&mut self.rng, hit_pos, [1.0, 0.86, 0.35], 5);
                     self.particles.extend(sparks);
@@ -1876,6 +2049,19 @@ impl App {
                         SoundEffect::EnemyShotDown(enemy.kind),
                         self.audio_enabled && self.audio_hit_enabled,
                         self.audio_volume_pct * dist_gain,
+                    );
+                    let owner_slot = (laser.owner as usize).min(1);
+                    let kill_scale =
+                        if self.player_devices[owner_slot] == ControlDevice::Joystick1 {
+                            1.0
+                        } else {
+                            0.55
+                        };
+                    self.haptics.trigger_enemy_hit(
+                        &self.haptics_options,
+                        enemy.kind,
+                        true,
+                        dist_gain * kill_scale,
                     );
                     let burst = spawn_disintegration_burst(
                         &mut self.rng,
@@ -1940,6 +2126,7 @@ impl App {
                     self.audio_enabled && self.audio_barrier_enabled,
                     self.audio_volume_pct,
                 );
+                self.haptics.trigger_barrier_impact(&self.haptics_options);
                 let burst =
                     spawn_disintegration_burst(&mut self.rng, enemy.pos, [0.30, 0.90, 1.0], 14);
                 self.particles.extend(burst);
@@ -1977,6 +2164,7 @@ impl App {
                     self.audio_enabled && self.audio_barrier_enabled,
                     self.audio_volume_pct,
                 );
+                self.haptics.trigger_barrier_impact(&self.haptics_options);
                 let burst =
                     spawn_disintegration_burst(&mut self.rng, enemy.pos, [0.30, 0.90, 1.0], 14);
                 self.particles.extend(burst);
@@ -2318,12 +2506,17 @@ impl App {
 
         let mut aim_guide_verts: Vec<LineVertex> = Vec::with_capacity(MAX_AIM_GUIDE_VERTICES);
         if self.show_aim_arc_guides {
-            let guide_col = [128.0 / 255.0, 128.0 / 255.0, 0.0, 240.0 / 255.0]; // #808000F0
+            // Colore del giocatore con trasparenza al 50% (G1 verde, G2 ciano)
+            let guide_colors = [
+                [0.0, 240.0 / 255.0, 0.0, 0.5],
+                [0.16, 0.92, 1.0, 0.5],
+            ];
             let turret_plane_center = Vec3::new(self.player.pos.x, 0.0, self.player.pos.z);
             for slot in 0..2 {
                 if !active_slots[slot] {
                     continue;
                 }
+                let guide_col = guide_colors[slot];
                 let yaw = self.player.cannon_yaw(slot);
                 let horiz_dir = Vec3::new(yaw.sin(), 0.0, -yaw.cos());
                 let p_plane_hit = ray_hit_dome(turret_plane_center, horiz_dir)
@@ -3267,6 +3460,9 @@ impl App {
                 avg_calc_ms: self.avg_calc_ms,
                 budget_ms,
                 pad_connected,
+                pad_usb_connected: self.pad.is_usb_connected(),
+                pad_output_io_return: self.pad.last_output_io_return(),
+                pad_output_sent_count: self.pad.output_sent_count(),
                 raw_pad_state: &raw_pad_state,
                 sticks: (sticks_l, sticks_r),
                 player: &self.player,
@@ -3331,6 +3527,7 @@ impl App {
                 audio_hit_enabled: &mut self.audio_hit_enabled,
                 audio_barrier_enabled: &mut self.audio_barrier_enabled,
                 audio_volume_pct: &mut self.audio_volume_pct,
+                haptics_options: &mut self.haptics_options,
                 color_wheel_hsva: &mut self.color_wheel_hsva,
                 color_wheel_hex: &mut self.color_wheel_hex,
                 show_help: &mut self.show_help,
@@ -3371,22 +3568,9 @@ impl App {
             pixels_per_point: full_output.pixels_per_point,
         };
 
+        let mut toggle_hud_clicked = false;
         let game_overlay = {
-            let game_ppp = gpu.game_window.scale_factor() as f32;
-            let game_logical_w = gpu.game_config.width as f32 / game_ppp;
-            let game_logical_h = gpu.game_config.height as f32 / game_ppp;
-            let mut game_raw_input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(game_logical_w, game_logical_h),
-                )),
-                ..Default::default()
-            };
-            game_raw_input
-                .viewports
-                .entry(egui::ViewportId::ROOT)
-                .or_default()
-                .native_pixels_per_point = Some(game_ppp);
+            let game_raw_input = gpu.game_egui_state.take_egui_input(&gpu.game_window);
             let game_full_output = gpu.game_egui_ctx.run(game_raw_input, |ctx| {
                 draw_game_scores_overlay(
                     ctx,
@@ -3410,11 +3594,14 @@ impl App {
                     self.match_end_enemies_remaining,
                     self.enemies.len(),
                 );
-                draw_game_clock_overlay(
+                if draw_game_clock_overlay(
                     ctx,
                     &self.app_start_label,
                     self.app_start_instant.elapsed().as_secs(),
-                );
+                    self.hud_on_top,
+                ) {
+                    toggle_hud_clicked = true;
+                }
                 if self.show_minimap {
                     draw_game_minimap_overlay(
                         ctx,
@@ -3436,6 +3623,8 @@ impl App {
                     );
                 }
             });
+            gpu.game_egui_state
+                .handle_platform_output(&gpu.game_window, game_full_output.platform_output);
             let game_paint_jobs = gpu.game_egui_ctx.tessellate(
                 game_full_output.shapes,
                 game_full_output.pixels_per_point,
@@ -4027,6 +4216,12 @@ impl App {
                 self.audio_volume_pct,
             );
         }
+        if toggle_hud_clicked {
+            self.set_hud_on_top(!self.hud_on_top);
+        }
+        if let Some(test_act) = ui_actions.test_haptics {
+            self.haptics.trigger_test(test_act);
+        }
         if ui_actions.cancel_exit {
             self.show_exit_confirm = false;
         }
@@ -4037,6 +4232,31 @@ impl App {
             self.show_exit_confirm = false;
             self.should_exit = true;
         }
+
+        // Aggiorna e trasmette lo stato di feedback DualSense (solo USB)
+        let joy_slot = (0..2).find(|&s| {
+            self.player_enabled[s] && self.player_devices[s] == ControlDevice::Joystick1
+        });
+        let joy_locked = joy_slot.is_some_and(|s| self.locked_enemy_id[s].is_some());
+        let joy_firing = joy_slot
+            .is_some_and(|s| self.prev_fire_requested[s] || self.cannon_recoil_timer[s] > 0.0);
+        let joy_shot_sound = joy_slot
+            .map(|s| self.player_shot_sound[s])
+            .unwrap_or(ShotSound::MachineGun);
+        let haptics_ctx = HapticsFrameContext {
+            options: &self.haptics_options,
+            paused: self.paused,
+            match_phase: self.match_phase,
+            close_threat: self.close_threat_present,
+            prealarm_threat: self.prealarm_threat_present,
+            joy_slot,
+            joy_locked,
+            joy_firing,
+            joy_shot_sound,
+            first_person: self.camera.first_person,
+            camera_distance: self.camera.distance,
+        };
+        self.haptics.update_and_send(dt, &self.pad, &haptics_ctx);
     }
 
     //--------------------------------------
@@ -4126,6 +4346,13 @@ impl App {
         self.player.cannon2_pitch = 0.0;
         self.camera.clamp_pitch();
     }
+
+    fn set_hud_on_top(&mut self, on_top: bool) {
+        self.hud_on_top = on_top;
+        if let Some(gpu) = self.gpu.as_ref() {
+            macos_window::set_hud_on_top(&gpu.hud_window, &gpu.game_window, on_top);
+        }
+    }
 }
 
 impl ApplicationHandler for App {
@@ -4152,6 +4379,7 @@ impl ApplicationHandler for App {
                     .create_window(hud_attrs)
                     .expect("Impossibile creare la finestra Controlli"),
             );
+            macos_window::configure_hud_for_fullscreen_overlay(&hud_window);
 
             let game_rect = self.game_window_rect.unwrap_or(WindowRect {
                 x: 440.0,
@@ -4205,24 +4433,44 @@ impl ApplicationHandler for App {
         window_id: WindowId,
         event: WindowEvent,
     ) {
-        let (is_game, is_hud) = if let Some(gpu) = self.gpu.as_mut() {
+        let (is_game, is_hud, game_ui_consumed) = if let Some(gpu) = self.gpu.as_mut() {
             let is_hud = window_id == gpu.hud_window.id();
             let is_game = window_id == gpu.game_window.id();
             if is_hud {
                 let _ = gpu.egui_state.on_window_event(&gpu.hud_window, &event);
             }
-            (is_game, is_hud)
+            let mut game_ui_consumed = false;
+            if is_game {
+                let forward_to_game_ui = matches!(
+                    event,
+                    WindowEvent::CursorMoved { .. }
+                        | WindowEvent::CursorLeft { .. }
+                        | WindowEvent::CursorEntered { .. }
+                        | WindowEvent::ScaleFactorChanged { .. }
+                        | WindowEvent::Resized(_)
+                        | WindowEvent::MouseInput {
+                            button: MouseButton::Left,
+                            ..
+                        }
+                );
+                if forward_to_game_ui {
+                    let resp = gpu
+                        .game_egui_state
+                        .on_window_event(&gpu.game_window, &event);
+                    game_ui_consumed = resp.consumed
+                        || gpu.game_egui_ctx.is_pointer_over_area()
+                        || gpu.game_egui_ctx.wants_pointer_input();
+                }
+            }
+            (is_game, is_hud, game_ui_consumed)
         } else {
-            (false, false)
+            (false, false, false)
         };
 
         match event {
             WindowEvent::CloseRequested => {
                 self.show_exit_confirm = true;
-                if let Some(gpu) = self.gpu.as_ref() {
-                    gpu.hud_window.set_minimized(false);
-                    gpu.hud_window.focus_window();
-                }
+                self.set_hud_on_top(true);
             }
             WindowEvent::Resized(size) => {
                 if let Some(gpu) = self.gpu.as_mut() {
@@ -4297,19 +4545,13 @@ impl ApplicationHandler for App {
                         KeyCode::KeyH if pressed && !event.repeat => {
                             self.show_help = !self.show_help;
                             if self.show_help {
-                                if let Some(gpu) = self.gpu.as_ref() {
-                                    gpu.hud_window.set_minimized(false);
-                                    gpu.hud_window.focus_window();
-                                }
+                                self.set_hud_on_top(true);
                             }
                         }
                         KeyCode::Escape if pressed && !event.repeat => {
                             self.show_exit_confirm = !self.show_exit_confirm;
                             if self.show_exit_confirm {
-                                if let Some(gpu) = self.gpu.as_ref() {
-                                    gpu.hud_window.set_minimized(false);
-                                    gpu.hud_window.focus_window();
-                                }
+                                self.set_hud_on_top(true);
                             }
                         }
                         _ => {}
@@ -4319,6 +4561,9 @@ impl ApplicationHandler for App {
             WindowEvent::MouseInput { state, button, .. } if is_game => match button {
                 MouseButton::Left => {
                     let pressed = state == ElementState::Pressed;
+                    if pressed && game_ui_consumed {
+                        return;
+                    }
                     if pressed && !self.input.mouse_left_down {
                         self.input.mouse_fire_pressed = true;
                     }
@@ -4396,6 +4641,8 @@ impl ApplicationHandler for App {
     //--------------------------------------
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if self.should_exit {
+            self.haptics.stop_all(&self.pad);
+            std::thread::sleep(std::time::Duration::from_millis(25));
             event_loop.exit();
             return;
         }

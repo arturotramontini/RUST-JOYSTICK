@@ -125,6 +125,7 @@ pub struct GpuState {
     pub egui_state: egui_winit::State,
     pub egui_renderer: egui_wgpu::Renderer,
     pub game_egui_ctx: egui::Context,
+    pub game_egui_state: egui_winit::State,
     pub game_egui_renderer: egui_wgpu::Renderer,
 }
 
@@ -1240,6 +1241,15 @@ impl GpuState {
         );
         let egui_renderer = egui_wgpu::Renderer::new(&device, hud_config.format, None, 1, false);
         let game_egui_ctx = egui::Context::default();
+        let game_egui_viewport_id = game_egui_ctx.viewport_id();
+        let game_egui_state = egui_winit::State::new(
+            game_egui_ctx.clone(),
+            game_egui_viewport_id,
+            &game_window,
+            Some(game_window.scale_factor() as f32),
+            None,
+            None,
+        );
         let game_egui_renderer =
             egui_wgpu::Renderer::new(&device, game_config.format, None, 1, false);
 
@@ -1332,6 +1342,7 @@ impl GpuState {
             egui_state,
             egui_renderer,
             game_egui_ctx,
+            game_egui_state,
             game_egui_renderer,
         }
     }

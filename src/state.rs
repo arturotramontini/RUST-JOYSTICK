@@ -5,6 +5,7 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 use crate::enemies::EnemyOptions;
+use crate::haptics::HapticsOptions;
 
 pub const APP_VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 pub const TARGET_FPS: u32 = 25;
@@ -671,6 +672,8 @@ pub struct SavedState {
     pub paused: bool,
     #[serde(default)]
     pub enemy_options: EnemyOptions,
+    #[serde(default)]
+    pub haptics_options: HapticsOptions,
     #[serde(default = "default_true")]
     pub show_universe: bool,
     #[serde(default)]
@@ -764,6 +767,7 @@ impl SavedState {
                 use_heavy_mesh: true,
                 heavy_mesh_scale: 3.0,
             },
+            haptics_options: HapticsOptions::default(),
             show_universe: true,
             universe_stars: Vec::new(),
         }
