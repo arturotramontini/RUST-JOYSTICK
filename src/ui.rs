@@ -1,6 +1,10 @@
 use dualsense_mac::DualSenseState;
 use glam::Vec3;
 
+use crate::enemies::{
+    draw_enemies_panel, toxic_carrier_minimap_captured_rgb, EnemyOptions,
+    TOXIC_CARRIER_MINIMAP_RGB,
+};
 use crate::state::{
     ray_hit_dome, CameraState, ControlDevice, Enemy, EnemyKind, LaserShot, MatchPhase, PlayerState,
     ShotSound, APP_VERSION, BARRIER_RADIUS, TARGET_FPS,
@@ -75,6 +79,9 @@ pub struct UiStateMut<'a> {
     pub ground_terrain: &'a mut u8,
     pub show_enemy_droplines: &'a mut bool,
     pub show_aim_arc_guides: &'a mut bool,
+    pub enemy_options: &'a mut EnemyOptions,
+    pub active_toxic_trails_count: usize,
+    pub armed_toxic_carriers_count: usize,
     pub depth_lighting_fog: &'a mut bool,
     pub hide_scan_on_lock: &'a mut bool,
     pub show_scan_tunnel: &'a mut bool,
@@ -736,6 +743,17 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                             });
                         });
                     });
+
+                ui.add_space(6.0);
+
+                // Riquadro 2b: Gestione avversari (modulo dedicato src/enemies/)
+                draw_enemies_panel(
+                    ui,
+                    state.enemy_options,
+                    state.enemies.len(),
+                    state.active_toxic_trails_count,
+                    state.armed_toxic_carriers_count,
+                );
 
                 ui.add_space(6.0);
 
@@ -1831,6 +1849,7 @@ pub fn draw_game_minimap_overlay(
     centered_enemy_idx: [Option<usize>; 2],
     in_pyramid_mask: &[u8],
     multishot_cand_mask: &[u8],
+    toxic_carrier_mask: &[bool],
     close_threat_present: bool,
     prealarm_threat_present: bool,
     show_barrier_dome: bool,
@@ -1852,6 +1871,7 @@ pub fn draw_game_minimap_overlay(
                 centered_enemy_idx,
                 in_pyramid_mask,
                 multishot_cand_mask,
+                toxic_carrier_mask,
                 close_threat_present,
                 prealarm_threat_present,
                 show_barrier_dome,
@@ -1893,6 +1913,7 @@ pub fn draw_minimap_square(
     centered_enemy_idx: [Option<usize>; 2],
     in_pyramid_mask: &[u8],
     multishot_cand_mask: &[u8],
+    toxic_carrier_mask: &[bool],
     close_threat_present: bool,
     prealarm_threat_present: bool,
     show_barrier_dome: bool,
@@ -2078,7 +2099,12 @@ pub fn draw_minimap_square(
             enemy.radar_blip_pos.x.clamp(-50.0, 50.0),
             enemy.radar_blip_pos.z.clamp(-50.0, 50.0),
         );
-        let (r, g, b) = enemy.kind.minimap_rgb();
+        let is_carrier = toxic_carrier_mask.get(idx).copied().unwrap_or(false);
+        let (r, g, b) = if is_carrier {
+            TOXIC_CARRIER_MINIMAP_RGB
+        } else {
+            enemy.kind.minimap_rgb()
+        };
         let dot_r = match enemy.kind {
             EnemyKind::Scout => 4.5,
             EnemyKind::Striker => 5.3,
@@ -2136,7 +2162,11 @@ pub fn draw_minimap_square(
                     tick_stroke,
                 );
             }
-            let (br, bg, bb) = enemy.kind.minimap_captured_rgb(true);
+            let (br, bg, bb) = if is_carrier {
+                toxic_carrier_minimap_captured_rgb(true)
+            } else {
+                enemy.kind.minimap_captured_rgb(true)
+            };
             p.circle_filled(
                 epos,
                 dot_r + 1.0,
@@ -2172,7 +2202,11 @@ pub fn draw_minimap_square(
                     );
                 }
             }
-            let (br, bg, bb) = enemy.kind.minimap_captured_rgb(false);
+            let (br, bg, bb) = if is_carrier {
+                toxic_carrier_minimap_captured_rgb(false)
+            } else {
+                enemy.kind.minimap_captured_rgb(false)
+            };
             p.circle_filled(
                 epos,
                 dot_r + 0.3,

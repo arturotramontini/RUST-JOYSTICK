@@ -1,4 +1,5 @@
 mod audio;
+mod enemies;
 mod geometry;
 mod gpu;
 mod state;
@@ -18,6 +19,11 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 use crate::audio::{AudioEngine, SoundEffect};
+use crate::enemies::{
+    append_enemy_turret_lines, EnemyOptions, ToxicTrailsState, MAX_ENEMY_LINE_VERTICES,
+    MAX_TOXIC_FILL_VERTICES, MAX_TOXIC_LINE_VERTICES, TOXIC_CARRIER_BASE_COLOR,
+    TOXIC_CARRIER_CAPTURED_COLOR, TOXIC_CARRIER_MINIMAP_RGB, TOXIC_CARRIER_PRIMARY_COLOR,
+};
 use crate::geometry::{
     append_dome_scan_pyramid_square, append_enemy_dropline, append_scan_target_slice,
     append_scan_tunnel_frames, build_body_outlines, build_direction_arrow, filter_dome_wire_front,
@@ -136,6 +142,8 @@ struct App {
     ground_terrain: u8,
     show_enemy_droplines: bool,
     show_aim_arc_guides: bool,
+    enemy_options: EnemyOptions,
+    toxic_trails: ToxicTrailsState,
     depth_lighting_fog: bool,
     hide_scan_on_lock: bool,
     show_scan_tunnel: bool,
@@ -195,6 +203,7 @@ impl App {
         let mut ground_terrain = 0_u8;
         let mut show_enemy_droplines = true;
         let mut show_aim_arc_guides = true;
+        let mut enemy_options = EnemyOptions::default();
         let mut depth_lighting_fog = true;
         let mut hide_scan_on_lock = false;
         let mut show_scan_tunnel = true;
@@ -277,6 +286,9 @@ impl App {
                     ground_terrain = saved.ground_terrain.min(3);
                     show_enemy_droplines = saved.show_enemy_droplines;
                     show_aim_arc_guides = saved.show_aim_arc_guides;
+                    enemy_options = saved.enemy_options;
+                    enemy_options.toxic_trails_max_emitters =
+                        enemy_options.toxic_trails_max_emitters.clamp(1, 5);
                     depth_lighting_fog = saved.depth_lighting_fog;
                     hide_scan_on_lock = saved.hide_scan_on_lock;
                     show_scan_tunnel = saved.show_scan_tunnel;
@@ -419,6 +431,8 @@ impl App {
             ground_terrain,
             show_enemy_droplines,
             show_aim_arc_guides,
+            enemy_options,
+            toxic_trails: ToxicTrailsState::new(),
             depth_lighting_fog,
             hide_scan_on_lock,
             show_scan_tunnel,
@@ -590,6 +604,11 @@ impl App {
             saved_enemies: self.enemies.iter().map(SavedEnemy::from_enemy).collect(),
             enemies_spawned_total: self.enemies_spawned_total,
             paused: self.paused,
+            enemy_options: {
+                let mut eo = self.enemy_options.clone();
+                eo.toxic_trails_max_emitters = eo.toxic_trails_max_emitters.clamp(1, 5);
+                eo
+            },
         };
         match serde_json::to_string_pretty(&saved) {
             Ok(json) => {
@@ -1779,6 +1798,13 @@ impl App {
             surviving_enemies.push(enemy);
         }
         self.enemies = surviving_enemies;
+        self.toxic_trails.update(
+            dt,
+            &self.enemies,
+            &self.enemy_options,
+            self.enemy_speed_mult,
+            &mut self.rng,
+        );
 
         let enemies_remaining = self
             .match_total_enemies
@@ -2500,15 +2526,59 @@ impl App {
         let mut enemy_cube_instances: Vec<SphereInstance> =
             Vec::with_capacity(MAX_ENEMY_INSTANCES);
         let turret_center = self.player.pos + Vec3::Y * 0.15;
+        let mut enemy_line_verts: Vec<LineVertex> = Vec::with_capacity(MAX_ENEMY_LINE_VERTICES);
+        append_enemy_turret_lines(
+            &self.enemies,
+            turret_center,
+            &self.enemy_options,
+            &mut enemy_line_verts,
+        );
+        if !enemy_line_verts.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.enemy_line_vertex_buffer,
+                0,
+                bytemuck::cast_slice(&enemy_line_verts),
+            );
+        }
+        let mut toxic_fill_verts: Vec<LineVertex> = Vec::with_capacity(MAX_TOXIC_FILL_VERTICES);
+        let mut toxic_line_verts: Vec<LineVertex> = Vec::with_capacity(MAX_TOXIC_LINE_VERTICES);
+        self.toxic_trails.append_geometry(
+            eye,
+            &self.enemy_options,
+            &mut toxic_fill_verts,
+            &mut toxic_line_verts,
+        );
+        if !toxic_fill_verts.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.toxic_fill_vertex_buffer,
+                0,
+                bytemuck::cast_slice(&toxic_fill_verts),
+            );
+        }
+        if !toxic_line_verts.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.toxic_line_vertex_buffer,
+                0,
+                bytemuck::cast_slice(&toxic_line_verts),
+            );
+        }
+        let mut toxic_carrier_mask: Vec<bool> = Vec::with_capacity(self.enemies.len());
         for (idx, enemy) in self.enemies.iter().enumerate() {
+            let is_carrier = self.enemy_options.toxic_trails_enabled
+                && self.toxic_trails.is_toxic_carrier(enemy.id);
+            toxic_carrier_mask.push(is_carrier);
             let is_primary = locked_idx[0] == Some(idx) || locked_idx[1] == Some(idx);
             let is_centered = centered_idx[0] == Some(idx) || centered_idx[1] == Some(idx);
             let mask = in_pyramid_mask[idx];
             let cand_mask = multishot_cand_mask[idx];
-            // Colore fisso nella colorazione normale della categoria; filo a piombo + cerchio alla base
-            // seguono esattamente il colore della circonferenza attorno al bersaglio
+            // Colore fisso nella colorazione normale della categoria (o giallo-verde acido se Corazzata portatrice di scia);
+            // filo a piombo + cerchio alla base seguono esattamente il colore della circonferenza attorno al bersaglio
             let (col, r, fixed_mode, dropline_hl) = if is_primary {
-                let c = enemy.kind.primary_color();
+                let c = if is_carrier {
+                    TOXIC_CARRIER_PRIMARY_COLOR
+                } else {
+                    enemy.kind.primary_color()
+                };
                 let ring_rgb = if is_centered {
                     [1.0, 0.0, 0.0] // #FF0000FF
                 } else if locked_idx[0] == Some(idx) {
@@ -2518,7 +2588,11 @@ impl App {
                 };
                 (c, enemy.radius * 1.22, 3.0_f32, Some((ring_rgb, true)))
             } else if mask != 0 {
-                let c = enemy.kind.captured_color();
+                let c = if is_carrier {
+                    TOXIC_CARRIER_CAPTURED_COLOR
+                } else {
+                    enemy.kind.captured_color()
+                };
                 let cand_hl = if cand_mask != 0 {
                     // Singolo cerchio attorno ai potenziali obiettivi del multisparo
                     let e_pos = enemy.pos;
@@ -2564,10 +2638,19 @@ impl App {
                 };
                 (c, enemy.radius, 2.0_f32, cand_hl)
             } else {
-                (enemy.kind.base_color(), enemy.radius, 1.0_f32, None)
+                let c = if is_carrier {
+                    TOXIC_CARRIER_BASE_COLOR
+                } else {
+                    enemy.kind.base_color()
+                };
+                (c, enemy.radius, 1.0_f32, None)
             };
             if self.show_enemy_droplines {
-                let (mr, mg, mb) = enemy.kind.minimap_rgb();
+                let (mr, mg, mb) = if is_carrier {
+                    TOXIC_CARRIER_MINIMAP_RGB
+                } else {
+                    enemy.kind.minimap_rgb()
+                };
                 append_enemy_dropline(
                     enemy.pos,
                     r,
@@ -2861,6 +2944,9 @@ impl App {
                 ground_terrain: &mut self.ground_terrain,
                 show_enemy_droplines: &mut self.show_enemy_droplines,
                 show_aim_arc_guides: &mut self.show_aim_arc_guides,
+                enemy_options: &mut self.enemy_options,
+                active_toxic_trails_count: self.toxic_trails.active_count(),
+                armed_toxic_carriers_count: self.toxic_trails.armed_count(),
                 depth_lighting_fog: &mut self.depth_lighting_fog,
                 hide_scan_on_lock: &mut self.hide_scan_on_lock,
                 show_scan_tunnel: &mut self.show_scan_tunnel,
@@ -2968,6 +3054,7 @@ impl App {
                         centered_idx,
                         &in_pyramid_mask,
                         &multishot_cand_mask,
+                        &toxic_carrier_mask,
                         self.close_threat_present,
                         self.prealarm_threat_present,
                         self.show_barrier_dome,
@@ -3069,6 +3156,14 @@ impl App {
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
                 pass.set_vertex_buffer(0, gpu.aim_guide_vertex_buffer.slice(..));
                 pass.draw(0..aim_guide_verts.len() as u32, 0..1);
+            }
+
+            // 0c. Linee gestione avversari (es. avversario -> torretta #80808080)
+            if !enemy_line_verts.is_empty() {
+                pass.set_pipeline(&gpu.bg_line_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.enemy_line_vertex_buffer.slice(..));
+                pass.draw(0..enemy_line_verts.len() as u32, 0..1);
             }
 
             // 1. Griglia 3D
@@ -3224,6 +3319,20 @@ impl App {
                     0..enemy_cube_instances.len() as u32,
                 );
             }
+
+            // 8. Scie chimiche tossiche (nubi morbide + ragnatele/spore) dei Corazzati
+            if !toxic_fill_verts.is_empty() {
+                pass.set_pipeline(&gpu.hex_fill_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.toxic_fill_vertex_buffer.slice(..));
+                pass.draw(0..toxic_fill_verts.len() as u32, 0..1);
+            }
+            if !toxic_line_verts.is_empty() {
+                pass.set_pipeline(&gpu.bg_line_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.toxic_line_vertex_buffer.slice(..));
+                pass.draw(0..toxic_line_verts.len() as u32, 0..1);
+            }
         }
 
         // Pass 1b: Minimappa 2D radar in overlay sulla finestra GPU 3D
@@ -3317,6 +3426,7 @@ impl App {
             self.enemies_shot_down = 0;
             self.enemies_barrier_destroyed = 0;
             self.enemies.clear();
+            self.toxic_trails.clear();
             self.locked_enemy_id = [None, None];
             self.burst_remaining = [0, 0];
             self.multishot_remaining = [0, 0];
@@ -3350,6 +3460,7 @@ impl App {
             self.enemies_shot_down = 0;
             self.enemies_barrier_destroyed = 0;
             self.enemies.clear();
+            self.toxic_trails.clear();
             self.locked_enemy_id = [None, None];
             self.burst_remaining = [0, 0];
             self.multishot_remaining = [0, 0];

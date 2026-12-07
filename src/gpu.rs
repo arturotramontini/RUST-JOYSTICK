@@ -4,6 +4,9 @@ use glam::Mat4;
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
+use crate::enemies::{
+    MAX_ENEMY_LINE_VERTICES, MAX_TOXIC_FILL_VERTICES, MAX_TOXIC_LINE_VERTICES,
+};
 use crate::geometry::{
     build_cube, build_cylinder, build_dome_mesh, build_dot_sphere, build_enemy_cube,
     build_enemy_frustum, build_ground_grid, build_ground_plane, build_octahedron,
@@ -41,6 +44,9 @@ pub struct GpuState {
     pub grid_vertex_buffer: wgpu::Buffer,
     pub grid_vertex_count: u32,
     pub aim_guide_vertex_buffer: wgpu::Buffer,
+    pub enemy_line_vertex_buffer: wgpu::Buffer,
+    pub toxic_fill_vertex_buffer: wgpu::Buffer,
+    pub toxic_line_vertex_buffer: wgpu::Buffer,
     pub arrow_vertex_buffer: wgpu::Buffer,
     pub outline_vertex_buffer: wgpu::Buffer,
     pub hex_fill_vertex_buffer: wgpu::Buffer,
@@ -704,6 +710,24 @@ impl GpuState {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let enemy_line_vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("enemy_line_vb"),
+            size: (std::mem::size_of::<LineVertex>() * MAX_ENEMY_LINE_VERTICES) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let toxic_fill_vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("toxic_fill_vb"),
+            size: (std::mem::size_of::<LineVertex>() * MAX_TOXIC_FILL_VERTICES) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let toxic_line_vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("toxic_line_vb"),
+            size: (std::mem::size_of::<LineVertex>() * MAX_TOXIC_LINE_VERTICES) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let arrow_vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("arrow_vb"),
             size: (std::mem::size_of::<LineVertex>() * MAX_ARROW_VERTICES) as u64,
@@ -955,6 +979,9 @@ impl GpuState {
             grid_vertex_buffer,
             grid_vertex_count,
             aim_guide_vertex_buffer,
+            enemy_line_vertex_buffer,
+            toxic_fill_vertex_buffer,
+            toxic_line_vertex_buffer,
             arrow_vertex_buffer,
             outline_vertex_buffer,
             hex_fill_vertex_buffer,

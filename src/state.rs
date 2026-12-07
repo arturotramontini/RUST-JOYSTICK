@@ -4,6 +4,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+use crate::enemies::EnemyOptions;
+
 pub const APP_VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 pub const TARGET_FPS: u32 = 25;
 pub const FRAME_DURATION: Duration = Duration::from_millis(1000 / TARGET_FPS as u64); // 40 ms
@@ -647,6 +649,8 @@ pub struct SavedState {
     pub enemies_spawned_total: u32,
     #[serde(default)]
     pub paused: bool,
+    #[serde(default)]
+    pub enemy_options: EnemyOptions,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
