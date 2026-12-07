@@ -173,163 +173,23 @@ struct App {
 
 impl App {
     fn new() -> Self {
-        let mut player = PlayerState::default();
-        let mut camera = CameraState::default();
         let path = state_json_path();
-        let mut last_save_status = String::from("Stato iniziale di default");
-        let mut swap_sticks = false;
-        let mut invert_cannon_y = false;
-        let mut rotate_turret_with_world = false;
-        let mut gyro_aim = false;
-        let mut show_joystick_widget = true;
-        let mut show_grid = true;
-        let mut show_compass = true;
-        let mut show_minimap = true;
-        let mut show_arrow = true;
-        let mut player_enabled = [true, true];
-        let mut player_auto = [false, false];
-        let mut player_sniffer = [false, false];
-        let mut player_devices = [default_p1_device(), default_p2_device()];
-        let mut player_sight_on = [true, true];
-        let mut player_burst_count = [default_burst_count(), default_burst_count()];
-        let mut player_scan_scale = [default_scan_scale(), default_scan_scale()];
-        let mut player_multishot = [default_multishot(), default_multishot()];
-        let mut show_outer_dome = true;
-        let mut show_barrier_dome = true;
-        let mut show_outer_wire = true;
-        let mut show_barrier_wire = true;
-        let mut cull_outer_wire_back = true;
-        let mut cull_barrier_wire_back = true;
-        let mut ground_terrain = 0_u8;
-        let mut show_enemy_droplines = true;
-        let mut show_aim_arc_guides = true;
-        let mut enemy_options = EnemyOptions::default();
-        let mut depth_lighting_fog = true;
-        let mut hide_scan_on_lock = false;
-        let mut show_scan_tunnel = true;
-        let mut show_scan_target_slice = true;
-        let mut audio_enabled = true;
-        let mut audio_laser_enabled = true;
-        let mut player_shot_sound = [default_p1_shot_sound(), default_p2_shot_sound()];
-        let mut audio_hit_enabled = true;
-        let mut audio_barrier_enabled = true;
-        let mut audio_volume_pct = default_audio_volume_pct();
-        let mut match_duration_secs = default_match_duration_secs();
-        let mut continuous_mode = false;
-        let mut match_total_enemies = default_match_total_enemies();
-        let mut max_concurrent_enemies = default_max_concurrent_enemies();
-        let mut enemy_speed_mult = default_enemy_speed_mult();
-        let mut move_speed_pct = 100.0_f32;
-        let mut rot_speed_pct = 100.0_f32;
-        let mut mouse_sens_pct = 100.0_f32;
-        let mut sphere_alpha_pct = default_sphere_alpha_pct();
-        let mut nose_alpha_pct = default_sphere_alpha_pct();
-        let mut turret_scale = default_turret_scale();
-        let mut game_window_rect = None;
-        let mut hud_window_rect = None;
-        let mut enemies: Vec<Enemy> = Vec::new();
-        let mut next_enemy_id: u64 = 1;
-        let mut enemies_spawned_total: u32 = 0;
-        let mut paused = false;
-
-        if path.exists() {
-            if let Ok(raw) = std::fs::read_to_string(&path) {
-                if let Ok(saved) = serde_json::from_str::<SavedState>(&raw) {
-                    // Personaggio sempre al centro del piano
-                    turret_scale = saved.turret_scale.clamp(1.0, 10.0);
-                    player.scale = turret_scale;
-                    player.pos = Vec3::new(0.0, player.half_height(), 0.0);
-                    player.facing_yaw = saved.player_facing_yaw;
-                    player.cannon2_yaw = saved.player2_facing_yaw;
-                    camera.yaw = saved.camera_yaw;
-                    camera.pitch = saved.camera_pitch;
-                    camera.distance = saved.camera_distance.clamp(MIN_ZOOM_DIST, MAX_ZOOM_DIST);
-                    camera.first_person = saved.first_person;
-                    camera.clamp_pitch();
-                    swap_sticks = saved.swap_sticks;
-                    invert_cannon_y = saved.invert_cannon_y;
-                    rotate_turret_with_world = saved.rotate_turret_with_world;
-                    gyro_aim = saved.gyro_aim;
-                    show_joystick_widget = saved.show_joystick_widget;
-                    show_grid = saved.show_grid;
-                    show_compass = saved.show_compass;
-                    show_minimap = saved.show_minimap;
-                    show_arrow = saved.show_arrow;
-                    player_enabled = [saved.p1_enabled, saved.p2_enabled];
-                    player_auto = [saved.p1_auto, saved.p2_auto];
-                    player_sniffer = [saved.p1_sniffer, saved.p2_sniffer];
-                    player_devices = [saved.p1_device, saved.p2_device];
-                    if player_devices[0] != ControlDevice::None
-                        && player_devices[0] == player_devices[1]
-                    {
-                        player_devices[1] = ControlDevice::None;
-                    }
-                    player_sight_on = [saved.sight_laser_on, saved.p2_sight_laser_on];
-                    player_burst_count = [
-                        saved.p1_burst_count.clamp(1, 6),
-                        saved.p2_burst_count.clamp(1, 6),
-                    ];
-                    player_scan_scale = [
-                        saved.p1_scan_scale.clamp(1, 4),
-                        saved.p2_scan_scale.clamp(1, 4),
-                    ];
-                    player_multishot = [
-                        saved.p1_multishot.min(100),
-                        saved.p2_multishot.min(100),
-                    ];
-                    show_outer_dome = saved.show_outer_dome;
-                    show_barrier_dome = saved.show_barrier_dome;
-                    show_outer_wire = saved.show_outer_wire;
-                    show_barrier_wire = saved.show_barrier_wire;
-                    cull_outer_wire_back = saved.cull_outer_wire_back;
-                    cull_barrier_wire_back = saved.cull_barrier_wire_back;
-                    ground_terrain = saved.ground_terrain.min(3);
-                    show_enemy_droplines = saved.show_enemy_droplines;
-                    show_aim_arc_guides = saved.show_aim_arc_guides;
-                    enemy_options = saved.enemy_options;
-                    enemy_options.toxic_trails_max_emitters =
-                        enemy_options.toxic_trails_max_emitters.clamp(1, 5);
-                    depth_lighting_fog = saved.depth_lighting_fog;
-                    hide_scan_on_lock = saved.hide_scan_on_lock;
-                    show_scan_tunnel = saved.show_scan_tunnel;
-                    show_scan_target_slice = saved.show_scan_target_slice;
-                    audio_enabled = saved.audio_enabled;
-                    audio_laser_enabled = saved.audio_laser_enabled;
-                    player_shot_sound = [saved.p1_shot_sound, saved.p2_shot_sound];
-                    audio_hit_enabled = saved.audio_hit_enabled;
-                    audio_barrier_enabled = saved.audio_barrier_enabled;
-                    audio_volume_pct = saved.audio_volume_pct.clamp(0.0, 100.0);
-                    match_duration_secs = saved.match_duration_secs.clamp(10, 20000);
-                    continuous_mode = saved.continuous_mode;
-                    match_total_enemies = saved.match_total_enemies.clamp(1, 5000);
-                    max_concurrent_enemies = saved.max_concurrent_enemies.clamp(1, 100);
-                    enemy_speed_mult = saved.enemy_speed_mult.clamp(0.5, 3.0);
-                    move_speed_pct = saved.move_speed_pct.clamp(10.0, 150.0);
-                    rot_speed_pct = saved.rot_speed_pct.clamp(10.0, 150.0);
-                    mouse_sens_pct = saved.mouse_sens_pct.clamp(10.0, 200.0);
-                    sphere_alpha_pct = saved.sphere_alpha_pct.clamp(0.0, 100.0);
-                    nose_alpha_pct = saved.nose_alpha_pct.clamp(10.0, 100.0);
-                    game_window_rect = saved.game_window_rect;
-                    hud_window_rect = saved.hud_window_rect;
-                    enemies = saved
-                        .saved_enemies
-                        .into_iter()
-                        .map(SavedEnemy::into_enemy)
-                        .collect();
-                    next_enemy_id = enemies
-                        .iter()
-                        .map(|e| e.id)
-                        .max()
-                        .unwrap_or(0)
-                        .saturating_add(1)
-                        .max(1);
-                    enemies_spawned_total = saved.enemies_spawned_total.max(enemies.len() as u32);
-                    paused = saved.paused;
-                    last_save_status = format!("Caricato: {}", path.display());
-                    println!("Stato caricato da {}", path.display());
-                }
-            }
-        }
+        let loaded_saved = if path.exists() {
+            std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<SavedState>(&raw).ok())
+        } else {
+            None
+        };
+        let (saved, last_save_status) = if let Some(s) = loaded_saved {
+            println!("Stato caricato da {}", path.display());
+            (s, format!("Caricato: {}", path.display()))
+        } else {
+            (
+                SavedState::first_launch_default(),
+                String::from("Stato iniziale di default (primo avvio)"),
+            )
+        };
 
         let now = Instant::now();
         let app_start_label = std::process::Command::new("/bin/date")
@@ -341,12 +201,13 @@ impl App {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| String::from("--/--/---- --:--:--"));
-        Self {
+
+        let mut app = Self {
             gpu: None,
             pad: DualSenseReader::spawn(),
             input: InputState::default(),
-            player,
-            camera,
+            player: PlayerState::default(),
+            camera: CameraState::default(),
             next_frame_deadline: now,
             last_frame: now,
             app_start_instant: now,
@@ -363,8 +224,8 @@ impl App {
             lasers: Vec::new(),
             dome_hits: Vec::new(),
             rng: SimpleRng::from_time(),
-            enemies,
-            next_enemy_id,
+            enemies: Vec::new(),
+            next_enemy_id: 1,
             locked_enemy_id: [None, None],
             enemy_spawn_timer: 0.6,
             radar_angle: 0.0,
@@ -389,14 +250,14 @@ impl App {
             multishot_cone_pitch: [0.0, 0.0],
             multishot_shot_ids: [Vec::new(), Vec::new()],
             world_turned_event: false,
-            player_enabled,
-            player_auto,
-            player_sniffer,
-            player_devices,
-            player_sight_on,
-            player_burst_count,
-            player_scan_scale,
-            player_multishot,
+            player_enabled: [true, false],
+            player_auto: [false, false],
+            player_sniffer: [false, false],
+            player_devices: [default_p1_device(), default_p2_device()],
+            player_sight_on: [true, true],
+            player_burst_count: [default_burst_count(), default_burst_count()],
+            player_scan_scale: [default_scan_scale(), default_scan_scale()],
+            player_multishot: [default_multishot(), default_multishot()],
             player_scores: [0, 0],
             player_kills: [0, 0],
             player_shots_fired: [0, 0],
@@ -404,61 +265,258 @@ impl App {
             match_phase: MatchPhase::Idle,
             match_ended_by_timeout: false,
             match_end_enemies_remaining: 0,
-            paused,
-            match_duration_secs,
-            continuous_mode,
-            match_time_left: match_duration_secs as f32,
+            paused: false,
+            match_duration_secs: default_match_duration_secs(),
+            continuous_mode: false,
+            match_time_left: default_match_duration_secs() as f32,
             match_elapsed_secs: 0.0,
-            match_total_enemies,
-            max_concurrent_enemies,
-            enemy_speed_mult,
-            enemies_spawned_total,
-            swap_sticks,
-            invert_cannon_y,
-            rotate_turret_with_world,
-            gyro_aim,
-            show_joystick_widget,
-            show_grid,
-            show_compass,
-            show_minimap,
-            show_arrow,
-            show_outer_dome,
-            show_barrier_dome,
-            show_outer_wire,
-            show_barrier_wire,
-            cull_outer_wire_back,
-            cull_barrier_wire_back,
-            ground_terrain,
-            show_enemy_droplines,
-            show_aim_arc_guides,
-            enemy_options,
+            match_total_enemies: default_match_total_enemies(),
+            max_concurrent_enemies: default_max_concurrent_enemies(),
+            enemy_speed_mult: default_enemy_speed_mult(),
+            enemies_spawned_total: 0,
+            swap_sticks: false,
+            invert_cannon_y: false,
+            rotate_turret_with_world: false,
+            gyro_aim: false,
+            show_joystick_widget: true,
+            show_grid: false,
+            show_compass: false,
+            show_minimap: true,
+            show_arrow: false,
+            show_outer_dome: false,
+            show_barrier_dome: false,
+            show_outer_wire: false,
+            show_barrier_wire: false,
+            cull_outer_wire_back: true,
+            cull_barrier_wire_back: true,
+            ground_terrain: 3,
+            show_enemy_droplines: false,
+            show_aim_arc_guides: true,
+            enemy_options: EnemyOptions::default(),
             toxic_trails: ToxicTrailsState::new(),
-            depth_lighting_fog,
-            hide_scan_on_lock,
-            show_scan_tunnel,
-            show_scan_target_slice,
+            depth_lighting_fog: true,
+            hide_scan_on_lock: false,
+            show_scan_tunnel: false,
+            show_scan_target_slice: false,
             audio: AudioEngine::new(),
-            audio_enabled,
-            audio_laser_enabled,
-            player_shot_sound,
-            audio_hit_enabled,
-            audio_barrier_enabled,
-            audio_volume_pct,
+            audio_enabled: true,
+            audio_laser_enabled: true,
+            player_shot_sound: [default_p1_shot_sound(), default_p2_shot_sound()],
+            audio_hit_enabled: true,
+            audio_barrier_enabled: true,
+            audio_volume_pct: default_audio_volume_pct(),
             color_wheel_hsva: [240.0 / 360.0, 1.0, 112.0 / 255.0, 1.0],
             color_wheel_hex: String::from("#000070ff"),
             show_help: false,
-            move_speed_pct,
-            rot_speed_pct,
-            mouse_sens_pct,
-            sphere_alpha_pct,
-            nose_alpha_pct,
-            turret_scale,
-            game_window_rect,
-            hud_window_rect,
+            move_speed_pct: 100.0,
+            rot_speed_pct: 100.0,
+            mouse_sens_pct: 100.0,
+            sphere_alpha_pct: default_sphere_alpha_pct(),
+            nose_alpha_pct: default_sphere_alpha_pct(),
+            turret_scale: default_turret_scale(),
+            game_window_rect: None,
+            hud_window_rect: None,
             last_save_status,
             show_exit_confirm: false,
             should_exit: false,
+        };
+        app.apply_saved_state(saved, true);
+        app
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    fn apply_saved_state(&mut self, saved: SavedState, apply_window_rects: bool) {
+        self.turret_scale = saved.turret_scale.clamp(1.0, 10.0);
+        self.player = PlayerState::default();
+        self.player.scale = self.turret_scale;
+        self.player.pos = Vec3::new(0.0, self.player.half_height(), 0.0);
+        self.player.facing_yaw = saved.player_facing_yaw;
+        self.player.cannon2_yaw = saved.player2_facing_yaw;
+
+        self.camera.yaw = saved.camera_yaw;
+        self.camera.pitch = saved.camera_pitch;
+        self.camera.roll = 0.0;
+        self.camera.distance = saved.camera_distance.clamp(MIN_ZOOM_DIST, MAX_ZOOM_DIST);
+        self.camera.first_person = saved.first_person;
+        self.camera.clamp_pitch();
+
+        self.swap_sticks = saved.swap_sticks;
+        self.invert_cannon_y = saved.invert_cannon_y;
+        self.rotate_turret_with_world = saved.rotate_turret_with_world;
+        self.gyro_aim = saved.gyro_aim;
+        self.show_joystick_widget = saved.show_joystick_widget;
+        self.show_grid = saved.show_grid;
+        self.show_compass = saved.show_compass;
+        self.show_minimap = saved.show_minimap;
+        self.show_arrow = saved.show_arrow;
+
+        self.player_enabled = [saved.p1_enabled, saved.p2_enabled];
+        self.player_auto = [saved.p1_auto, saved.p2_auto];
+        self.player_sniffer = [saved.p1_sniffer, saved.p2_sniffer];
+        self.player_devices = [saved.p1_device, saved.p2_device];
+        if self.player_devices[0] != ControlDevice::None
+            && self.player_devices[0] == self.player_devices[1]
+        {
+            self.player_devices[1] = ControlDevice::None;
         }
+        self.player_sight_on = [saved.sight_laser_on, saved.p2_sight_laser_on];
+        self.player_burst_count = [
+            saved.p1_burst_count.clamp(1, 6),
+            saved.p2_burst_count.clamp(1, 6),
+        ];
+        self.player_scan_scale = [
+            saved.p1_scan_scale.clamp(1, 4),
+            saved.p2_scan_scale.clamp(1, 4),
+        ];
+        self.player_multishot = [saved.p1_multishot.min(100), saved.p2_multishot.min(100)];
+
+        self.show_outer_dome = saved.show_outer_dome;
+        self.show_barrier_dome = saved.show_barrier_dome;
+        self.show_outer_wire = saved.show_outer_wire;
+        self.show_barrier_wire = saved.show_barrier_wire;
+        self.cull_outer_wire_back = saved.cull_outer_wire_back;
+        self.cull_barrier_wire_back = saved.cull_barrier_wire_back;
+        self.ground_terrain = saved.ground_terrain.min(3);
+        self.show_enemy_droplines = saved.show_enemy_droplines;
+        self.show_aim_arc_guides = saved.show_aim_arc_guides;
+
+        self.enemy_options = saved.enemy_options;
+        self.enemy_options.toxic_trails_max_emitters =
+            self.enemy_options.toxic_trails_max_emitters.clamp(1, 5);
+
+        self.depth_lighting_fog = saved.depth_lighting_fog;
+        self.hide_scan_on_lock = saved.hide_scan_on_lock;
+        self.show_scan_tunnel = saved.show_scan_tunnel;
+        self.show_scan_target_slice = saved.show_scan_target_slice;
+
+        self.audio_enabled = saved.audio_enabled;
+        self.audio_laser_enabled = saved.audio_laser_enabled;
+        self.player_shot_sound = [saved.p1_shot_sound, saved.p2_shot_sound];
+        self.audio_hit_enabled = saved.audio_hit_enabled;
+        self.audio_barrier_enabled = saved.audio_barrier_enabled;
+        self.audio_volume_pct = saved.audio_volume_pct.clamp(0.0, 100.0);
+
+        self.match_duration_secs = saved.match_duration_secs.clamp(10, 20000);
+        self.match_time_left = self.match_duration_secs as f32;
+        self.continuous_mode = saved.continuous_mode;
+        self.match_total_enemies = saved.match_total_enemies.clamp(1, 5000);
+        self.max_concurrent_enemies = saved.max_concurrent_enemies.clamp(1, 100);
+        self.enemy_speed_mult = saved.enemy_speed_mult.clamp(0.5, 3.0);
+
+        self.move_speed_pct = saved.move_speed_pct.clamp(10.0, 150.0);
+        self.rot_speed_pct = saved.rot_speed_pct.clamp(10.0, 150.0);
+        self.mouse_sens_pct = saved.mouse_sens_pct.clamp(10.0, 200.0);
+        self.sphere_alpha_pct = saved.sphere_alpha_pct.clamp(0.0, 100.0);
+        self.nose_alpha_pct = saved.nose_alpha_pct.clamp(10.0, 100.0);
+
+        if apply_window_rects {
+            self.game_window_rect = saved.game_window_rect;
+            self.hud_window_rect = saved.hud_window_rect;
+        }
+
+        self.enemies = saved
+            .saved_enemies
+            .into_iter()
+            .map(SavedEnemy::into_enemy)
+            .collect();
+        self.next_enemy_id = self
+            .enemies
+            .iter()
+            .map(|e| e.id)
+            .max()
+            .unwrap_or(0)
+            .saturating_add(1)
+            .max(1);
+        self.enemies_spawned_total = saved
+            .enemies_spawned_total
+            .max(self.enemies.len() as u32);
+        self.paused = saved.paused;
+    }
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    /// Simula un primo avvio pulito: elimina il file JSON salvato, ripristina tutti i settings
+    /// di default e azzera lo stato live della partita.
+    fn simulate_first_launch(&mut self) {
+        let path = state_json_path();
+        if path.exists() {
+            if let Err(err) = std::fs::remove_file(&path) {
+                eprintln!("Avviso rimozione {}: {err}", path.display());
+            }
+        }
+
+        self.apply_saved_state(SavedState::first_launch_default(), false);
+
+        self.lasers.clear();
+        self.dome_hits.clear();
+        self.particles.clear();
+        self.toxic_trails.clear();
+        self.locked_enemy_id = [None, None];
+        self.enemy_spawn_timer = 0.6;
+        self.radar_angle = 0.0;
+        self.enemies_shot_down = 0;
+        self.enemies_barrier_destroyed = 0;
+        self.fire_cooldown = [0.0, 0.0];
+        self.auto_fire_delay = [0.0, 0.0];
+        self.auto_sniffer_mult = [0.25, 0.25];
+        self.auto_prev_locked = [false, false];
+        self.auto_threat_timer = [0.0, 0.0];
+        self.auto_priority_id = [None, None];
+        self.close_threat_check_timer = 0.0;
+        self.close_threat_present = false;
+        self.prealarm_threat_present = false;
+        self.burst_remaining = [0, 0];
+        self.prev_fire_requested = [false, false];
+        self.multishot_remaining = [0, 0];
+        self.multishot_target_id = [None, None];
+        self.multishot_shot_ids = [Vec::new(), Vec::new()];
+        self.player_scores = [0, 0];
+        self.player_kills = [0, 0];
+        self.player_shots_fired = [0, 0];
+        self.player_misses = [0, 0];
+        self.match_phase = MatchPhase::Idle;
+        self.match_ended_by_timeout = false;
+        self.match_end_enemies_remaining = 0;
+        self.match_elapsed_secs = 0.0;
+        self.last_save_status =
+            String::from("Simulato primo avvio (JSON rimosso, default ripristinati)");
     }
 
     //--------------------------------------
@@ -3417,6 +3475,9 @@ impl App {
         }
         if ui_actions.reset_view_clicked {
             self.reset_view();
+        }
+        if ui_actions.simulate_first_launch_clicked {
+            self.simulate_first_launch();
         }
         if ui_actions.reset_scores_clicked {
             self.player_scores = [0, 0];

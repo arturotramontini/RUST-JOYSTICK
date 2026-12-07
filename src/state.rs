@@ -42,7 +42,7 @@ pub const MSAA_SAMPLE_COUNT: u32 = 4;
 // Parametri laser, nemici (3 categorie), barriera protettiva e aggancio automatico
 pub const LASER_SPEED: f32 = 152.0;
 pub const ENEMY_SPEED: f32 = 0.38; // velocità base di riferimento
-pub const MAX_ACTIVE_ENEMIES: usize = 6;
+pub const MAX_ACTIVE_ENEMIES: usize = 3;
 pub const BARRIER_RADIUS: f32 = 4.5;
 pub const ENEMY_LOCK_TAN: f32 = 0.2475; // ~13.9° (base 2x) -> ~11 m di raggio diagonale quadrato/piramide sulla cupola
 pub const ENEMY_LOCK_MIN_HALF_SIDE: f32 = 1.90; // Semi-lato minimo vicino alla cupola interna (base 2x)
@@ -194,7 +194,7 @@ pub fn default_sphere_alpha_pct() -> f32 {
 //blk
 //--------------------------------------
 pub fn default_turret_scale() -> f32 {
-    1.0
+    3.6
 }
 
 //--------------------------------------
@@ -266,7 +266,7 @@ pub fn default_p1_device() -> ControlDevice {
 //blk
 //--------------------------------------
 pub fn default_p2_device() -> ControlDevice {
-    ControlDevice::Keyboard
+    ControlDevice::Joystick1
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -394,7 +394,7 @@ pub fn default_p2_yaw() -> f32 {
 //blk
 //--------------------------------------
 pub fn default_match_duration_secs() -> u32 {
-    60
+    600
 }
 
 //--------------------------------------
@@ -474,7 +474,7 @@ pub fn default_multishot() -> u8 {
 //blk
 //--------------------------------------
 pub fn default_match_total_enemies() -> u32 {
-    20
+    500
 }
 
 //--------------------------------------
@@ -651,6 +651,84 @@ pub struct SavedState {
     pub paused: bool,
     #[serde(default)]
     pub enemy_options: EnemyOptions,
+}
+
+impl SavedState {
+    /// Setup completo di default usato al primo avvio (nessun JSON presente)
+    /// e dal pulsante "Simula primo avvio".
+    pub fn first_launch_default() -> Self {
+        Self {
+            player_pos: [0.0, PLAYER_HALF_HEIGHT * 3.6, 0.0],
+            player_facing_yaw: -6.82563,
+            player2_facing_yaw: -0.39318594,
+            camera_yaw: -0.7988736,
+            camera_pitch: 0.8601597,
+            camera_distance: 90.47695,
+            first_person: false,
+            swap_sticks: false,
+            invert_cannon_y: false,
+            rotate_turret_with_world: true,
+            show_joystick_widget: true,
+            show_grid: false,
+            show_compass: false,
+            show_minimap: true,
+            show_arrow: false,
+            p1_enabled: false,
+            p2_enabled: true,
+            p1_auto: false,
+            p2_auto: false,
+            p1_sniffer: false,
+            p2_sniffer: false,
+            sight_laser_on: true,
+            p2_sight_laser_on: true,
+            p1_device: ControlDevice::Mouse,
+            p2_device: ControlDevice::Joystick1,
+            p1_burst_count: 1,
+            p2_burst_count: 1,
+            p1_scan_scale: 1,
+            p2_scan_scale: 1,
+            p1_multishot: 0,
+            p2_multishot: 0,
+            show_outer_dome: false,
+            show_barrier_dome: true,
+            show_outer_wire: false,
+            show_barrier_wire: true,
+            cull_outer_wire_back: true,
+            cull_barrier_wire_back: true,
+            ground_terrain: 3,
+            show_enemy_droplines: true,
+            show_aim_arc_guides: true,
+            depth_lighting_fog: true,
+            hide_scan_on_lock: false,
+            show_scan_tunnel: false,
+            show_scan_target_slice: false,
+            audio_enabled: true,
+            audio_laser_enabled: true,
+            p1_shot_sound: ShotSound::Laser,
+            p2_shot_sound: ShotSound::MachineGun,
+            audio_hit_enabled: true,
+            audio_barrier_enabled: true,
+            audio_volume_pct: 70.0,
+            match_duration_secs: 600,
+            continuous_mode: false,
+            match_total_enemies: 500,
+            max_concurrent_enemies: 3,
+            enemy_speed_mult: 1.0,
+            move_speed_pct: 100.0,
+            rot_speed_pct: 100.0,
+            mouse_sens_pct: 100.0,
+            sphere_alpha_pct: 100.0,
+            nose_alpha_pct: 100.0,
+            turret_scale: 3.6,
+            gyro_aim: false,
+            game_window_rect: None,
+            hud_window_rect: None,
+            saved_enemies: Vec::new(),
+            enemies_spawned_total: 0,
+            paused: false,
+            enemy_options: EnemyOptions::default(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1298,10 +1376,10 @@ pub struct CameraState {
 impl Default for CameraState {
     fn default() -> Self {
         Self {
-            yaw: 0.0,
-            pitch: 0.42,
+            yaw: -0.7988736,
+            pitch: 0.8601597,
             roll: 0.0,
-            distance: 7.5,
+            distance: 90.47695,
             first_person: false,
         }
     }

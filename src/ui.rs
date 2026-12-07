@@ -15,6 +15,7 @@ pub struct UiActions {
     pub save_clicked: bool,
     pub reset_clicked: bool,
     pub reset_view_clicked: bool,
+    pub simulate_first_launch_clicked: bool,
     pub reset_scores_clicked: bool,
     pub start_match_clicked: bool,
     pub stop_match_clicked: bool,
@@ -899,6 +900,19 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         actions.reset_view_clicked = true;
                     }
                 });
+                ui.add_space(3.0);
+                if ui
+                    .button(
+                        egui::RichText::new("Simula primo avvio (ripristina default)")
+                            .color(egui::Color32::from_rgb(255, 205, 115)),
+                    )
+                    .on_hover_text(
+                        "Elimina ~/Downloads/rust_joystick_state.json, ripristina tutti i settings di primo avvio e riparte da zero.",
+                    )
+                    .clicked()
+                {
+                    actions.simulate_first_launch_clicked = true;
+                }
                 ui.small(state.last_save_status);
 
                 ui.separator();
