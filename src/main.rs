@@ -28,7 +28,7 @@ use crate::enemies::{
 use crate::geometry::{
     append_dome_scan_pyramid_square, append_enemy_dropline, append_scan_target_slice,
     append_scan_tunnel_frames, build_body_outlines, build_direction_arrow, filter_dome_wire_front,
-    CameraUniform, CylinderInstance, LineVertex, SphereInstance,
+    CameraUniform, CylinderInstance, LineVertex, SphereInstance, StarInstance,
 };
 use crate::gpu::GpuState;
 use crate::state::{
@@ -38,16 +38,19 @@ use crate::state::{
     default_p1_device, default_p1_shot_sound, default_p2_device, default_p2_shot_sound,
     default_scan_scale, default_sphere_alpha_pct, default_turret_scale, default_use_turret_mesh,
     enemy_lock_score,
+    find_enemy_on_meridian,
     find_locked_enemy_with_score,
-    find_nearest_ahead_enemy, ray_hit_dome, segment_hits_sphere, smooth_axis,
+    find_nearest_ahead_enemy, generate_universe_stars, ray_hit_dome, segment_hits_sphere,
+    smooth_axis,
     spawn_disintegration_burst, spawn_enemy_on_dome, state_json_path, step_toward_delta,
     BurstParticle, CameraState, ControlDevice, DomeHitDot, Enemy, EnemyKind, InputState, LaserShot,
-    MatchPhase, PlayerState, SavedEnemy, SavedState, ShotSound, SimpleRng, WindowRect, APP_VERSION,
+    MatchPhase, PlayerState, SavedEnemy, SavedState, ShotSound, SimpleRng, UniverseStar,
+    WindowRect, APP_VERSION,
     BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, ENEMY_HIT_RADIUS, ENEMY_LOCK_TAN,
     FRAME_DURATION, GRAVITY, JUMP_SPEED, LASER_SPEED, MAST_RADIUS, MAX_AIM_GUIDE_VERTICES,
     MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES, MAX_ENEMY_INSTANCES, MAX_HEX_FILL_VERTICES,
-    MAX_OUTLINE_VERTICES, MAX_ZOOM_DIST, MIN_NOSE_PITCH_RAD, MIN_ZOOM_DIST, ROLLING_WINDOW,
-    TARGET_FPS,
+    MAX_OUTLINE_VERTICES, MAX_UNIVERSE_STARS, MAX_ZOOM_DIST, MIN_NOSE_PITCH_RAD, MIN_ZOOM_DIST,
+    ROLLING_WINDOW, TARGET_FPS, UNIVERSE_BASE_RADIUS, UNIVERSE_STAR_COUNT,
 };
 use crate::ui::{
     draw_game_clock_overlay, draw_game_minimap_overlay, draw_game_scores_overlay, draw_hud_ui,
@@ -106,6 +109,7 @@ struct App {
     player_enabled: [bool; 2],
     player_auto: [bool; 2],
     player_sniffer: [bool; 2],
+    player_auto_elevation: [bool; 2],
     player_devices: [ControlDevice; 2],
     player_sight_on: [bool; 2],
     player_burst_count: [u8; 2],
@@ -138,6 +142,10 @@ struct App {
     show_arrow: bool,
     show_outer_dome: bool,
     show_barrier_dome: bool,
+    show_universe: bool,
+    universe_stars: Vec<UniverseStar>,
+    universe_gpu_dirty: bool,
+    last_universe_radius: f32,
     show_outer_wire: bool,
     show_barrier_wire: bool,
     cull_outer_wire_back: bool,
@@ -258,6 +266,7 @@ impl App {
             player_enabled: [true, false],
             player_auto: [false, false],
             player_sniffer: [false, false],
+            player_auto_elevation: [false, false],
             player_devices: [default_p1_device(), default_p2_device()],
             player_sight_on: [true, true],
             player_burst_count: [default_burst_count(), default_burst_count()],
@@ -290,6 +299,10 @@ impl App {
             show_arrow: false,
             show_outer_dome: false,
             show_barrier_dome: false,
+            show_universe: true,
+            universe_stars: Vec::new(),
+            universe_gpu_dirty: true,
+            last_universe_radius: 0.0,
             show_outer_wire: false,
             show_barrier_wire: false,
             cull_outer_wire_back: true,
@@ -380,6 +393,7 @@ impl App {
         self.player_enabled = [saved.p1_enabled, saved.p2_enabled];
         self.player_auto = [saved.p1_auto, saved.p2_auto];
         self.player_sniffer = [saved.p1_sniffer, saved.p2_sniffer];
+        self.player_auto_elevation = [saved.p1_auto_elevation, saved.p2_auto_elevation];
         self.player_devices = [saved.p1_device, saved.p2_device];
         if self.player_devices[0] != ControlDevice::None
             && self.player_devices[0] == self.player_devices[1]
@@ -399,6 +413,29 @@ impl App {
 
         self.show_outer_dome = saved.show_outer_dome;
         self.show_barrier_dome = saved.show_barrier_dome;
+        self.show_universe = saved.show_universe;
+        if saved.universe_stars.is_empty() {
+            self.universe_stars = generate_universe_stars(&mut self.rng, UNIVERSE_STAR_COUNT);
+        } else {
+            self.universe_stars = saved
+                .universe_stars
+                .into_iter()
+                .take(MAX_UNIVERSE_STARS)
+                .map(|mut s| {
+                    let d = Vec3::from(s.dir).normalize_or_zero();
+                    s.dir = if d.length_squared() > 0.5 {
+                        d.to_array()
+                    } else {
+                        [0.0, 1.0, 0.0]
+                    };
+                    s.size = s.size.clamp(0.0006, 0.008);
+                    s.brightness = s.brightness.clamp(0.15, 1.0);
+                    s
+                })
+                .collect();
+        }
+        self.universe_gpu_dirty = true;
+        self.last_universe_radius = 0.0;
         self.show_outer_wire = saved.show_outer_wire;
         self.show_barrier_wire = saved.show_barrier_wire;
         self.cull_outer_wire_back = saved.cull_outer_wire_back;
@@ -630,6 +667,8 @@ impl App {
             p2_auto: self.player_auto[1],
             p1_sniffer: self.player_sniffer[0],
             p2_sniffer: self.player_sniffer[1],
+            p1_auto_elevation: self.player_auto_elevation[0],
+            p2_auto_elevation: self.player_auto_elevation[1],
             sight_laser_on: self.player_sight_on[0],
             p2_sight_laser_on: self.player_sight_on[1],
             p1_device: self.player_devices[0],
@@ -686,6 +725,8 @@ impl App {
                 eo.heavy_mesh_scale = eo.heavy_mesh_scale.clamp(0.25, 3.0);
                 eo
             },
+            show_universe: self.show_universe,
+            universe_stars: self.universe_stars.clone(),
         };
         match serde_json::to_string_pretty(&saved) {
             Ok(json) => {
@@ -1040,6 +1081,7 @@ impl App {
         self.lasers
             .retain(|l| self.player_enabled[l.owner as usize]);
         let mut manual_aim_active = [world_turned_turret; 2];
+        let mut manual_pitch_active = [false; 2];
         for slot in 0..2 {
             if !self.player_enabled[slot] {
                 self.burst_remaining[slot] = 0;
@@ -1072,6 +1114,9 @@ impl App {
                         next_pitch = (next_pitch - cannon_ry * 1.8 * rot_mult * dt)
                             .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
                         manual_aim_active[slot] = true;
+                        if ry.abs() > 0.0 {
+                            manual_pitch_active[slot] = true;
+                        }
                     }
                 }
                 ControlDevice::Mouse => {
@@ -1080,6 +1125,9 @@ impl App {
                         next_pitch = (next_pitch - mouse_dy * 0.006 * mouse_sens)
                             .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
                         manual_aim_active[slot] = true;
+                        if mouse_dy.abs() > 0.0 {
+                            manual_pitch_active[slot] = true;
+                        }
                     }
                 }
                 ControlDevice::Keyboard => {
@@ -1092,6 +1140,9 @@ impl App {
                         next_pitch = (next_pitch + self.input.kb_smooth_y * 1.8 * rot_mult * dt)
                             .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
                         manual_aim_active[slot] = true;
+                        if self.input.kb_smooth_y.abs() > 1e-4 {
+                            manual_pitch_active[slot] = true;
+                        }
                     }
                 }
             }
@@ -1311,6 +1362,19 @@ impl App {
             self.auto_prev_locked[slot] = locked_idx.is_some();
 
             let use_sniffer = self.player_sniffer[slot] || self.player_auto[slot];
+            let use_auto_elev = !self.player_auto[slot] && self.player_auto_elevation[slot];
+            let meridian_target_idx = if use_auto_elev && !multishot_busy {
+                find_enemy_on_meridian(
+                    self.player.cannon_base(slot),
+                    self.player.cannon_yaw(slot),
+                    max_pitch,
+                    &self.enemies,
+                    scan_scale,
+                    other_locked_idx,
+                )
+            } else {
+                None
+            };
             let prio_idx = self.auto_priority_id[slot]
                 .and_then(|pid| self.enemies.iter().position(|e| e.id == pid));
             let auto_target_idx = if multishot_busy {
@@ -1321,6 +1385,9 @@ impl App {
             } else if let Some(idx) = locked_idx {
                 // Bersaglio intercettato: continua sempre l'allineamento fino al centro del bersaglio
                 Some(idx)
+            } else if let Some(m_idx) = meridian_target_idx {
+                // Alzo automatico (solo manuale): bersaglio rilevato istantaneamente lungo il meridiano verticale
+                Some(m_idx)
             } else if use_sniffer && sight_active[slot] {
                 // Modalità Sniffer / Automatico: punta il nemico più vicino escludendo quello già lockato dall'altro cannone
                 let base = self.player.cannon_base(slot);
@@ -1385,6 +1452,9 @@ impl App {
                                 base_m
                             };
                             (3.2 * m * rot_mult, 2.4 * m * rot_mult, 6.0)
+                        } else if meridian_target_idx == Some(idx) {
+                            // Alzo automatico manuale: porta prontamente il mirino sul bersaglio del meridiano (senza sparare)
+                            ((4.8 * rot_mult).max(1.8), (7.2 * rot_mult).max(3.5), 12.0)
                         } else {
                             // Sniffer manuale: velocità 3× rispetto alla centratura normale
                             (9.6 * rot_mult, 7.2 * rot_mult, 12.0)
@@ -1407,6 +1477,31 @@ impl App {
                         next_pitch,
                         self.player_enabled[1 - slot],
                     );
+                } else if use_auto_elev && !manual_pitch_active[slot] {
+                    // Mentre il giocatore ruota solo in orizzontale (longitudine/azimut), adegua al volo
+                    // l'alzo sul bersaglio rilevato nella fetta meridiana senza interferire con lo yaw manuale
+                    if let Some(m_idx) = meridian_target_idx {
+                        let to_enemy = (self.enemies[m_idx].pos - self.player.cannon_base(slot))
+                            .normalize_or_zero();
+                        let desired_pitch = to_enemy
+                            .y
+                            .clamp(-1.0, 1.0)
+                            .asin()
+                            .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                        let cur_yaw = self.player.cannon_yaw(slot);
+                        let cur_pitch = self.player.cannon_pitch(slot);
+                        let mut pitch_err = desired_pitch - cur_pitch;
+                        let pitch_speed = (7.2 * rot_mult).max(3.5);
+                        let next_pitch = (cur_pitch
+                            + step_toward_delta(&mut pitch_err, pitch_speed, 14.0, dt))
+                        .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                        self.player.apply_cannon_aim(
+                            slot,
+                            cur_yaw,
+                            next_pitch,
+                            self.player_enabled[1 - slot],
+                        );
+                    }
                 }
             } else if !multishot_busy && !manual_aim_active[slot] && sight_active[slot] {
                 // Nessun altro bersaglio libero: se questo cannone sta ancora puntando il nemico
@@ -1746,32 +1841,50 @@ impl App {
                 }
             }
             if let Some(idx) = hit_enemy_idx {
-                let enemy = self.enemies.remove(idx);
-                if self.match_phase != MatchPhase::Finished {
-                    self.enemies_shot_down += 1;
-                    let owner = (laser.owner as usize).min(1);
-                    self.player_scores[owner] += enemy.value;
-                    self.player_kills[owner] += 1;
-                }
-                // Modula il volume dell'abbattimento in funzione della distanza dalla torretta:
-                // 100% vicino alla cupola interna (4.5 m) -> ~22% sul bordo esterno (45 m)
-                let dist_from_turret = (enemy.pos - self.player.pos).length();
+                let dist_from_turret = (self.enemies[idx].pos - self.player.pos).length();
                 let far_t = ((dist_from_turret - BARRIER_RADIUS)
                     / (DOME_RADIUS_XZ - BARRIER_RADIUS))
                     .clamp(0.0, 1.0);
                 let dist_gain = 0.22 + 0.78 * (1.0 - far_t).powf(1.6);
-                self.audio.play(
-                    SoundEffect::EnemyShotDown(enemy.kind),
-                    self.audio_enabled && self.audio_hit_enabled,
-                    self.audio_volume_pct * dist_gain,
-                );
-                let burst = spawn_disintegration_burst(
-                    &mut self.rng,
-                    enemy.pos,
-                    enemy.kind.explosion_rgb(),
-                    14,
-                );
-                self.particles.extend(burst);
+
+                self.enemies[idx].hp = self.enemies[idx].hp.saturating_sub(1);
+                if self.enemies[idx].hp > 0 {
+                    // Colpo a segno ma bersaglio non ancora abbattuto (Caccia: 2 colpi, Corazzato: 4 colpi)
+                    self.enemies[idx].hit_flash = 0.14;
+                    let hit_pos = self.enemies[idx].pos;
+                    let hit_kind = self.enemies[idx].kind;
+                    self.audio.play(
+                        SoundEffect::EnemyShotDown(hit_kind),
+                        self.audio_enabled && self.audio_hit_enabled,
+                        self.audio_volume_pct * dist_gain * 0.45,
+                    );
+                    let sparks =
+                        spawn_disintegration_burst(&mut self.rng, hit_pos, [1.0, 0.86, 0.35], 5);
+                    self.particles.extend(sparks);
+                } else {
+                    // Ultimo colpo: bersaglio abbattuto e aggiornamento conteggi/punteggi
+                    let enemy = self.enemies.remove(idx);
+                    if self.match_phase != MatchPhase::Finished {
+                        self.enemies_shot_down += 1;
+                        let owner = (laser.owner as usize).min(1);
+                        self.player_scores[owner] += enemy.value;
+                        self.player_kills[owner] += 1;
+                    }
+                    // Modula il volume dell'abbattimento in funzione della distanza dalla torretta:
+                    // 100% vicino alla cupola interna (4.5 m) -> ~22% sul bordo esterno (45 m)
+                    self.audio.play(
+                        SoundEffect::EnemyShotDown(enemy.kind),
+                        self.audio_enabled && self.audio_hit_enabled,
+                        self.audio_volume_pct * dist_gain,
+                    );
+                    let burst = spawn_disintegration_burst(
+                        &mut self.rng,
+                        enemy.pos,
+                        enemy.kind.explosion_rgb(),
+                        14,
+                    );
+                    self.particles.extend(burst);
+                }
                 continue;
             }
 
@@ -1814,6 +1927,7 @@ impl App {
         let enemy_speed_mult = self.enemy_speed_mult.clamp(0.5, 3.0);
         let mut surviving_enemies = Vec::with_capacity(self.enemies.len());
         for mut enemy in self.enemies.drain(..) {
+            enemy.hit_flash = (enemy.hit_flash - dt).max(0.0);
             let to_player = player_center - enemy.pos;
             let dist = to_player.length();
             if dist <= BARRIER_RADIUS {
@@ -1979,7 +2093,11 @@ impl App {
         if self.camera.roll.abs() > 1e-5 {
             view = Mat4::from_axis_angle(Vec3::Z, self.camera.roll) * view;
         }
-        let mut proj = Mat4::perspective_rh(60.0_f32.to_radians(), aspect, 0.05, 400.0);
+        let eye_dist = eye.length();
+        // Sfera universo: raggio base 100 m (diametro 200 m = 2x piano 100×100 m), si allarga automaticamente con lo zoom
+        let universe_radius = UNIVERSE_BASE_RADIUS.max(eye_dist + 45.0);
+        let far_plane = (universe_radius * 2.6 + 100.0).max(500.0);
+        let mut proj = Mat4::perspective_rh(60.0_f32.to_radians(), aspect, 0.05, far_plane);
         if !self.camera.first_person {
             // Sposta la scena 3D verso l'alto nella finestra per sfruttare meglio lo spazio superiore
             proj = Mat4::from_translation(Vec3::new(0.0, 0.18, 0.0)) * proj;
@@ -1997,6 +2115,40 @@ impl App {
         };
         gpu.queue
             .write_buffer(&gpu.camera_buffer, 0, bytemuck::cast_slice(&[cam_uniform]));
+
+        if self.show_universe
+            && (self.universe_gpu_dirty || (universe_radius - self.last_universe_radius).abs() > 0.05)
+        {
+            let uni_inst = SphereInstance {
+                pos_and_radius: [0.0, 0.0, 0.0, universe_radius],
+                color: [0.0, 0.0, 0.0, 1.0],
+                yaw_and_pad: [0.0, 0.0, 0.0, 0.0],
+            };
+            gpu.queue.write_buffer(
+                &gpu.universe_sphere_instance_buffer,
+                0,
+                bytemuck::cast_slice(&[uni_inst]),
+            );
+            let star_r = universe_radius * 0.992;
+            let star_instances: Vec<StarInstance> = self
+                .universe_stars
+                .iter()
+                .take(MAX_UNIVERSE_STARS)
+                .map(|s| StarInstance {
+                    pos_and_size: [s.dir[0] * star_r, s.dir[1] * star_r, s.dir[2] * star_r, s.size],
+                    color: [s.color[0], s.color[1], s.color[2], s.brightness],
+                })
+                .collect();
+            if !star_instances.is_empty() {
+                gpu.queue.write_buffer(
+                    &gpu.universe_star_instance_buffer,
+                    0,
+                    bytemuck::cast_slice(&star_instances),
+                );
+            }
+            self.last_universe_radius = universe_radius;
+            self.universe_gpu_dirty = false;
+        }
 
         let mut instances = vec![SphereInstance {
             pos_and_radius: [0.0, 0.03, 0.0, 0.06],
@@ -2805,6 +2957,19 @@ impl App {
                     &mut outline_verts,
                 );
             }
+            let flash_t = (enemy.hit_flash / 0.14).clamp(0.0, 1.0);
+            let apply_flash = |base: [f32; 4]| -> [f32; 4] {
+                if flash_t <= 0.001 {
+                    base
+                } else {
+                    [
+                        base[0] + (2.3 - base[0]) * flash_t,
+                        base[1] + (1.9 - base[1]) * flash_t,
+                        base[2] + (1.2 - base[2]) * flash_t,
+                        base[3],
+                    ]
+                }
+            };
             match enemy.kind {
                 EnemyKind::Scout => {
                     // Sonda sempre rivolta con il muso verso la torretta
@@ -2816,14 +2981,14 @@ impl App {
                             let scale = r * self.enemy_options.scout_mesh_scale.clamp(0.25, 3.0);
                             scout_mesh_instances.push(SphereInstance {
                                 pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, scale],
-                                color: [1.0, 1.0, 1.0, 1.0],
+                                color: apply_flash([1.0, 1.0, 1.0, 1.0]),
                                 yaw_and_pad: [yaw, 0.0, fixed_mode, pitch],
                             });
                         }
                     } else if enemy_frustum_instances.len() < MAX_ENEMY_INSTANCES {
                         enemy_frustum_instances.push(SphereInstance {
                             pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, r],
-                            color: col,
+                            color: apply_flash(col),
                             yaw_and_pad: [yaw, 0.0, fixed_mode, pitch],
                         });
                     }
@@ -2838,14 +3003,14 @@ impl App {
                             let scale = r * self.enemy_options.striker_mesh_scale.clamp(0.25, 3.0);
                             striker_mesh_instances.push(SphereInstance {
                                 pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, scale],
-                                color: [1.0, 1.0, 1.0, 1.0],
+                                color: apply_flash([1.0, 1.0, 1.0, 1.0]),
                                 yaw_and_pad: [yaw, 0.0, fixed_mode, pitch],
                             });
                         }
                     } else if enemy_octa_instances.len() < MAX_ENEMY_INSTANCES {
                         enemy_octa_instances.push(SphereInstance {
                             pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, r],
-                            color: col,
+                            color: apply_flash(col),
                             yaw_and_pad: [enemy.spin_yaw, 0.0, fixed_mode, 0.0],
                         });
                     }
@@ -2865,14 +3030,14 @@ impl App {
                             };
                             heavy_mesh_instances.push(SphereInstance {
                                 pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, scale],
-                                color: tint,
+                                color: apply_flash(tint),
                                 yaw_and_pad: [yaw, 0.0, fixed_mode, pitch],
                             });
                         }
                     } else if enemy_cube_instances.len() < MAX_ENEMY_INSTANCES {
                         enemy_cube_instances.push(SphereInstance {
                             pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, r],
-                            color: col,
+                            color: apply_flash(col),
                             yaw_and_pad: [enemy.spin_yaw, 0.0, fixed_mode, 0.0],
                         });
                     }
@@ -3111,6 +3276,7 @@ impl App {
                 player_enabled: &mut self.player_enabled,
                 player_auto: &mut self.player_auto,
                 player_sniffer: &mut self.player_sniffer,
+                player_auto_elevation: &mut self.player_auto_elevation,
                 player_devices: &mut self.player_devices,
                 player_sight_on: &mut self.player_sight_on,
                 player_burst_count: &mut self.player_burst_count,
@@ -3143,6 +3309,7 @@ impl App {
                 show_arrow: &mut self.show_arrow,
                 show_outer_dome: &mut self.show_outer_dome,
                 show_barrier_dome: &mut self.show_barrier_dome,
+                show_universe: &mut self.show_universe,
                 show_outer_wire: &mut self.show_outer_wire,
                 show_barrier_wire: &mut self.show_barrier_wire,
                 cull_outer_wire_back: &mut self.cull_outer_wire_back,
@@ -3346,6 +3513,32 @@ impl App {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
+
+            // -1. Sfera universo esterna (nera, vista dall'interno) + stelle puntiformi ancorate al Nord del piano
+            if self.show_universe {
+                pass.set_pipeline(&gpu.universe_sphere_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.universe_sphere_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.universe_sphere_instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.universe_sphere_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint16,
+                );
+                pass.draw_indexed(0..gpu.universe_sphere_index_count, 0, 0..1);
+
+                let star_count = self.universe_stars.len().min(MAX_UNIVERSE_STARS) as u32;
+                if star_count > 0 {
+                    pass.set_pipeline(&gpu.universe_star_pipeline);
+                    pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                    pass.set_vertex_buffer(0, gpu.universe_star_vertex_buffer.slice(..));
+                    pass.set_vertex_buffer(1, gpu.universe_star_instance_buffer.slice(..));
+                    pass.set_index_buffer(
+                        gpu.universe_star_index_buffer.slice(..),
+                        wgpu::IndexFormat::Uint16,
+                    );
+                    pass.draw_indexed(0..6, 0, 0..star_count);
+                }
+            }
 
             // 0. Piano terreno texturizzato 128×128 (0: nessuno, 1: erba, 2: sabbia, 3: terriccio)
             if self.ground_terrain >= 1 && self.ground_terrain <= 3 {
@@ -3791,6 +3984,10 @@ impl App {
                 self.rng.range_f32(0.10, 0.40),
             ];
             self.match_phase = MatchPhase::Running;
+        }
+        if ui_actions.change_universe_clicked {
+            self.universe_stars = generate_universe_stars(&mut self.rng, UNIVERSE_STAR_COUNT);
+            self.universe_gpu_dirty = true;
         }
         if ui_actions.toggle_pause_clicked && self.match_phase != MatchPhase::Finished {
             self.paused = !self.paused;

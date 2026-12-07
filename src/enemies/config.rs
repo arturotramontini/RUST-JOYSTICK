@@ -9,7 +9,7 @@ pub fn default_use_scout_mesh() -> bool {
 }
 
 pub fn default_scout_mesh_scale() -> f32 {
-    1.0
+    3.0
 }
 
 pub fn default_use_striker_mesh() -> bool {
@@ -17,7 +17,7 @@ pub fn default_use_striker_mesh() -> bool {
 }
 
 pub fn default_striker_mesh_scale() -> f32 {
-    1.0
+    3.0
 }
 
 pub fn default_use_heavy_mesh() -> bool {
@@ -25,7 +25,7 @@ pub fn default_use_heavy_mesh() -> bool {
 }
 
 pub fn default_heavy_mesh_scale() -> f32 {
-    1.0
+    3.0
 }
 
 /// Opzioni dedicate alla gestione e visualizzazione degli avversari.

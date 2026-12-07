@@ -50,6 +50,30 @@ pub struct GroundVertex {
     pub uv: [f32; 2],
 }
 
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct StarVertex {
+    pub quad_uv: [f32; 2],
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct StarInstance {
+    pub pos_and_size: [f32; 4],
+    pub color: [f32; 4],
+}
+
+pub fn build_star_quad() -> ([StarVertex; 4], [u16; 6]) {
+    let verts = [
+        StarVertex { quad_uv: [-1.0, -1.0] },
+        StarVertex { quad_uv: [1.0, -1.0] },
+        StarVertex { quad_uv: [1.0, 1.0] },
+        StarVertex { quad_uv: [-1.0, 1.0] },
+    ];
+    let indices = [0, 1, 2, 0, 2, 3];
+    (verts, indices)
+}
+
 pub fn build_cube() -> (Vec<MeshVertex>, Vec<u16>) {
     // Scafo basso: larghezza/profondità ±1.0, altezza dimezzata ±0.5
     let hy = 0.5_f32;

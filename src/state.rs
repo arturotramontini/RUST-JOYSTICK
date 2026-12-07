@@ -57,6 +57,11 @@ pub const ENEMY_HIT_RADIUS: f32 = 0.95;
 pub const DOME_RADIUS_XZ: f32 = 50.0 * 0.90;
 pub const DOME_HEIGHT_Y: f32 = DOME_RADIUS_XZ * 0.65;
 
+// Sfera universo esterna: diametro base 200 m (doppio del piano quadrato 100×100 m -> raggio base 100 m)
+pub const UNIVERSE_BASE_RADIUS: f32 = 100.0;
+pub const UNIVERSE_STAR_COUNT: usize = 280;
+pub const MAX_UNIVERSE_STARS: usize = 512;
+
 pub const MIN_PITCH_RAD: f32 = -15.0 * std::f32::consts::PI / 180.0;
 pub const MAX_PITCH_RAD: f32 = 90.0 * std::f32::consts::PI / 180.0;
 pub const MIN_NOSE_PITCH_RAD: f32 = -20.0 * std::f32::consts::PI / 180.0;
@@ -564,6 +569,10 @@ pub struct SavedState {
     pub p1_sniffer: bool,
     #[serde(default)]
     pub p2_sniffer: bool,
+    #[serde(default)]
+    pub p1_auto_elevation: bool,
+    #[serde(default)]
+    pub p2_auto_elevation: bool,
     #[serde(default = "default_true")]
     pub sight_laser_on: bool,
     #[serde(default = "default_true")]
@@ -662,6 +671,10 @@ pub struct SavedState {
     pub paused: bool,
     #[serde(default)]
     pub enemy_options: EnemyOptions,
+    #[serde(default = "default_true")]
+    pub show_universe: bool,
+    #[serde(default)]
+    pub universe_stars: Vec<UniverseStar>,
 }
 
 impl SavedState {
@@ -669,12 +682,12 @@ impl SavedState {
     /// e dal pulsante "Simula primo avvio".
     pub fn first_launch_default() -> Self {
         Self {
-            player_pos: [0.0, PLAYER_HALF_HEIGHT * 3.6, 0.0],
-            player_facing_yaw: -6.82563,
-            player2_facing_yaw: -0.39318594,
-            camera_yaw: -0.7988736,
-            camera_pitch: 0.8601597,
-            camera_distance: 90.47695,
+            player_pos: [0.0, PLAYER_HALF_HEIGHT * 10.0, 0.0],
+            player_facing_yaw: -6.86993,
+            player2_facing_yaw: 0.22282268,
+            camera_yaw: -0.84317416,
+            camera_pitch: 0.64209145,
+            camera_distance: 33.73425,
             first_person: false,
             swap_sticks: false,
             invert_cannon_y: false,
@@ -690,6 +703,8 @@ impl SavedState {
             p2_auto: false,
             p1_sniffer: false,
             p2_sniffer: false,
+            p1_auto_elevation: false,
+            p2_auto_elevation: false,
             sight_laser_on: true,
             p2_sight_laser_on: true,
             p1_device: ControlDevice::Mouse,
@@ -701,16 +716,16 @@ impl SavedState {
             p1_multishot: 0,
             p2_multishot: 0,
             show_outer_dome: false,
-            show_barrier_dome: true,
+            show_barrier_dome: false,
             show_outer_wire: false,
             show_barrier_wire: true,
             cull_outer_wire_back: true,
             cull_barrier_wire_back: true,
-            ground_terrain: 3,
+            ground_terrain: 0,
             show_enemy_droplines: true,
             show_aim_arc_guides: true,
             depth_lighting_fog: true,
-            hide_scan_on_lock: false,
+            hide_scan_on_lock: true,
             show_scan_tunnel: false,
             show_scan_target_slice: false,
             audio_enabled: true,
@@ -724,23 +739,100 @@ impl SavedState {
             continuous_mode: false,
             match_total_enemies: 500,
             max_concurrent_enemies: 3,
-            enemy_speed_mult: 1.0,
+            enemy_speed_mult: 3.0,
             move_speed_pct: 100.0,
             rot_speed_pct: 100.0,
             mouse_sens_pct: 100.0,
             sphere_alpha_pct: 100.0,
             nose_alpha_pct: 100.0,
-            turret_scale: 3.6,
-            use_turret_mesh: default_use_turret_mesh(),
+            turret_scale: 10.0,
+            use_turret_mesh: true,
             gyro_aim: false,
             game_window_rect: None,
             hud_window_rect: None,
             saved_enemies: Vec::new(),
             enemies_spawned_total: 0,
             paused: false,
-            enemy_options: EnemyOptions::default(),
+            enemy_options: EnemyOptions {
+                show_turret_lines: false,
+                toxic_trails_enabled: false,
+                toxic_trails_max_emitters: 3,
+                use_scout_mesh: true,
+                scout_mesh_scale: 3.0,
+                use_striker_mesh: true,
+                striker_mesh_scale: 3.0,
+                use_heavy_mesh: true,
+                heavy_mesh_scale: 3.0,
+            },
+            show_universe: true,
+            universe_stars: Vec::new(),
         }
     }
+}
+
+fn default_star_brightness() -> f32 {
+    0.85
+}
+
+/// Stella puntiforme ancorata alla sfera universo in coordinate mondo (Nord = -Z, Est = +X, Alto = +Y).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UniverseStar {
+    pub dir: [f32; 3],
+    pub color: [f32; 3],
+    pub size: f32,
+    #[serde(default = "default_star_brightness")]
+    pub brightness: f32,
+}
+
+/// Genera un insieme rado e uniforme di stelle sull'intera sfera universo (bianche, gialle,
+/// arancioni, rosse, azzurro scuro) con orientamento coerente col Nord (-Z) del piano.
+pub fn generate_universe_stars(rng: &mut SimpleRng, count: usize) -> Vec<UniverseStar> {
+    let n = count.min(MAX_UNIVERSE_STARS);
+    let mut stars = Vec::with_capacity(n);
+    for _ in 0..n {
+        // Distribuzione uniforme sulla sfera (nessun addensamento ai poli)
+        let y = rng.range_f32(-1.0, 1.0);
+        let theta = rng.range_f32(0.0, std::f32::consts::TAU);
+        let r_xz = (1.0 - y * y).max(0.0).sqrt();
+        let dir = Vec3::new(r_xz * theta.cos(), y, r_xz * theta.sin()).normalize_or_zero();
+        let dir_arr = if dir.length_squared() > 0.5 {
+            dir.to_array()
+        } else {
+            [0.0, 1.0, 0.0]
+        };
+
+        // Colori in spazio lineare (per resa nitida su surface sRGB):
+        // bianco, giallo, arancione, rosso, azzurro scuro
+        let roll = rng.next_f32();
+        let color = if roll < 0.34 {
+            // Bianca
+            let w = rng.range_f32(0.88, 1.0);
+            [w, w * rng.range_f32(0.96, 1.0), 1.0]
+        } else if roll < 0.58 {
+            // Gialla
+            [1.0, rng.range_f32(0.68, 0.84), rng.range_f32(0.10, 0.22)]
+        } else if roll < 0.74 {
+            // Arancione
+            [rng.range_f32(0.92, 1.0), rng.range_f32(0.22, 0.34), rng.range_f32(0.02, 0.05)]
+        } else if roll < 0.87 {
+            // Rossa
+            [rng.range_f32(0.85, 1.0), rng.range_f32(0.05, 0.11), rng.range_f32(0.03, 0.07)]
+        } else {
+            // Azzurro scuro
+            [rng.range_f32(0.03, 0.07), rng.range_f32(0.13, 0.22), rng.range_f32(0.65, 0.86)]
+        };
+
+        // Puntini molto piccoli in raggio angolare (radianti) + lieve variazione di magnitudine
+        let size = rng.range_f32(0.0012, 0.0025);
+        let brightness = rng.range_f32(0.60, 1.0);
+        stars.push(UniverseStar {
+            dir: dir_arr,
+            color,
+            size,
+            brightness,
+        });
+    }
+    stars
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -760,6 +852,8 @@ pub struct SavedEnemy {
     pub weave_freq_v: f32,
     pub weave_amp_h: f32,
     pub weave_amp_v: f32,
+    #[serde(default)]
+    pub hp: u8,
 }
 
 impl SavedEnemy {
@@ -780,11 +874,18 @@ impl SavedEnemy {
             weave_freq_v: e.weave_freq_v,
             weave_amp_h: e.weave_amp_h,
             weave_amp_v: e.weave_amp_v,
+            hp: e.hp,
         }
     }
 
     pub fn into_enemy(self) -> Enemy {
         let pos = Vec3::from_array(self.pos);
+        let max_hp = self.kind.max_hp();
+        let hp = if self.hp == 0 {
+            max_hp
+        } else {
+            self.hp.min(max_hp)
+        };
         Enemy {
             id: self.id,
             kind: self.kind,
@@ -793,6 +894,8 @@ impl SavedEnemy {
             radius: self.radius,
             speed: self.speed,
             value: self.value,
+            hp,
+            hit_flash: 0.0,
             spin_yaw: self.spin_yaw,
             weave_time: self.weave_time,
             weave_phase_h: self.weave_phase_h,
@@ -1752,6 +1855,16 @@ impl EnemyKind {
     //
     //blk
     //--------------------------------------
+    /// Colpi a segno necessari per abbattere questa categoria:
+    /// Sonda = 1, Caccia = 2, Corazzato = 4.
+    pub fn max_hp(self) -> u8 {
+        match self {
+            EnemyKind::Scout => 1,
+            EnemyKind::Striker => 2,
+            EnemyKind::Heavy => 4,
+        }
+    }
+
     pub fn minimap_rgb(self) -> (u8, u8, u8) {
         match self {
             EnemyKind::Scout => (194, 77, 8),
@@ -1785,6 +1898,8 @@ pub struct Enemy {
     pub radius: f32,
     pub speed: f32,
     pub value: u32,
+    pub hp: u8,
+    pub hit_flash: f32,
     pub spin_yaw: f32,
     pub weave_time: f32,
     pub weave_phase_h: f32,
@@ -1950,6 +2065,8 @@ pub fn spawn_enemy_on_dome(rng: &mut SimpleRng, target_pos: Vec3, id: u64) -> En
         radius: kind.radius(),
         speed,
         value: kind.value(),
+        hp: kind.max_hp(),
+        hit_flash: 0.0,
         spin_yaw: rng.range_f32(0.0, std::f32::consts::TAU),
         weave_time: 0.0,
         weave_phase_h: rng.range_f32(0.0, std::f32::consts::TAU),
@@ -2038,6 +2155,52 @@ pub fn scan_pyramid_half_side(proj: f32, scan_scale: f32) -> f32 {
 //
 //blk
 //--------------------------------------
+/// Cerca istantaneamente un bersaglio nella fetta meridiana verticale (da orizzontale
+/// fino a `max_pitch`) allineata all'azimut/longitudine corrente `yaw` del cannone,
+/// usando la stessa semilarghezza laterale dell'area di intercettazione (`scan_scale`).
+pub fn find_enemy_on_meridian(
+    cannon_base: Vec3,
+    yaw: f32,
+    max_pitch: f32,
+    enemies: &[Enemy],
+    scan_scale: f32,
+    exclude_idx: Option<usize>,
+) -> Option<usize> {
+    let horiz_fwd = Vec3::new(yaw.sin(), 0.0, -yaw.cos());
+    let horiz_right = Vec3::new(yaw.cos(), 0.0, yaw.sin());
+    let mut best: Option<(usize, f32)> = None;
+
+    for (idx, enemy) in enemies.iter().enumerate() {
+        if Some(idx) == exclude_idx {
+            continue;
+        }
+        let v = enemy.pos - cannon_base;
+        let dist = v.length();
+        if dist <= 0.1 {
+            continue;
+        }
+        let fwd = v.x * horiz_fwd.x + v.z * horiz_fwd.z;
+        let near_zenith = v.y / dist > 0.96;
+        if fwd <= 0.05 && !near_zenith {
+            continue;
+        }
+        let pitch = (v.y / dist).clamp(-1.0, 1.0).asin();
+        if pitch < MIN_NOSE_PITCH_RAD || pitch > max_pitch {
+            continue;
+        }
+        let lat = (v.x * horiz_right.x + v.z * horiz_right.z).abs();
+        let eff_half = scan_pyramid_half_side(dist, scan_scale) + enemy.radius;
+        if lat <= eff_half {
+            let norm_lat = lat / eff_half.max(1e-4);
+            let score = norm_lat + dist * 0.001;
+            if best.map(|(_, bs)| score < bs).unwrap_or(true) {
+                best = Some((idx, score));
+            }
+        }
+    }
+    best.map(|(i, _)| i)
+}
+
 /// Restituisce uno score di centratura (`0.0` = centro perfetto, `<= 1.0` = dentro la piramide)
 /// se il nemico rientra nella sezione quadrata di intercettazione del cannone.
 pub fn enemy_lock_score(

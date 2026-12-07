@@ -10,8 +10,9 @@ use crate::enemies::{
 use crate::geometry::{
     build_cube, build_cylinder, build_dome_mesh, build_dot_sphere, build_enemy_cube,
     build_enemy_frustum, build_ground_grid, build_ground_plane, build_octahedron,
-    build_terrain_textures_128,
+    build_star_quad, build_terrain_textures_128,
     CameraUniform, CylinderInstance, GroundVertex, LineVertex, MeshVertex, SphereInstance,
+    StarInstance, StarVertex,
 };
 use crate::mesh_asset::{
     load_caccia_alieno_asset, load_cannone_asset, load_cannone_rinculo_asset,
@@ -21,7 +22,7 @@ use crate::mesh_asset::{
 use crate::state::{
     BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, MAX_AIM_GUIDE_VERTICES, MAX_ARROW_VERTICES,
     MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES, MAX_ENEMY_INSTANCES, MAX_HEX_FILL_VERTICES,
-    MAX_OUTLINE_VERTICES, MSAA_SAMPLE_COUNT,
+    MAX_OUTLINE_VERTICES, MAX_UNIVERSE_STARS, MSAA_SAMPLE_COUNT,
 };
 
 pub struct GpuState {
@@ -72,6 +73,15 @@ pub struct GpuState {
 
     pub dome_pipeline: wgpu::RenderPipeline,
     pub barrier_dome_pipeline: wgpu::RenderPipeline,
+    pub universe_sphere_pipeline: wgpu::RenderPipeline,
+    pub universe_star_pipeline: wgpu::RenderPipeline,
+    pub universe_sphere_vertex_buffer: wgpu::Buffer,
+    pub universe_sphere_index_buffer: wgpu::Buffer,
+    pub universe_sphere_index_count: u32,
+    pub universe_sphere_instance_buffer: wgpu::Buffer,
+    pub universe_star_vertex_buffer: wgpu::Buffer,
+    pub universe_star_index_buffer: wgpu::Buffer,
+    pub universe_star_instance_buffer: wgpu::Buffer,
     pub dome_vertex_buffer: wgpu::Buffer,
     pub dome_index_buffer: wgpu::Buffer,
     pub dome_index_count: u32,
@@ -567,6 +577,112 @@ impl GpuState {
                 cache: None,
             });
 
+        let universe_sphere_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("universe_sphere_pipeline"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_sphere"),
+                    buffers: &[
+                        wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<MeshVertex>() as wgpu::BufferAddress,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+                        },
+                        wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<SphereInstance>()
+                                as wgpu::BufferAddress,
+                            step_mode: wgpu::VertexStepMode::Instance,
+                            attributes: &wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32x4],
+                        },
+                    ],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_unlit_sky"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: config.format,
+                        blend: Some(wgpu::BlendState::REPLACE),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: false,
+                    depth_compare: wgpu::CompareFunction::Less,
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: MSAA_SAMPLE_COUNT,
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
+                multiview: None,
+                cache: None,
+            });
+
+        let universe_star_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("universe_star_pipeline"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_star"),
+                    buffers: &[
+                        wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<StarVertex>() as wgpu::BufferAddress,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![0 => Float32x2],
+                        },
+                        wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<StarInstance>()
+                                as wgpu::BufferAddress,
+                            step_mode: wgpu::VertexStepMode::Instance,
+                            attributes: &wgpu::vertex_attr_array![1 => Float32x4, 2 => Float32x4],
+                        },
+                    ],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_star"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: config.format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: false,
+                    depth_compare: wgpu::CompareFunction::Less,
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: MSAA_SAMPLE_COUNT,
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
+                multiview: None,
+                cache: None,
+            });
+
         let ground_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("ground_bgl"),
@@ -948,6 +1064,47 @@ impl GpuState {
             mapped_at_creation: false,
         });
 
+        // Sfera universo esterna (nera, vista dall'interno) + quad billboard per le stelle
+        let (uni_verts, uni_indices) = build_dot_sphere(20, 32);
+        let universe_sphere_index_count = uni_indices.len() as u32;
+        let universe_sphere_vertex_buffer =
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("universe_sphere_vb"),
+                contents: bytemuck::cast_slice(&uni_verts),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+        let universe_sphere_index_buffer =
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("universe_sphere_ib"),
+                contents: bytemuck::cast_slice(&uni_indices),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+        let universe_sphere_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("universe_sphere_instance"),
+            size: std::mem::size_of::<SphereInstance>() as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let (star_verts, star_indices) = build_star_quad();
+        let universe_star_vertex_buffer =
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("universe_star_vb"),
+                contents: bytemuck::cast_slice(&star_verts),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+        let universe_star_index_buffer =
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("universe_star_ib"),
+                contents: bytemuck::cast_slice(&star_indices),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+        let universe_star_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("universe_star_instances"),
+            size: (std::mem::size_of::<StarInstance>() * MAX_UNIVERSE_STARS) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
         let (efrustum_verts, efrustum_indices) = build_enemy_frustum();
         let enemy_frustum_index_count = efrustum_indices.len() as u32;
         let enemy_frustum_vertex_buffer =
@@ -1128,6 +1285,15 @@ impl GpuState {
             cylinder_instance_buffer,
             dome_pipeline,
             barrier_dome_pipeline,
+            universe_sphere_pipeline,
+            universe_star_pipeline,
+            universe_sphere_vertex_buffer,
+            universe_sphere_index_buffer,
+            universe_sphere_index_count,
+            universe_sphere_instance_buffer,
+            universe_star_vertex_buffer,
+            universe_star_index_buffer,
+            universe_star_instance_buffer,
             dome_vertex_buffer,
             dome_index_buffer,
             dome_index_count,

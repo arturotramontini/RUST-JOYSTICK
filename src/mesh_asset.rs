@@ -763,5 +763,137 @@ mod tests {
         let gpu_mesh =
             GpuTexturedMesh::from_asset(&device, &queue, &tex_bgl, "sonda_test", &asset, 32);
         assert_eq!(gpu_mesh.index_count, 282 * 3);
+
+        // Valida anche le pipeline della sfera universo e delle stelle billboard
+        let cam_only_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[&cam_bgl],
+            push_constant_ranges: &[],
+        });
+        let _star_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("test_universe_star_pipeline"),
+            layout: Some(&cam_only_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_star"),
+                buffers: &[
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<crate::geometry::StarVertex>()
+                            as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x2],
+                    },
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<crate::geometry::StarInstance>()
+                            as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &wgpu::vertex_attr_array![1 => Float32x4, 2 => Float32x4],
+                    },
+                ],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_star"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Bgra8UnormSrgb,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: 4,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview: None,
+            cache: None,
+        });
+    }
+
+    #[test]
+    fn universe_stars_generate_and_roundtrip_json() {
+        let mut rng = crate::state::SimpleRng::from_time();
+        let stars = crate::state::generate_universe_stars(&mut rng, crate::state::UNIVERSE_STAR_COUNT);
+        assert_eq!(stars.len(), crate::state::UNIVERSE_STAR_COUNT);
+        let mut north_count = 0usize;
+        let mut south_count = 0usize;
+        for s in &stars {
+            let d = Vec3::from(s.dir);
+            assert!((d.length() - 1.0).abs() < 1e-3, "direzione stella non unitaria");
+            if s.dir[2] < 0.0 {
+                north_count += 1;
+            } else {
+                south_count += 1;
+            }
+        }
+        assert!(north_count > 50 && south_count > 50, "distribuzione stelle sbilanciata");
+
+        let mut saved = crate::state::SavedState::first_launch_default();
+        saved.universe_stars = stars.clone();
+        let json = serde_json::to_string(&saved).expect("serializzazione SavedState fallita");
+        let parsed: crate::state::SavedState =
+            serde_json::from_str(&json).expect("deserializzazione SavedState fallita");
+        assert!(parsed.show_universe);
+        assert_eq!(parsed.universe_stars.len(), stars.len());
+        assert!((parsed.universe_stars[0].dir[0] - stars[0].dir[0]).abs() < 1e-6);
+    }
+
+    #[test]
+    fn meridian_auto_elevation_detects_target_across_vertical_arc() {
+        use crate::state::{find_enemy_on_meridian, Enemy, EnemyKind, PlayerState};
+
+        let make_enemy = |id: u64, pos: Vec3| Enemy {
+            id,
+            kind: EnemyKind::Scout,
+            pos,
+            vel: Vec3::ZERO,
+            radius: 0.4,
+            speed: 1.0,
+            value: 150,
+            hp: EnemyKind::Scout.max_hp(),
+            hit_flash: 0.0,
+            spin_yaw: 0.0,
+            weave_time: 0.0,
+            weave_phase_h: 0.0,
+            weave_phase_v: 0.0,
+            weave_freq_h: 0.0,
+            weave_freq_v: 0.0,
+            weave_amp_h: 0.0,
+            weave_amp_v: 0.0,
+            radar_blip_alpha: 0.0,
+            radar_blip_pos: pos,
+        };
+
+        let base = Vec3::new(0.0, 2.0, 0.0);
+        // Bersaglio ad alta quota esattamente a Nord (-Z, yaw = 0) e uno lateralmente a Est (+X)
+        let enemies = vec![
+            make_enemy(1, Vec3::new(25.0, 10.0, 0.0)), // Est: fuori dal meridiano Nord
+            make_enemy(2, Vec3::new(0.5, 22.0, -15.0)), // Nord, alzo ~53°: dentro il meridiano Nord
+        ];
+        // A yaw = 0 (Nord), anche se il cannone guarda orizzontale, trova subito il bersaglio #2 in alto
+        let hit_north = find_enemy_on_meridian(base, 0.0, PlayerState::max_pitch_for(1), &enemies, 1.0, None);
+        assert_eq!(hit_north, Some(1));
+        // A yaw = PI (Sud), nessun bersaglio sul meridiano Sud
+        let hit_south = find_enemy_on_meridian(base, std::f32::consts::PI, PlayerState::max_pitch_for(1), &enemies, 1.0, None);
+        assert_eq!(hit_south, None);
+
+        // Verifica colpi richiesti per abbattere ciascuna categoria
+        assert_eq!(EnemyKind::Scout.max_hp(), 1);
+        assert_eq!(EnemyKind::Striker.max_hp(), 2);
+        assert_eq!(EnemyKind::Heavy.max_hp(), 4);
     }
 }

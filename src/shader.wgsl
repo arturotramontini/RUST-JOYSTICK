@@ -432,3 +432,62 @@ fn fs_textured_mesh(in: TexturedMeshVertexOutput) -> @location(0) vec4<f32> {
         + vec3<f32>(0.45, 0.68, 0.88) * rim;
     return vec4<f32>(lit_rgb, alpha);
 }
+
+// --- Pipeline 6: Sfera universo nera (unlit, vista dall'interno) ---
+@fragment
+fn fs_unlit_sky(in: MeshVertexOutput) -> @location(0) vec4<f32> {
+    return in.color;
+}
+
+// --- Pipeline 7: Stelle puntiformi sulla sfera universo (billboard unlit senza nebbia) ---
+struct StarVertexInput {
+    @location(0) quad_uv: vec2<f32>,
+};
+
+struct StarInstanceInput {
+    @location(1) pos_and_size: vec4<f32>,
+    @location(2) color: vec4<f32>,
+};
+
+struct StarVertexOutput {
+    @builtin(position) clip_position: vec4<f32>,
+    @location(0) quad_uv: vec2<f32>,
+    @location(1) color: vec4<f32>,
+};
+
+@vertex
+fn vs_star(v: StarVertexInput, inst: StarInstanceInput) -> StarVertexOutput {
+    let star_pos = inst.pos_and_size.xyz;
+    let ang_size = inst.pos_and_size.w;
+    let to_cam = camera.camera_pos.xyz - star_pos;
+    let dist = max(length(to_cam), 0.1);
+    let fwd = to_cam / dist;
+
+    var up_ref = vec3<f32>(0.0, 1.0, 0.0);
+    if (abs(fwd.y) > 0.95) {
+        up_ref = vec3<f32>(0.0, 0.0, 1.0);
+    }
+    let right = normalize(cross(up_ref, fwd));
+    let up = cross(fwd, right);
+
+    let half_w = dist * ang_size;
+    let world_pos = star_pos + (right * v.quad_uv.x + up * v.quad_uv.y) * half_w;
+
+    var out: StarVertexOutput;
+    out.clip_position = camera.view_proj * vec4<f32>(world_pos, 1.0);
+    out.quad_uv = v.quad_uv;
+    out.color = inst.color;
+    return out;
+}
+
+@fragment
+fn fs_star(in: StarVertexOutput) -> @location(0) vec4<f32> {
+    let d = length(in.quad_uv);
+    if (d > 1.0) {
+        discard;
+    }
+    let core = smoothstep(1.0, 0.18, d);
+    let hot = smoothstep(0.50, 0.0, d);
+    let rgb = mix(in.color.rgb, vec3<f32>(1.0, 1.0, 1.0), hot * 0.25);
+    return vec4<f32>(rgb, core * in.color.a);
+}

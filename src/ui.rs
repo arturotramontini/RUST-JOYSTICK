@@ -20,6 +20,7 @@ pub struct UiActions {
     pub start_match_clicked: bool,
     pub stop_match_clicked: bool,
     pub toggle_pause_clicked: bool,
+    pub change_universe_clicked: bool,
     pub test_shot_sound: Option<EnemyKind>,
     pub test_barrier_sound: bool,
     pub test_laser_sound: Option<usize>,
@@ -41,6 +42,7 @@ pub struct UiStateMut<'a> {
     pub player_enabled: &'a mut [bool; 2],
     pub player_auto: &'a mut [bool; 2],
     pub player_sniffer: &'a mut [bool; 2],
+    pub player_auto_elevation: &'a mut [bool; 2],
     pub player_devices: &'a mut [ControlDevice; 2],
     pub player_sight_on: &'a mut [bool; 2],
     pub player_burst_count: &'a mut [u8; 2],
@@ -73,6 +75,7 @@ pub struct UiStateMut<'a> {
     pub show_arrow: &'a mut bool,
     pub show_outer_dome: &'a mut bool,
     pub show_barrier_dome: &'a mut bool,
+    pub show_universe: &'a mut bool,
     pub show_outer_wire: &'a mut bool,
     pub show_barrier_wire: &'a mut bool,
     pub cull_outer_wire_back: &'a mut bool,
@@ -446,6 +449,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     let my_enabled = &mut state.player_enabled[slot];
                     let my_auto = &mut state.player_auto[slot];
                     let my_sniffer = &mut state.player_sniffer[slot];
+                    let my_auto_elev = &mut state.player_auto_elevation[slot];
                     let my_dev = &mut state.player_devices[slot];
                     let my_sight = &mut state.player_sight_on[slot];
                     let my_burst = &mut state.player_burst_count[slot];
@@ -565,15 +569,23 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                             score, shots, kills, misses, eff_pct
                                         ));
                                         if let Some(e) = locked_e {
-                                            ui.label(
-                                                egui::RichText::new(format!(
-                                                    " LOCK: {} ({}) ",
+                                            let max_hp = e.kind.max_hp();
+                                            let lock_txt = if max_hp > 1 {
+                                                format!(
+                                                    " LOCK: {} ({}) [{}/{}] ",
                                                     e.kind.label(),
-                                                    e.value
-                                                ))
-                                                .strong()
-                                                .color(egui::Color32::BLACK)
-                                                .background_color(accent_col),
+                                                    e.value,
+                                                    e.hp,
+                                                    max_hp
+                                                )
+                                            } else {
+                                                format!(" LOCK: {} ({}) ", e.kind.label(), e.value)
+                                            };
+                                            ui.label(
+                                                egui::RichText::new(lock_txt)
+                                                    .strong()
+                                                    .color(egui::Color32::BLACK)
+                                                    .background_color(accent_col),
                                             );
                                         }
                                     });
@@ -587,6 +599,13 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                             };
                                             ui.checkbox(my_sniffer, sniffer_label);
                                         });
+                                        ui.add_enabled(
+                                            !*my_auto,
+                                            egui::Checkbox::new(
+                                                my_auto_elev,
+                                                "Alzo automatico (solo manuale)",
+                                            ),
+                                        );
                                         ui.horizontal(|ui| {
                                             ui.label("Colpi per sparo:");
                                             for n in 1_u8..=6 {
@@ -781,6 +800,12 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     ui.checkbox(state.show_barrier_dome, "Cupola protezione interna");
                 });
                 ui.horizontal(|ui| {
+                    ui.checkbox(state.show_universe, "Sfera universo");
+                    if ui.button("Cambio universo").clicked() {
+                        actions.change_universe_clicked = true;
+                    }
+                });
+                ui.horizontal(|ui| {
                     ui.add_enabled(
                         *state.show_outer_dome,
                         egui::Checkbox::new(state.show_outer_wire, "Fili cupola est."),
@@ -951,9 +976,9 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                         ui.heading("Nemici, Barriera e Partita");
                         ui.label("• Fino a 6 nemici attivi in ondate casuali (1–3 alla volta), più scuri vicino alla camera e più chiari lontano:");
-                        ui.label("  - Sonda (mesh 3D sonda_aliena, veloce): 150 pt");
-                        ui.label("  - Caccia (mesh 3D caccia_alieno, medio): 100 pt");
-                        ui.label("  - Corazzato (mesh 3D corazzato_alieno, lento): 200 pt");
+                        ui.label("  - Sonda (mesh 3D sonda_aliena, veloce, 1 colpo): 150 pt");
+                        ui.label("  - Caccia (mesh 3D caccia_alieno, medio, 2 colpi): 100 pt");
+                        ui.label("  - Corazzato (mesh 3D corazzato_alieno, lento, 4 colpi): 200 pt");
                         ui.label("• Cupola protezione interna (4.5 m): disintegra chi si avvicina troppo (mostra/nascondi in rosa dal pannello).");
                         ui.label("• Countdown (10–300 s): premi \"Avvia / Nuova partita\" per partire da zero; allo 00:00 appare il vincitore nella finestra 3D. \"Azzera punteggi\" (in FPS) azzera e riparte.");
                         ui.add_space(6.0);
