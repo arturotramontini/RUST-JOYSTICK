@@ -1,0 +1,79 @@
+{
+  "format_version": 1,
+  "name": "sonda_aliena",
+  "generator": "rust-texture v1.0.1",
+  "mesh_file": "mesh.obj",
+  "material_file": "material.mtl",
+  "texture_file": "texture.png",
+  "mesh_kind": "AlienProbe",
+  "segments": 6,
+  "mapping_mode": "UvAtlas",
+  "uv_origin": "bottom_left_obj",
+  "uv_scale": 1.0,
+  "uv_offset": [
+    0.0,
+    0.0
+  ],
+  "filter_mode": "Linear",
+  "wrap_mode": "Repeat",
+  "coordinate_system": {
+    "handedness": "right_handed",
+    "up": "+Y",
+    "forward": "+Z",
+    "unit": "meter"
+  },
+  "vertex_count": 581,
+  "triangle_count": 282,
+  "bounds": {
+    "min": [
+      -1.18,
+      -0.44,
+      -0.78
+    ],
+    "max": [
+      1.18,
+      0.52,
+      0.96
+    ],
+    "size": [
+      2.36,
+      0.96,
+      1.74
+    ]
+  },
+  "anchors": {
+    "pivot": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "muzzle": [
+      0.0,
+      0.02,
+      0.96
+    ],
+    "aim_dir": [
+      0.0,
+      0.0,
+      1.0
+    ]
+  },
+  "parts": [
+    {
+      "id": 0,
+      "name": "Scafo Stealth (Alto-SX)"
+    },
+    {
+      "id": 1,
+      "name": "Muso Sensori (Alto-DX)"
+    },
+    {
+      "id": 2,
+      "name": "Alette Corte (Basso-SX)"
+    },
+    {
+      "id": 3,
+      "name": "Cannoni & 3 Ugelli (Basso-DX)"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "format_version": 1,
+  "name": "caccia_alieno",
+  "generator": "rust-texture v1.0.1",
+  "mesh_file": "mesh.obj",
+  "material_file": "material.mtl",
+  "texture_file": "texture.png",
+  "mesh_kind": "AlienFighter",
+  "segments": 6,
+  "mapping_mode": "UvAtlas",
+  "uv_origin": "bottom_left_obj",
+  "uv_scale": 1.0,
+  "uv_offset": [
+    0.0,
+    0.0
+  ],
+  "filter_mode": "Linear",
+  "wrap_mode": "Repeat",
+  "coordinate_system": {
+    "handedness": "right_handed",
+    "up": "+Y",
+    "forward": "+Z",
+    "unit": "meter"
+  },
+  "vertex_count": 1088,
+  "triangle_count": 528,
+  "bounds": {
+    "min": [
+      -1.576,
+      -0.58,
+      -1.08
+    ],
+    "max": [
+      1.576,
+      0.5,
+      1.04
+    ],
+    "size": [
+      3.152,
+      1.0799999,
+      2.12
+    ]
+  },
+  "anchors": {
+    "pivot": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "muzzle": [
+      0.0,
+      0.02,
+      1.04
+    ],
+    "aim_dir": [
+      0.0,
+      0.0,
+      1.0
+    ]
+  },
+  "parts": [
+    {
+      "id": 0,
+      "name": "Scafo (Alto-SX)"
+    },
+    {
+      "id": 1,
+      "name": "Muso Sensori (Alto-DX)"
+    },
+    {
+      "id": 2,
+      "name": "Ali & Pod (Basso-SX)"
+    },
+    {
+      "id": 3,
+      "name": "Armi & Ugelli (Basso-DX)"
+    }
+  ]
+}

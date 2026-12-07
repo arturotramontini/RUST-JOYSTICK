@@ -104,6 +104,7 @@ pub struct UiStateMut<'a> {
     pub sphere_alpha_pct: &'a mut f32,
     pub nose_alpha_pct: &'a mut f32,
     pub turret_scale: &'a mut f32,
+    pub use_turret_mesh: &'a mut bool,
     pub last_save_status: &'a str,
 }
 
@@ -862,6 +863,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         .suffix("%")
                         .step_by(1.0),
                 );
+                ui.checkbox(state.use_turret_mesh, "Torretta e cannoni: mesh 3D");
                 ui.add(
                     egui::Slider::new(state.turret_scale, 1.0..=10.0)
                         .text("Torretta e cannone")
@@ -949,9 +951,9 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                         ui.heading("Nemici, Barriera e Partita");
                         ui.label("• Fino a 6 nemici attivi in ondate casuali (1–3 alla volta), più scuri vicino alla camera e più chiari lontano:");
-                        ui.label("  - Sonda (sfera arancione, veloce): 150 pt");
-                        ui.label("  - Caccia (ottaedro magenta, medio): 100 pt");
-                        ui.label("  - Corazzato (cubo indaco, lento): 200 pt");
+                        ui.label("  - Sonda (mesh 3D sonda_aliena, veloce): 150 pt");
+                        ui.label("  - Caccia (mesh 3D caccia_alieno, medio): 100 pt");
+                        ui.label("  - Corazzato (mesh 3D corazzato_alieno, lento): 200 pt");
                         ui.label("• Cupola protezione interna (4.5 m): disintegra chi si avvicina troppo (mostra/nascondi in rosa dal pannello).");
                         ui.label("• Countdown (10–300 s): premi \"Avvia / Nuova partita\" per partire da zero; allo 00:00 appare il vincitore nella finestra 3D. \"Azzera punteggi\" (in FPS) azzera e riparte.");
                         ui.add_space(6.0);

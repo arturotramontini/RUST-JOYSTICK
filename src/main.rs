@@ -2,6 +2,7 @@ mod audio;
 mod enemies;
 mod geometry;
 mod gpu;
+mod mesh_asset;
 mod state;
 mod ui;
 
@@ -35,7 +36,8 @@ use crate::state::{
     default_match_duration_secs,
     default_match_total_enemies, default_max_concurrent_enemies, default_multishot,
     default_p1_device, default_p1_shot_sound, default_p2_device, default_p2_shot_sound,
-    default_scan_scale, default_sphere_alpha_pct, default_turret_scale, enemy_lock_score,
+    default_scan_scale, default_sphere_alpha_pct, default_turret_scale, default_use_turret_mesh,
+    enemy_lock_score,
     find_locked_enemy_with_score,
     find_nearest_ahead_enemy, ray_hit_dome, segment_hits_sphere, smooth_axis,
     spawn_disintegration_burst, spawn_enemy_on_dome, state_json_path, step_toward_delta,
@@ -83,6 +85,7 @@ struct App {
     enemies_shot_down: u32,
     enemies_barrier_destroyed: u32,
     fire_cooldown: [f32; 2],
+    cannon_recoil_timer: [f32; 2],
     auto_fire_delay: [f32; 2],
     auto_sniffer_mult: [f32; 2],
     auto_prev_locked: [bool; 2],
@@ -164,6 +167,7 @@ struct App {
     sphere_alpha_pct: f32,
     nose_alpha_pct: f32,
     turret_scale: f32,
+    use_turret_mesh: bool,
     game_window_rect: Option<WindowRect>,
     hud_window_rect: Option<WindowRect>,
     last_save_status: String,
@@ -233,6 +237,7 @@ impl App {
             enemies_shot_down: 0,
             enemies_barrier_destroyed: 0,
             fire_cooldown: [0.0, 0.0],
+            cannon_recoil_timer: [0.0, 0.0],
             auto_fire_delay: [0.0, 0.0],
             auto_sniffer_mult: [0.25, 0.25],
             auto_prev_locked: [false, false],
@@ -314,6 +319,7 @@ impl App {
             sphere_alpha_pct: default_sphere_alpha_pct(),
             nose_alpha_pct: default_sphere_alpha_pct(),
             turret_scale: default_turret_scale(),
+            use_turret_mesh: default_use_turret_mesh(),
             game_window_rect: None,
             hud_window_rect: None,
             last_save_status,
@@ -346,8 +352,10 @@ impl App {
     //--------------------------------------
     fn apply_saved_state(&mut self, saved: SavedState, apply_window_rects: bool) {
         self.turret_scale = saved.turret_scale.clamp(1.0, 10.0);
+        self.use_turret_mesh = saved.use_turret_mesh;
         self.player = PlayerState::default();
         self.player.scale = self.turret_scale;
+        self.player.use_turret_mesh = self.use_turret_mesh;
         self.player.pos = Vec3::new(0.0, self.player.half_height(), 0.0);
         self.player.facing_yaw = saved.player_facing_yaw;
         self.player.cannon2_yaw = saved.player2_facing_yaw;
@@ -402,6 +410,12 @@ impl App {
         self.enemy_options = saved.enemy_options;
         self.enemy_options.toxic_trails_max_emitters =
             self.enemy_options.toxic_trails_max_emitters.clamp(1, 5);
+        self.enemy_options.scout_mesh_scale =
+            self.enemy_options.scout_mesh_scale.clamp(0.25, 3.0);
+        self.enemy_options.striker_mesh_scale =
+            self.enemy_options.striker_mesh_scale.clamp(0.25, 3.0);
+        self.enemy_options.heavy_mesh_scale =
+            self.enemy_options.heavy_mesh_scale.clamp(0.25, 3.0);
 
         self.depth_lighting_fog = saved.depth_lighting_fog;
         self.hide_scan_on_lock = saved.hide_scan_on_lock;
@@ -494,6 +508,7 @@ impl App {
         self.enemies_shot_down = 0;
         self.enemies_barrier_destroyed = 0;
         self.fire_cooldown = [0.0, 0.0];
+        self.cannon_recoil_timer = [0.0, 0.0];
         self.auto_fire_delay = [0.0, 0.0];
         self.auto_sniffer_mult = [0.25, 0.25];
         self.auto_prev_locked = [false, false];
@@ -656,6 +671,7 @@ impl App {
             sphere_alpha_pct: self.sphere_alpha_pct,
             nose_alpha_pct: self.nose_alpha_pct,
             turret_scale: self.turret_scale,
+            use_turret_mesh: self.use_turret_mesh,
             gyro_aim: self.gyro_aim,
             game_window_rect: self.game_window_rect,
             hud_window_rect: self.hud_window_rect,
@@ -665,6 +681,9 @@ impl App {
             enemy_options: {
                 let mut eo = self.enemy_options.clone();
                 eo.toxic_trails_max_emitters = eo.toxic_trails_max_emitters.clamp(1, 5);
+                eo.scout_mesh_scale = eo.scout_mesh_scale.clamp(0.25, 3.0);
+                eo.striker_mesh_scale = eo.striker_mesh_scale.clamp(0.25, 3.0);
+                eo.heavy_mesh_scale = eo.heavy_mesh_scale.clamp(0.25, 3.0);
                 eo
             },
         };
@@ -886,6 +905,9 @@ impl App {
         for cd in &mut self.fire_cooldown {
             *cd = (*cd - dt).max(0.0);
         }
+        for rt in &mut self.cannon_recoil_timer {
+            *rt = (*rt - dt).max(0.0);
+        }
         for d in &mut self.auto_fire_delay {
             *d = (*d - dt).max(0.0);
         }
@@ -1084,8 +1106,9 @@ impl App {
         ];
         self.prev_fire_requested = fire_requested;
 
-        // Personaggio sempre al centro (X=0, Z=0) e scala sincronizzata con lo slider
+        // Personaggio sempre al centro (X=0, Z=0) e scala/modalità mesh sincronizzate con la UI
         self.player.scale = self.turret_scale.clamp(1.0, 10.0);
+        self.player.use_turret_mesh = self.use_turret_mesh;
         self.player.pos.x = 0.0;
         self.player.pos.z = 0.0;
         self.player.move_accel_mult = 1.0;
@@ -1676,6 +1699,8 @@ impl App {
                     length: 1.35,
                     ttl: 4.5,
                 });
+                // Mostra brevemente la mesh `cannone_rinculo` (canna arretrata + fiamma laser)
+                self.cannon_recoil_timer[slot] = 0.065;
                 if self.match_phase != MatchPhase::Finished {
                     self.player_shots_fired[slot] += 1;
                 }
@@ -1978,6 +2003,9 @@ impl App {
             color: [0.95, 0.78, 0.25, 1.0],
             yaw_and_pad: [0.0, 0.0, 0.0, 0.0],
         }];
+        let mut turret_mesh_instances: Vec<SphereInstance> = Vec::with_capacity(2);
+        let mut cannon_mesh_instances: Vec<SphereInstance> = Vec::with_capacity(4);
+        let mut cannon_recoil_mesh_instances: Vec<SphereInstance> = Vec::with_capacity(4);
         let mut cyl_instances = Vec::new();
         let active_slots = [
             self.player_enabled[0]
@@ -1989,82 +2017,115 @@ impl App {
         let mut arrow_verts = Vec::new();
         let mut outline_verts = Vec::new();
         if !self.camera.first_person {
-            let sphere_alpha = (self.sphere_alpha_pct / 100.0).clamp(0.0, 1.0);
-            if sphere_alpha > 0.001 {
-                instances.push(SphereInstance {
-                    pos_and_radius: [
-                        self.player.pos.x,
-                        self.player.pos.y,
-                        self.player.pos.z,
-                        self.player.radius(),
-                    ],
-                    color: [0.15, 0.85, 0.95, sphere_alpha],
-                    yaw_and_pad: [0.0, 0.0, 0.0, 0.0],
-                });
-            }
-            let nose_radius = self.player.nose_radius();
-            let front_len = self.player.nose_front_len();
-            let rear_overhang = 0.04_f32 * self.player.scale;
-            let cone_len = front_len * 0.2;
             let nose_alpha = (self.nose_alpha_pct / 100.0).clamp(0.1, 1.0);
-
-            let mut cannon_geoms: Vec<(Vec3, Vec3, Vec3)> = Vec::with_capacity(2);
-            let mut slot_geoms: [Option<(Vec3, Vec3, Vec3)>; 2] = [None, None];
-            for (slot, geom_slot) in slot_geoms.iter_mut().enumerate() {
-                if !self.player_enabled[slot] {
-                    continue;
+            if self.use_turret_mesh {
+                let mesh_scale = self.player.turret_mesh_scale();
+                let ground_origin = self.player.turret_ground_origin();
+                turret_mesh_instances.push(SphereInstance {
+                    pos_and_radius: [ground_origin.x, ground_origin.y, ground_origin.z, mesh_scale],
+                    color: [1.0, 1.0, 1.0, 1.0],
+                    yaw_and_pad: [0.0, 0.0, 2.0, 0.0],
+                });
+                for slot in 0..2 {
+                    if !self.player_enabled[slot] {
+                        continue;
+                    }
+                    let base = self.player.cannon_base(slot);
+                    let is_recoiling = self.cannon_recoil_timer[slot] > 0.0;
+                    let inst = SphereInstance {
+                        pos_and_radius: [base.x, base.y, base.z, mesh_scale],
+                        color: [1.0, 1.0, 1.0, nose_alpha],
+                        yaw_and_pad: [
+                            self.player.cannon_yaw(slot),
+                            0.0,
+                            if is_recoiling { 3.0 } else { 2.0 },
+                            self.player.cannon_pitch(slot),
+                        ],
+                    };
+                    if is_recoiling {
+                        cannon_recoil_mesh_instances.push(inst);
+                    } else {
+                        cannon_mesh_instances.push(inst);
+                    }
                 }
-                let dir = self.player.cannon_dir(slot);
-                let base = self.player.cannon_base(slot);
-                let start = base - dir * (self.player.radius() + rear_overhang);
-                let body_end = base + dir * (front_len - cone_len);
-                let tip = base + dir * front_len;
-                *geom_slot = Some((start, body_end, tip));
-                cannon_geoms.push((start, body_end, tip));
-            }
+            } else {
+                let sphere_alpha = (self.sphere_alpha_pct / 100.0).clamp(0.0, 1.0);
+                if sphere_alpha > 0.001 {
+                    instances.push(SphereInstance {
+                        pos_and_radius: [
+                            self.player.pos.x,
+                            self.player.pos.y,
+                            self.player.pos.z,
+                            self.player.radius(),
+                        ],
+                        color: [0.15, 0.85, 0.95, sphere_alpha],
+                        yaw_and_pad: [0.0, 0.0, 0.0, 0.0],
+                    });
+                }
+                let nose_radius = self.player.nose_radius();
+                let front_len = self.player.nose_front_len();
+                let rear_overhang = 0.04_f32 * self.player.scale;
+                let cone_len = front_len * 0.2;
 
-            // Corpi aperti dei soli cannoni abilitati
-            if let Some((s0, b0, _)) = slot_geoms[0] {
-                cyl_instances.push(CylinderInstance {
-                    start_and_radius: [s0.x, s0.y, s0.z, nose_radius],
-                    end_and_pad: [b0.x, b0.y, b0.z, nose_radius],
-                    color: [1.0, 0.45, 0.15, nose_alpha],
-                });
-            }
-            if let Some((s1, b1, _)) = slot_geoms[1] {
-                cyl_instances.push(CylinderInstance {
-                    start_and_radius: [s1.x, s1.y, s1.z, -nose_radius],
-                    end_and_pad: [b1.x, b1.y, b1.z, nose_radius],
-                    color: [0.16, 0.72, 0.94, nose_alpha],
-                });
-            }
-            open_cyl_count = cyl_instances.len();
+                let mut cannon_geoms: Vec<(Vec3, Vec3, Vec3)> = Vec::with_capacity(2);
+                let mut slot_geoms: [Option<(Vec3, Vec3, Vec3)>; 2] = [None, None];
+                for (slot, geom_slot) in slot_geoms.iter_mut().enumerate() {
+                    if !self.player_enabled[slot] {
+                        continue;
+                    }
+                    let dir = self.player.cannon_dir(slot);
+                    let base = self.player.cannon_base(slot);
+                    let start = base - dir * (self.player.radius() + rear_overhang);
+                    let body_end = base + dir * (front_len - cone_len);
+                    let tip = base + dir * front_len;
+                    *geom_slot = Some((start, body_end, tip));
+                    cannon_geoms.push((start, body_end, tip));
+                }
 
-            // Punte chiuse dei soli cannoni abilitati + tubo verticale fino al cannone più alto attivo
-            if let Some((_, b0, t0)) = slot_geoms[0] {
-                cyl_instances.push(CylinderInstance {
-                    start_and_radius: [b0.x, b0.y, b0.z, nose_radius],
-                    end_and_pad: [t0.x, t0.y, t0.z, nose_radius * 0.45],
-                    color: [0.18, 0.20, 0.24, nose_alpha],
-                });
-            }
-            if let Some((_, b1, t1)) = slot_geoms[1] {
-                cyl_instances.push(CylinderInstance {
-                    start_and_radius: [b1.x, b1.y, b1.z, -nose_radius],
-                    end_and_pad: [t1.x, t1.y, t1.z, nose_radius * 0.45],
-                    color: [0.16, 0.24, 0.34, nose_alpha],
-                });
-            }
-            if self.player_enabled[0] || self.player_enabled[1] {
-                let mast_r = MAST_RADIUS * self.player.scale;
-                let mast_bot = self.player.pos;
-                let top_slot = if self.player_enabled[1] { 1 } else { 0 };
-                let mast_top = self.player.mast_top_for(top_slot);
-                cyl_instances.push(CylinderInstance {
-                    start_and_radius: [mast_bot.x, mast_bot.y, mast_bot.z, -mast_r],
-                    end_and_pad: [mast_top.x, mast_top.y, mast_top.z, mast_r],
-                    color: [0.46, 0.52, 0.60, 1.0],
-                });
+                // Corpi aperti dei soli cannoni abilitati
+                if let Some((s0, b0, _)) = slot_geoms[0] {
+                    cyl_instances.push(CylinderInstance {
+                        start_and_radius: [s0.x, s0.y, s0.z, nose_radius],
+                        end_and_pad: [b0.x, b0.y, b0.z, nose_radius],
+                        color: [1.0, 0.45, 0.15, nose_alpha],
+                    });
+                }
+                if let Some((s1, b1, _)) = slot_geoms[1] {
+                    cyl_instances.push(CylinderInstance {
+                        start_and_radius: [s1.x, s1.y, s1.z, -nose_radius],
+                        end_and_pad: [b1.x, b1.y, b1.z, nose_radius],
+                        color: [0.16, 0.72, 0.94, nose_alpha],
+                    });
+                }
+                open_cyl_count = cyl_instances.len();
+
+                // Punte chiuse dei soli cannoni abilitati + tubo verticale fino al cannone più alto attivo
+                if let Some((_, b0, t0)) = slot_geoms[0] {
+                    cyl_instances.push(CylinderInstance {
+                        start_and_radius: [b0.x, b0.y, b0.z, nose_radius],
+                        end_and_pad: [t0.x, t0.y, t0.z, nose_radius * 0.45],
+                        color: [0.18, 0.20, 0.24, nose_alpha],
+                    });
+                }
+                if let Some((_, b1, t1)) = slot_geoms[1] {
+                    cyl_instances.push(CylinderInstance {
+                        start_and_radius: [b1.x, b1.y, b1.z, -nose_radius],
+                        end_and_pad: [t1.x, t1.y, t1.z, nose_radius * 0.45],
+                        color: [0.16, 0.24, 0.34, nose_alpha],
+                    });
+                }
+                if self.player_enabled[0] || self.player_enabled[1] {
+                    let mast_r = MAST_RADIUS * self.player.scale;
+                    let mast_bot = self.player.pos;
+                    let top_slot = if self.player_enabled[1] { 1 } else { 0 };
+                    let mast_top = self.player.mast_top_for(top_slot);
+                    cyl_instances.push(CylinderInstance {
+                        start_and_radius: [mast_bot.x, mast_bot.y, mast_bot.z, -mast_r],
+                        end_and_pad: [mast_top.x, mast_top.y, mast_top.z, mast_r],
+                        color: [0.46, 0.52, 0.60, 1.0],
+                    });
+                }
+                outline_verts = build_body_outlines(&self.player, &cannon_geoms, nose_radius);
             }
 
             arrow_verts = build_direction_arrow(
@@ -2080,7 +2141,27 @@ impl App {
                     bytemuck::cast_slice(&arrow_verts),
                 );
             }
-            outline_verts = build_body_outlines(&self.player, &cannon_geoms, nose_radius);
+        }
+        if !turret_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.turret_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&turret_mesh_instances),
+            );
+        }
+        if !cannon_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.cannon_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&cannon_mesh_instances),
+            );
+        }
+        if !cannon_recoil_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.cannon_recoil_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&cannon_recoil_mesh_instances),
+            );
         }
 
         let mut aim_guide_verts: Vec<LineVertex> = Vec::with_capacity(MAX_AIM_GUIDE_VERTICES);
@@ -2576,7 +2657,13 @@ impl App {
             }
         }
 
-        // Nemici attivi (3 categorie/forme: tronco di piramide Sonda, ottaedro Caccia, cubo Corazzato)
+        // Nemici attivi (3 categorie: mesh 3D Sonda/Caccia/Corazzato o forme geometriche classiche)
+        let mut scout_mesh_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_ENEMY_INSTANCES);
+        let mut striker_mesh_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_ENEMY_INSTANCES);
+        let mut heavy_mesh_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_ENEMY_INSTANCES);
         let mut enemy_frustum_instances: Vec<SphereInstance> =
             Vec::with_capacity(MAX_ENEMY_INSTANCES);
         let mut enemy_octa_instances: Vec<SphereInstance> =
@@ -2720,11 +2807,20 @@ impl App {
             }
             match enemy.kind {
                 EnemyKind::Scout => {
-                    if enemy_frustum_instances.len() < MAX_ENEMY_INSTANCES {
-                        // Tronco di piramide con la punta sempre rivolta verso la torretta
-                        let to_turret = (turret_center - enemy.pos).normalize_or_zero();
-                        let yaw = to_turret.x.atan2(-to_turret.z);
-                        let pitch = to_turret.y.clamp(-1.0, 1.0).asin();
+                    // Sonda sempre rivolta con il muso verso la torretta
+                    let to_turret = (turret_center - enemy.pos).normalize_or_zero();
+                    let yaw = to_turret.x.atan2(-to_turret.z);
+                    let pitch = to_turret.y.clamp(-1.0, 1.0).asin();
+                    if self.enemy_options.use_scout_mesh {
+                        if scout_mesh_instances.len() < MAX_ENEMY_INSTANCES {
+                            let scale = r * self.enemy_options.scout_mesh_scale.clamp(0.25, 3.0);
+                            scout_mesh_instances.push(SphereInstance {
+                                pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, scale],
+                                color: [1.0, 1.0, 1.0, 1.0],
+                                yaw_and_pad: [yaw, 0.0, fixed_mode, pitch],
+                            });
+                        }
+                    } else if enemy_frustum_instances.len() < MAX_ENEMY_INSTANCES {
                         enemy_frustum_instances.push(SphereInstance {
                             pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, r],
                             color: col,
@@ -2733,7 +2829,20 @@ impl App {
                     }
                 }
                 EnemyKind::Striker => {
-                    if enemy_octa_instances.len() < MAX_ENEMY_INSTANCES {
+                    if self.enemy_options.use_striker_mesh {
+                        if striker_mesh_instances.len() < MAX_ENEMY_INSTANCES {
+                            // Caccia alieno con il muso rivolto verso la torretta
+                            let to_turret = (turret_center - enemy.pos).normalize_or_zero();
+                            let yaw = to_turret.x.atan2(-to_turret.z);
+                            let pitch = to_turret.y.clamp(-1.0, 1.0).asin();
+                            let scale = r * self.enemy_options.striker_mesh_scale.clamp(0.25, 3.0);
+                            striker_mesh_instances.push(SphereInstance {
+                                pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, scale],
+                                color: [1.0, 1.0, 1.0, 1.0],
+                                yaw_and_pad: [yaw, 0.0, fixed_mode, pitch],
+                            });
+                        }
+                    } else if enemy_octa_instances.len() < MAX_ENEMY_INSTANCES {
                         enemy_octa_instances.push(SphereInstance {
                             pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, r],
                             color: col,
@@ -2742,7 +2851,25 @@ impl App {
                     }
                 }
                 EnemyKind::Heavy => {
-                    if enemy_cube_instances.len() < MAX_ENEMY_INSTANCES {
+                    if self.enemy_options.use_heavy_mesh {
+                        if heavy_mesh_instances.len() < MAX_ENEMY_INSTANCES {
+                            // Corazzato alieno con la prua rivolta verso la torretta (6 ugelli a poppa)
+                            let to_turret = (turret_center - enemy.pos).normalize_or_zero();
+                            let yaw = to_turret.x.atan2(-to_turret.z);
+                            let pitch = to_turret.y.clamp(-1.0, 1.0).asin();
+                            let scale = r * self.enemy_options.heavy_mesh_scale.clamp(0.25, 3.0);
+                            let tint = if is_carrier {
+                                [1.15, 1.45, 0.45, 1.0]
+                            } else {
+                                [1.0, 1.0, 1.0, 1.0]
+                            };
+                            heavy_mesh_instances.push(SphereInstance {
+                                pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, scale],
+                                color: tint,
+                                yaw_and_pad: [yaw, 0.0, fixed_mode, pitch],
+                            });
+                        }
+                    } else if enemy_cube_instances.len() < MAX_ENEMY_INSTANCES {
                         enemy_cube_instances.push(SphereInstance {
                             pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, r],
                             color: col,
@@ -2766,6 +2893,27 @@ impl App {
                 &gpu.hex_fill_vertex_buffer,
                 0,
                 bytemuck::cast_slice(&hex_fill_verts),
+            );
+        }
+        if !scout_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.scout_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&scout_mesh_instances),
+            );
+        }
+        if !striker_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.striker_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&striker_mesh_instances),
+            );
+        }
+        if !heavy_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.heavy_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&heavy_mesh_instances),
             );
         }
         if !enemy_frustum_instances.is_empty() {
@@ -3026,6 +3174,7 @@ impl App {
                 sphere_alpha_pct: &mut self.sphere_alpha_pct,
                 nose_alpha_pct: &mut self.nose_alpha_pct,
                 turret_scale: &mut self.turret_scale,
+                use_turret_mesh: &mut self.use_turret_mesh,
                 last_save_status: &self.last_save_status,
             };
             let prev_continuous = *ui_state.continuous_mode;
@@ -3264,6 +3413,56 @@ impl App {
                 }
             }
 
+            // 3b. Torretta e cannoni 3D texturizzati (RUST-TEXTURE)
+            if !turret_mesh_instances.is_empty() {
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &gpu.turret_mesh.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.turret_mesh.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.turret_mesh.instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.turret_mesh.index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint32,
+                );
+                pass.draw_indexed(
+                    0..gpu.turret_mesh.index_count,
+                    0,
+                    0..turret_mesh_instances.len() as u32,
+                );
+            }
+            if !cannon_mesh_instances.is_empty() {
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &gpu.cannon_mesh.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.cannon_mesh.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.cannon_mesh.instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.cannon_mesh.index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint32,
+                );
+                pass.draw_indexed(
+                    0..gpu.cannon_mesh.index_count,
+                    0,
+                    0..cannon_mesh_instances.len() as u32,
+                );
+            }
+            if !cannon_recoil_mesh_instances.is_empty() {
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &gpu.cannon_recoil_mesh.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.cannon_recoil_mesh.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.cannon_recoil_mesh.instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.cannon_recoil_mesh.index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint32,
+                );
+                pass.draw_indexed(
+                    0..gpu.cannon_recoil_mesh.index_count,
+                    0,
+                    0..cannon_recoil_mesh_instances.len() as u32,
+                );
+            }
+
             // 4. Scafo cubo (con alpha blending) e marker origine
             pass.set_pipeline(&gpu.sphere_pipeline);
             pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
@@ -3331,6 +3530,54 @@ impl App {
                 pass.set_vertex_buffer(1, gpu.dot_instance_buffer.slice(..));
                 pass.set_index_buffer(gpu.dot_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
                 pass.draw_indexed(0..gpu.dot_index_count, 0, 0..dot_instances.len() as u32);
+            }
+            if !scout_mesh_instances.is_empty() {
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &gpu.scout_mesh.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.scout_mesh.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.scout_mesh.instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.scout_mesh.index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint32,
+                );
+                pass.draw_indexed(
+                    0..gpu.scout_mesh.index_count,
+                    0,
+                    0..scout_mesh_instances.len() as u32,
+                );
+            }
+            if !striker_mesh_instances.is_empty() {
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &gpu.striker_mesh.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.striker_mesh.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.striker_mesh.instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.striker_mesh.index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint32,
+                );
+                pass.draw_indexed(
+                    0..gpu.striker_mesh.index_count,
+                    0,
+                    0..striker_mesh_instances.len() as u32,
+                );
+            }
+            if !heavy_mesh_instances.is_empty() {
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &gpu.heavy_mesh.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.heavy_mesh.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.heavy_mesh.instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.heavy_mesh.index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint32,
+                );
+                pass.draw_indexed(
+                    0..gpu.heavy_mesh.index_count,
+                    0,
+                    0..heavy_mesh_instances.len() as u32,
+                );
             }
             if !enemy_frustum_instances.is_empty() {
                 pass.set_pipeline(&gpu.sphere_pipeline);

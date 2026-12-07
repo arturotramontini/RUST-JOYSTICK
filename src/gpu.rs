@@ -13,6 +13,11 @@ use crate::geometry::{
     build_terrain_textures_128,
     CameraUniform, CylinderInstance, GroundVertex, LineVertex, MeshVertex, SphereInstance,
 };
+use crate::mesh_asset::{
+    load_caccia_alieno_asset, load_cannone_asset, load_cannone_rinculo_asset,
+    load_corazzato_alieno_asset, load_sonda_aliena_asset, load_torretta_asset, GpuTexturedMesh,
+    TexturedMeshVertex,
+};
 use crate::state::{
     BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, MAX_AIM_GUIDE_VERTICES, MAX_ARROW_VERTICES,
     MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES, MAX_ENEMY_INSTANCES, MAX_HEX_FILL_VERTICES,
@@ -52,6 +57,7 @@ pub struct GpuState {
     pub hex_fill_vertex_buffer: wgpu::Buffer,
 
     pub sphere_pipeline: wgpu::RenderPipeline,
+    pub textured_mesh_pipeline: wgpu::RenderPipeline,
     pub sphere_vertex_buffer: wgpu::Buffer,
     pub sphere_index_buffer: wgpu::Buffer,
     pub sphere_index_count: u32,
@@ -89,6 +95,12 @@ pub struct GpuState {
     pub enemy_frustum_index_buffer: wgpu::Buffer,
     pub enemy_frustum_index_count: u32,
     pub enemy_frustum_instance_buffer: wgpu::Buffer,
+    pub scout_mesh: GpuTexturedMesh,
+    pub striker_mesh: GpuTexturedMesh,
+    pub heavy_mesh: GpuTexturedMesh,
+    pub turret_mesh: GpuTexturedMesh,
+    pub cannon_mesh: GpuTexturedMesh,
+    pub cannon_recoil_mesh: GpuTexturedMesh,
     pub enemy_octa_vertex_buffer: wgpu::Buffer,
     pub enemy_octa_index_buffer: wgpu::Buffer,
     pub enemy_octa_index_count: u32,
@@ -623,6 +635,63 @@ impl GpuState {
             cache: None,
         });
 
+        let textured_mesh_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("textured_mesh_pipeline"),
+                layout: Some(&ground_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_textured_mesh"),
+                    buffers: &[
+                        wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<TexturedMeshVertex>()
+                                as wgpu::BufferAddress,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![
+                                0 => Float32x3,
+                                1 => Float32x3,
+                                2 => Float32x2
+                            ],
+                        },
+                        wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<SphereInstance>()
+                                as wgpu::BufferAddress,
+                            step_mode: wgpu::VertexStepMode::Instance,
+                            attributes: &wgpu::vertex_attr_array![
+                                3 => Float32x4,
+                                4 => Float32x4,
+                                5 => Float32x4
+                            ],
+                        },
+                    ],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_textured_mesh"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: config.format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: Some(wgpu::Face::Back),
+                    ..Default::default()
+                },
+                depth_stencil: depth_stencil.clone(),
+                multisample: wgpu::MultisampleState {
+                    count: MSAA_SAMPLE_COUNT,
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
+                multiview: None,
+                cache: None,
+            });
+
         let ground_verts = build_ground_plane(50.0, 20.0);
         let ground_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("ground_vb"),
@@ -900,6 +969,66 @@ impl GpuState {
             mapped_at_creation: false,
         });
 
+        let scout_asset = load_sonda_aliena_asset();
+        let scout_mesh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "sonda_aliena",
+            &scout_asset,
+            MAX_ENEMY_INSTANCES,
+        );
+
+        let striker_asset = load_caccia_alieno_asset();
+        let striker_mesh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "caccia_alieno",
+            &striker_asset,
+            MAX_ENEMY_INSTANCES,
+        );
+
+        let heavy_asset = load_corazzato_alieno_asset();
+        let heavy_mesh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "corazzato_alieno",
+            &heavy_asset,
+            MAX_ENEMY_INSTANCES,
+        );
+
+        let turret_asset = load_torretta_asset();
+        let turret_mesh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "torretta",
+            &turret_asset,
+            2,
+        );
+
+        let cannon_asset = load_cannone_asset();
+        let cannon_mesh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "cannone",
+            &cannon_asset,
+            4,
+        );
+
+        let cannon_recoil_asset = load_cannone_rinculo_asset();
+        let cannon_recoil_mesh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "cannone_rinculo",
+            &cannon_recoil_asset,
+            4,
+        );
+
         let (octa_verts, octa_indices) = build_octahedron();
         let enemy_octa_index_count = octa_indices.len() as u32;
         let enemy_octa_vertex_buffer =
@@ -986,6 +1115,7 @@ impl GpuState {
             outline_vertex_buffer,
             hex_fill_vertex_buffer,
             sphere_pipeline,
+            textured_mesh_pipeline,
             sphere_vertex_buffer,
             sphere_index_buffer,
             sphere_index_count,
@@ -1018,6 +1148,12 @@ impl GpuState {
             enemy_frustum_index_buffer,
             enemy_frustum_index_count,
             enemy_frustum_instance_buffer,
+            scout_mesh,
+            striker_mesh,
+            heavy_mesh,
+            turret_mesh,
+            cannon_mesh,
+            cannon_recoil_mesh,
             enemy_octa_vertex_buffer,
             enemy_octa_index_buffer,
             enemy_octa_index_count,

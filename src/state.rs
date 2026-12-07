@@ -20,6 +20,11 @@ pub const NOSE_BASE_OFFSET_Y: f32 =
     (PLAYER_HALF_HEIGHT + NOSE_RADIUS * std::f32::consts::FRAC_1_SQRT_2 + 0.008) * 1.40;
 pub const CANNON_SPACING_Y: f32 = 0.35 * 1.40; // Distanza verticale tra cannone 1 (sotto) e 2 (sopra) a scala 1x (+40%)
 pub const MAST_RADIUS: f32 = 0.024;
+// Costanti di aggancio delle mesh 3D `torretta` e `cannone` esportate da RUST-TEXTURE
+pub const TURRET_MESH_UNIT_SCALE: f32 = 0.18; // a scala slider 3.6x -> ~0.65 (altezza ~2.83 m, base ~1.63 m)
+pub const TURRET_MOUNT_LOW_Y: f32 = 1.65; // collare 360° inferiore in torretta/object.json
+pub const TURRET_MOUNT_HIGH_Y: f32 = 4.35; // collare 360° superiore in torretta/object.json
+pub const CANNON_MUZZLE_Z: f32 = 2.06; // distanza pivot -> volata in cannone/object.json
 pub const MIN_ZOOM_DIST: f32 = 0.5;
 pub const MAX_ZOOM_DIST: f32 = 130.0;
 pub const EYE_HEIGHT: f32 = 1.65;
@@ -195,6 +200,10 @@ pub fn default_sphere_alpha_pct() -> f32 {
 //--------------------------------------
 pub fn default_turret_scale() -> f32 {
     3.6
+}
+
+pub fn default_use_turret_mesh() -> bool {
+    true
 }
 
 //--------------------------------------
@@ -637,6 +646,8 @@ pub struct SavedState {
     pub nose_alpha_pct: f32,
     #[serde(default = "default_turret_scale")]
     pub turret_scale: f32,
+    #[serde(default = "default_use_turret_mesh")]
+    pub use_turret_mesh: bool,
     #[serde(default)]
     pub gyro_aim: bool,
     #[serde(default)]
@@ -720,6 +731,7 @@ impl SavedState {
             sphere_alpha_pct: 100.0,
             nose_alpha_pct: 100.0,
             turret_scale: 3.6,
+            use_turret_mesh: default_use_turret_mesh(),
             gyro_aim: false,
             game_window_rect: None,
             hud_window_rect: None,
@@ -910,6 +922,7 @@ pub struct PlayerState {
     pub cannon2_pitch: f32,
     pub move_accel_mult: f32,
     pub scale: f32,
+    pub use_turret_mesh: bool,
 }
 
 impl Default for PlayerState {
@@ -924,6 +937,7 @@ impl Default for PlayerState {
             cannon2_pitch: 0.0,
             move_accel_mult: 1.0,
             scale: 1.0,
+            use_turret_mesh: default_use_turret_mesh(),
         }
     }
 }
@@ -1001,8 +1015,20 @@ impl PlayerState {
     //
     //blk
     //--------------------------------------
+    pub fn turret_ground_origin(&self) -> Vec3 {
+        self.pos - Vec3::Y * self.half_height()
+    }
+
+    pub fn turret_mesh_scale(&self) -> f32 {
+        TURRET_MESH_UNIT_SCALE * self.scale
+    }
+
     pub fn nose_front_len(&self) -> f32 {
-        (PLAYER_RADIUS + NOSE_PROTRUSION) * self.scale
+        if self.use_turret_mesh {
+            CANNON_MUZZLE_Z * self.turret_mesh_scale()
+        } else {
+            (PLAYER_RADIUS + NOSE_PROTRUSION) * self.scale
+        }
     }
 
     //--------------------------------------
@@ -1141,8 +1167,17 @@ impl PlayerState {
     //blk
     //--------------------------------------
     pub fn cannon_base(&self, slot: usize) -> Vec3 {
-        let extra_y = if slot == 0 { 0.0 } else { CANNON_SPACING_Y };
-        self.pos + Vec3::Y * ((NOSE_BASE_OFFSET_Y + extra_y) * self.scale)
+        if self.use_turret_mesh {
+            let mount_y = if slot == 0 {
+                TURRET_MOUNT_LOW_Y
+            } else {
+                TURRET_MOUNT_HIGH_Y
+            };
+            self.turret_ground_origin() + Vec3::Y * (mount_y * self.turret_mesh_scale())
+        } else {
+            let extra_y = if slot == 0 { 0.0 } else { CANNON_SPACING_Y };
+            self.pos + Vec3::Y * ((NOSE_BASE_OFFSET_Y + extra_y) * self.scale)
+        }
     }
 
     //--------------------------------------

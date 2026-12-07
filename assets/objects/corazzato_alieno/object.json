@@ -1,0 +1,79 @@
+{
+  "format_version": 1,
+  "name": "corazzato_alieno",
+  "generator": "rust-texture v1.0.1",
+  "mesh_file": "mesh.obj",
+  "material_file": "material.mtl",
+  "texture_file": "texture.png",
+  "mesh_kind": "AlienCruiser",
+  "segments": 8,
+  "mapping_mode": "UvAtlas",
+  "uv_origin": "bottom_left_obj",
+  "uv_scale": 1.0,
+  "uv_offset": [
+    0.0,
+    0.0
+  ],
+  "filter_mode": "Linear",
+  "wrap_mode": "Repeat",
+  "coordinate_system": {
+    "handedness": "right_handed",
+    "up": "+Y",
+    "forward": "+Z",
+    "unit": "meter"
+  },
+  "vertex_count": 1770,
+  "triangle_count": 864,
+  "bounds": {
+    "min": [
+      -0.65,
+      -0.675,
+      -2.2
+    ],
+    "max": [
+      0.65,
+      1.02,
+      2.08
+    ],
+    "size": [
+      1.3,
+      1.6949999,
+      4.2799997
+    ]
+  },
+  "anchors": {
+    "pivot": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "muzzle": [
+      0.0,
+      0.0,
+      2.08
+    ],
+    "aim_dir": [
+      0.0,
+      0.0,
+      1.0
+    ]
+  },
+  "parts": [
+    {
+      "id": 0,
+      "name": "Scafo Blu-Acciaio (Alto-SX)"
+    },
+    {
+      "id": 1,
+      "name": "Trincee & Luci (Alto-DX)"
+    },
+    {
+      "id": 2,
+      "name": "Torrette & Armi (Basso-SX)"
+    },
+    {
+      "id": 3,
+      "name": "6 Ugelli Poppa (Basso-DX)"
+    }
+  ]
+}

@@ -1,0 +1,767 @@
+use std::path::{Path, PathBuf};
+
+use bytemuck::{Pod, Zeroable};
+use glam::Vec3;
+use serde::Deserialize;
+use wgpu::util::DeviceExt;
+
+use crate::geometry::SphereInstance;
+
+/// Cartella esterna in cui `RUST-TEXTURE` esporta gli oggetti 3D.
+pub const RUST_TEXTURE_OBJECTS_DIR: &str = "/Volumes/PortableSSD/RUST/RUST-TEXTURE/objects";
+
+/// Vertice 3D completo di posizione locale, normale e coordinate UV (convenzione wgpu: V=0 in alto).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Pod, Zeroable)]
+pub struct TexturedMeshVertex {
+    pub local_pos: [f32; 3],
+    pub local_normal: [f32; 3],
+    pub uv: [f32; 2],
+}
+
+/// Dati CPU di un oggetto 3D caricato (mesh + texture RGBA8 + metadati filtro/wrap).
+pub struct TexturedMeshData {
+    pub vertices: Vec<TexturedMeshVertex>,
+    pub indices: Vec<u32>,
+    pub tex_width: u32,
+    pub tex_height: u32,
+    pub tex_rgba: Vec<u8>,
+    pub linear_filter: bool,
+    pub repeat_wrap: bool,
+}
+
+/// Risorse GPU pronte per il rendering istanziato di un oggetto 3D texturizzato.
+pub struct GpuTexturedMesh {
+    pub vertex_buffer: wgpu::Buffer,
+    pub index_buffer: wgpu::Buffer,
+    pub index_count: u32,
+    pub texture_bind_group: wgpu::BindGroup,
+    pub instance_buffer: wgpu::Buffer,
+}
+
+#[derive(Debug, Deserialize)]
+struct ObjectManifestLite {
+    #[serde(default = "default_mesh_file")]
+    mesh_file: String,
+    #[serde(default = "default_texture_file")]
+    texture_file: String,
+    #[serde(default)]
+    filter_mode: Option<String>,
+    #[serde(default)]
+    wrap_mode: Option<String>,
+    #[serde(default)]
+    coordinate_system: Option<CoordinateSystemLite>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CoordinateSystemLite {
+    #[serde(default = "default_forward_pos_z")]
+    forward: String,
+}
+
+fn default_mesh_file() -> String {
+    "mesh.obj".to_string()
+}
+
+fn default_texture_file() -> String {
+    "texture.png".to_string()
+}
+
+fn default_forward_pos_z() -> String {
+    "+Z".to_string()
+}
+
+impl GpuTexturedMesh {
+    pub fn from_asset(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        texture_bind_group_layout: &wgpu::BindGroupLayout,
+        label: &str,
+        asset: &TexturedMeshData,
+        max_instances: usize,
+    ) -> Self {
+        let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(&format!("{label}_vb")),
+            contents: bytemuck::cast_slice(&asset.vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(&format!("{label}_ib")),
+            contents: bytemuck::cast_slice(&asset.indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(&format!("{label}_instances")),
+            size: (std::mem::size_of::<SphereInstance>() * max_instances.max(1)) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let tex_size = wgpu::Extent3d {
+            width: asset.tex_width.max(1),
+            height: asset.tex_height.max(1),
+            depth_or_array_layers: 1,
+        };
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(&format!("{label}_tex")),
+            size: tex_size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &asset.tex_rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(asset.tex_width * 4),
+                rows_per_image: Some(asset.tex_height),
+            },
+            tex_size,
+        );
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let filter = if asset.linear_filter {
+            wgpu::FilterMode::Linear
+        } else {
+            wgpu::FilterMode::Nearest
+        };
+        let address = if asset.repeat_wrap {
+            wgpu::AddressMode::Repeat
+        } else {
+            wgpu::AddressMode::ClampToEdge
+        };
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some(&format!("{label}_sampler")),
+            address_mode_u: address,
+            address_mode_v: address,
+            address_mode_w: address,
+            mag_filter: filter,
+            min_filter: filter,
+            mipmap_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+
+        let texture_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(&format!("{label}_tex_bg")),
+            layout: texture_bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+
+        Self {
+            vertex_buffer,
+            index_buffer,
+            index_count: asset.indices.len() as u32,
+            texture_bind_group,
+            instance_buffer,
+        }
+    }
+}
+
+/// Carica l'oggetto `sonda_aliena` cercando prima in `RUST-TEXTURE/objects/sonda_aliena`,
+/// poi in `assets/objects/sonda_aliena` e infine usando la copia embedded nel binario.
+pub fn load_sonda_aliena_asset() -> TexturedMeshData {
+    const EMBED_OBJ: &str = include_str!("../assets/objects/sonda_aliena/mesh.obj");
+    const EMBED_PNG: &[u8] = include_bytes!("../assets/objects/sonda_aliena/texture.png");
+    const EMBED_JSON: &str = include_str!("../assets/objects/sonda_aliena/object.json");
+
+    load_object_with_fallback("sonda_aliena", EMBED_OBJ, EMBED_PNG, Some(EMBED_JSON), true)
+}
+
+/// Carica l'oggetto `caccia_alieno` cercando prima in `RUST-TEXTURE/objects/caccia_alieno`,
+/// poi in `assets/objects/caccia_alieno` e infine usando la copia embedded nel binario.
+pub fn load_caccia_alieno_asset() -> TexturedMeshData {
+    const EMBED_OBJ: &str = include_str!("../assets/objects/caccia_alieno/mesh.obj");
+    const EMBED_PNG: &[u8] = include_bytes!("../assets/objects/caccia_alieno/texture.png");
+    const EMBED_JSON: &str = include_str!("../assets/objects/caccia_alieno/object.json");
+
+    load_object_with_fallback("caccia_alieno", EMBED_OBJ, EMBED_PNG, Some(EMBED_JSON), true)
+}
+
+/// Carica l'oggetto `corazzato_alieno` cercando prima in `RUST-TEXTURE/objects/corazzato_alieno`,
+/// poi in `assets/objects/corazzato_alieno` e infine usando la copia embedded nel binario.
+pub fn load_corazzato_alieno_asset() -> TexturedMeshData {
+    const EMBED_OBJ: &str = include_str!("../assets/objects/corazzato_alieno/mesh.obj");
+    const EMBED_PNG: &[u8] = include_bytes!("../assets/objects/corazzato_alieno/texture.png");
+    const EMBED_JSON: &str = include_str!("../assets/objects/corazzato_alieno/object.json");
+
+    load_object_with_fallback(
+        "corazzato_alieno",
+        EMBED_OBJ,
+        EMBED_PNG,
+        Some(EMBED_JSON),
+        true,
+    )
+}
+
+/// Carica l'oggetto `torretta` cercando prima in `RUST-TEXTURE/objects/torretta`,
+/// poi in `assets/objects/torretta` e infine usando la copia embedded nel binario.
+pub fn load_torretta_asset() -> TexturedMeshData {
+    const EMBED_OBJ: &str = include_str!("../assets/objects/torretta/mesh.obj");
+    const EMBED_PNG: &[u8] = include_bytes!("../assets/objects/torretta/texture.png");
+    const EMBED_JSON: &str = include_str!("../assets/objects/torretta/object.json");
+
+    load_object_with_fallback("torretta", EMBED_OBJ, EMBED_PNG, Some(EMBED_JSON), true)
+}
+
+/// Carica l'oggetto `cannone` cercando prima in `RUST-TEXTURE/objects/cannone`,
+/// poi in `assets/objects/cannone` e infine usando la copia embedded nel binario.
+pub fn load_cannone_asset() -> TexturedMeshData {
+    const EMBED_OBJ: &str = include_str!("../assets/objects/cannone/mesh.obj");
+    const EMBED_PNG: &[u8] = include_bytes!("../assets/objects/cannone/texture.png");
+    const EMBED_JSON: &str = include_str!("../assets/objects/cannone/object.json");
+
+    load_object_with_fallback("cannone", EMBED_OBJ, EMBED_PNG, Some(EMBED_JSON), true)
+}
+
+/// Carica l'oggetto `cannone_rinculo` (canna arretrata + fiamma laser in volata)
+/// cercando prima in `RUST-TEXTURE/objects/cannone_rinculo`, poi in `assets/objects/cannone_rinculo`
+/// e infine usando la copia embedded nel binario.
+pub fn load_cannone_rinculo_asset() -> TexturedMeshData {
+    const EMBED_OBJ: &str = include_str!("../assets/objects/cannone_rinculo/mesh.obj");
+    const EMBED_PNG: &[u8] = include_bytes!("../assets/objects/cannone_rinculo/texture.png");
+    const EMBED_JSON: &str = include_str!("../assets/objects/cannone_rinculo/object.json");
+
+    load_object_with_fallback(
+        "cannone_rinculo",
+        EMBED_OBJ,
+        EMBED_PNG,
+        Some(EMBED_JSON),
+        true,
+    )
+}
+
+/// Carica un pacchetto oggetto esportato da `RUST-TEXTURE` (`mesh.obj` + `texture.png` + `object.json`),
+/// ruotandolo di 180° attorno a Y quando `align_forward_neg_z` è attivo e il manifest indica `+Z`
+/// (in modo che il muso/direzione di sparo punti verso `-Z`, convenzione di `RUST-JOYSTICK`).
+pub fn load_object_with_fallback(
+    folder_name: &str,
+    embedded_obj: &str,
+    embedded_png: &[u8],
+    embedded_json: Option<&str>,
+    align_forward_neg_z: bool,
+) -> TexturedMeshData {
+    let candidates = candidate_object_dirs(folder_name);
+    for dir in candidates {
+        if dir.join("mesh.obj").exists() {
+            match load_object_from_dir(&dir, align_forward_neg_z) {
+                Ok(data) => {
+                    eprintln!(
+                        "[mesh_asset] Caricato '{}' da {} ({} vertici, {} triangoli, {}x{} px)",
+                        folder_name,
+                        dir.display(),
+                        data.vertices.len(),
+                        data.indices.len() / 3,
+                        data.tex_width,
+                        data.tex_height,
+                    );
+                    return data;
+                }
+                Err(err) => {
+                    eprintln!(
+                        "[mesh_asset] Avviso: impossibile caricare '{}' da {}: {err}",
+                        folder_name,
+                        dir.display()
+                    );
+                }
+            }
+        }
+    }
+
+    let data = parse_object_from_memory(
+        embedded_obj,
+        embedded_png,
+        embedded_json,
+        align_forward_neg_z,
+    )
+    .expect("Fallback embedded dell'oggetto 3D non valido");
+
+    eprintln!(
+        "[mesh_asset] Caricato '{}' dal fallback embedded ({} vertici, {} triangoli, {}x{} px)",
+        folder_name,
+        data.vertices.len(),
+        data.indices.len() / 3,
+        data.tex_width,
+        data.tex_height,
+    );
+    data
+}
+
+fn candidate_object_dirs(folder_name: &str) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    // 1. Cartella diretta di RUST-TEXTURE (così eventuali modifiche in RUST-TEXTURE si vedono subito)
+    dirs.push(PathBuf::from(RUST_TEXTURE_OBJECTS_DIR).join(folder_name));
+    // 2. Percorso relativo ../RUST-TEXTURE/objects/<name> dalla directory corrente
+    dirs.push(PathBuf::from("../RUST-TEXTURE/objects").join(folder_name));
+    // 3. Cartella locale assets/objects/<name>
+    dirs.push(PathBuf::from("assets/objects").join(folder_name));
+    dirs
+}
+
+fn load_object_from_dir(dir: &Path, align_forward_neg_z: bool) -> Result<TexturedMeshData, String> {
+    let manifest_raw = std::fs::read_to_string(dir.join("object.json")).ok();
+    let manifest = manifest_raw
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<ObjectManifestLite>(s).ok());
+
+    let mesh_file = manifest
+        .as_ref()
+        .map(|m| m.mesh_file.as_str())
+        .unwrap_or("mesh.obj");
+    let tex_file = manifest
+        .as_ref()
+        .map(|m| m.texture_file.as_str())
+        .unwrap_or("texture.png");
+
+    let obj_raw = std::fs::read_to_string(dir.join(mesh_file))
+        .map_err(|e| format!("errore lettura '{}': {e}", dir.join(mesh_file).display()))?;
+    let png_bytes = std::fs::read(dir.join(tex_file))
+        .map_err(|e| format!("errore lettura '{}': {e}", dir.join(tex_file).display()))?;
+
+    parse_object_from_memory(
+        &obj_raw,
+        &png_bytes,
+        manifest_raw.as_deref(),
+        align_forward_neg_z,
+    )
+}
+
+fn parse_object_from_memory(
+    obj_raw: &str,
+    png_bytes: &[u8],
+    manifest_json: Option<&str>,
+    align_forward_neg_z: bool,
+) -> Result<TexturedMeshData, String> {
+    let manifest = manifest_json.and_then(|s| serde_json::from_str::<ObjectManifestLite>(s).ok());
+
+    let forward_is_pos_z = manifest
+        .as_ref()
+        .and_then(|m| m.coordinate_system.as_ref())
+        .map(|cs| cs.forward.trim().eq_ignore_ascii_case("+Z"))
+        .unwrap_or(true);
+    let rotate_y_180 = align_forward_neg_z && forward_is_pos_z;
+
+    let linear_filter = manifest
+        .as_ref()
+        .and_then(|m| m.filter_mode.as_deref())
+        .map(|f| !f.eq_ignore_ascii_case("Nearest"))
+        .unwrap_or(true);
+    let repeat_wrap = manifest
+        .as_ref()
+        .and_then(|m| m.wrap_mode.as_deref())
+        .map(|w| !w.eq_ignore_ascii_case("Clamp"))
+        .unwrap_or(true);
+
+    let (vertices, indices) = parse_obj_str(obj_raw, rotate_y_180)?;
+
+    let dyn_img = image::load_from_memory(png_bytes)
+        .map_err(|e| format!("errore decodifica PNG: {e}"))?;
+    let rgba = dyn_img.to_rgba8();
+    let (tex_width, tex_height) = rgba.dimensions();
+
+    Ok(TexturedMeshData {
+        vertices,
+        indices,
+        tex_width,
+        tex_height,
+        tex_rgba: rgba.into_raw(),
+        linear_filter,
+        repeat_wrap,
+    })
+}
+
+fn resolve_obj_index(raw: &str, len: usize) -> Option<usize> {
+    let idx: isize = raw.parse().ok()?;
+    if idx > 0 {
+        let u = (idx - 1) as usize;
+        if u < len { Some(u) } else { None }
+    } else if idx < 0 {
+        let u = len as isize + idx;
+        if u >= 0 && (u as usize) < len {
+            Some(u as usize)
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+}
+
+fn parse_obj_str(
+    obj_raw: &str,
+    rotate_y_180: bool,
+) -> Result<(Vec<TexturedMeshVertex>, Vec<u32>), String> {
+    let mut positions: Vec<[f32; 3]> = Vec::new();
+    let mut uvs: Vec<[f32; 2]> = Vec::new();
+    let mut normals: Vec<[f32; 3]> = Vec::new();
+
+    let mut vertices: Vec<TexturedMeshVertex> = Vec::new();
+    let mut indices: Vec<u32> = Vec::new();
+
+    for line in obj_raw.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut tokens = line.split_whitespace();
+        let Some(tag) = tokens.next() else {
+            continue;
+        };
+        match tag {
+            "v" => {
+                let mut x = tokens.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
+                let y = tokens.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
+                let mut z = tokens.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
+                if rotate_y_180 {
+                    x = -x;
+                    z = -z;
+                }
+                positions.push([x, y, z]);
+            }
+            "vt" => {
+                let u = tokens.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
+                let v_obj = tokens.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
+                // Convenzione OBJ: V=0 in basso; wgpu/PNG: V=0 in alto
+                uvs.push([u, 1.0 - v_obj]);
+            }
+            "vn" => {
+                let mut x = tokens.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
+                let y = tokens.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(1.0);
+                let mut z = tokens.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
+                if rotate_y_180 {
+                    x = -x;
+                    z = -z;
+                }
+                normals.push([x, y, z]);
+            }
+            "f" => {
+                let mut face_verts: Vec<u32> = Vec::new();
+                let mut missing_normal = false;
+                for vert_tok in tokens {
+                    let mut segs = vert_tok.split('/');
+                    let p_idx = segs
+                        .next()
+                        .and_then(|s| resolve_obj_index(s, positions.len()));
+                    let uv_idx = segs
+                        .next()
+                        .filter(|s| !s.is_empty())
+                        .and_then(|s| resolve_obj_index(s, uvs.len()));
+                    let n_idx = segs
+                        .next()
+                        .filter(|s| !s.is_empty())
+                        .and_then(|s| resolve_obj_index(s, normals.len()));
+
+                    let Some(pi) = p_idx else {
+                        continue;
+                    };
+                    let pos = positions[pi];
+                    let uv = uv_idx.map(|i| uvs[i]).unwrap_or([0.0, 0.0]);
+                    let normal = match n_idx {
+                        Some(ni) => normals[ni],
+                        None => {
+                            missing_normal = true;
+                            [0.0, 1.0, 0.0]
+                        }
+                    };
+                    let idx = vertices.len() as u32;
+                    vertices.push(TexturedMeshVertex {
+                        local_pos: pos,
+                        local_normal: normal,
+                        uv,
+                    });
+                    face_verts.push(idx);
+                }
+
+                if face_verts.len() >= 3 {
+                    if missing_normal {
+                        let p0 = Vec3::from(vertices[face_verts[0] as usize].local_pos);
+                        let p1 = Vec3::from(vertices[face_verts[1] as usize].local_pos);
+                        let p2 = Vec3::from(vertices[face_verts[2] as usize].local_pos);
+                        let fn_vec = (p1 - p0).cross(p2 - p0).normalize_or_zero();
+                        let fn_arr = if fn_vec.length_squared() > 1e-6 {
+                            fn_vec.to_array()
+                        } else {
+                            [0.0, 1.0, 0.0]
+                        };
+                        for &vi in &face_verts {
+                            vertices[vi as usize].local_normal = fn_arr;
+                        }
+                    }
+                    for i in 1..(face_verts.len() - 1) {
+                        indices.extend_from_slice(&[
+                            face_verts[0],
+                            face_verts[i],
+                            face_verts[i + 1],
+                        ]);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if indices.is_empty() {
+        return Err("nessun triangolo valido trovato nel file OBJ".to_string());
+    }
+
+    Ok((vertices, indices))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sonda_aliena_loads_and_faces_neg_z() {
+        let asset = load_sonda_aliena_asset();
+        assert_eq!(asset.indices.len() / 3, 282);
+        assert_eq!(asset.tex_width, 512);
+        assert_eq!(asset.tex_height, 512);
+        assert_eq!(asset.tex_rgba.len(), 512 * 512 * 4);
+
+        let mut min_z = f32::INFINITY;
+        let mut max_z = f32::NEG_INFINITY;
+        for v in &asset.vertices {
+            min_z = min_z.min(v.local_pos[2]);
+            max_z = max_z.max(v.local_pos[2]);
+            let n = Vec3::from(v.local_normal);
+            assert!(n.length() > 0.5, "normale nulla trovata");
+        }
+        // Il muso originale (+0.96) deve ora trovarsi a -0.96 (rivolto verso -Z)
+        assert!((min_z + 0.96).abs() < 0.01, "min_z atteso ~-0.96, ottenuto {min_z}");
+        assert!((max_z - 0.78).abs() < 0.01, "max_z atteso ~+0.78, ottenuto {max_z}");
+    }
+
+    #[test]
+    fn caccia_alieno_loads_and_faces_neg_z() {
+        let asset = load_caccia_alieno_asset();
+        assert_eq!(asset.indices.len() / 3, 528);
+        assert_eq!(asset.tex_width, 512);
+        assert_eq!(asset.tex_height, 512);
+        assert_eq!(asset.tex_rgba.len(), 512 * 512 * 4);
+
+        let mut min_z = f32::INFINITY;
+        let mut max_z = f32::NEG_INFINITY;
+        for v in &asset.vertices {
+            min_z = min_z.min(v.local_pos[2]);
+            max_z = max_z.max(v.local_pos[2]);
+            let n = Vec3::from(v.local_normal);
+            assert!(n.length() > 0.5, "normale nulla trovata");
+        }
+        // Il muso originale (+1.04) deve ora trovarsi a -1.04 (rivolto verso -Z)
+        assert!((min_z + 1.04).abs() < 0.01, "min_z atteso ~-1.04, ottenuto {min_z}");
+        assert!((max_z - 1.08).abs() < 0.01, "max_z atteso ~+1.08, ottenuto {max_z}");
+    }
+
+    #[test]
+    fn corazzato_alieno_loads_and_faces_neg_z() {
+        let asset = load_corazzato_alieno_asset();
+        assert_eq!(asset.indices.len() / 3, 864);
+        assert_eq!(asset.tex_width, 512);
+        assert_eq!(asset.tex_height, 512);
+        assert_eq!(asset.tex_rgba.len(), 512 * 512 * 4);
+
+        let mut min_z = f32::INFINITY;
+        let mut max_z = f32::NEG_INFINITY;
+        for v in &asset.vertices {
+            min_z = min_z.min(v.local_pos[2]);
+            max_z = max_z.max(v.local_pos[2]);
+            let n = Vec3::from(v.local_normal);
+            assert!(n.length() > 0.5, "normale nulla trovata");
+        }
+        // La prua originale (+2.08) deve ora trovarsi a -2.08 (rivolta verso -Z)
+        assert!((min_z + 2.08).abs() < 0.01, "min_z atteso ~-2.08, ottenuto {min_z}");
+        assert!((max_z - 2.20).abs() < 0.01, "max_z atteso ~+2.20, ottenuto {max_z}");
+    }
+
+    #[test]
+    fn torretta_and_cannone_load_with_expected_bounds() {
+        let turret = load_torretta_asset();
+        assert_eq!(turret.indices.len() / 3, 440);
+        assert_eq!(turret.tex_width, 512);
+        assert_eq!(turret.tex_height, 512);
+        let mut min_y = f32::INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        for v in &turret.vertices {
+            min_y = min_y.min(v.local_pos[1]);
+            max_y = max_y.max(v.local_pos[1]);
+        }
+        assert!(min_y.abs() < 0.01, "base torretta attesa a y=0, ottenuto {min_y}");
+        assert!((max_y - 4.37).abs() < 0.02, "altezza torretta attesa ~4.37, ottenuto {max_y}");
+
+        let cannon = load_cannone_asset();
+        assert_eq!(cannon.indices.len() / 3, 524);
+        assert_eq!(cannon.tex_width, 512);
+        assert_eq!(cannon.tex_height, 512);
+        let mut min_z = f32::INFINITY;
+        let mut max_z = f32::NEG_INFINITY;
+        for v in &cannon.vertices {
+            min_z = min_z.min(v.local_pos[2]);
+            max_z = max_z.max(v.local_pos[2]);
+        }
+        // La volata originale (+2.06) deve ora trovarsi a -2.06 (rivolta verso -Z)
+        assert!((min_z + 2.06).abs() < 0.01, "volata cannone attesa ~-2.06, ottenuto {min_z}");
+        assert!((max_z - 0.74).abs() < 0.01, "culatta cannone attesa ~+0.74, ottenuto {max_z}");
+
+        let recoil = load_cannone_rinculo_asset();
+        assert_eq!(recoil.indices.len() / 3, 684);
+        assert_eq!(recoil.tex_width, 512);
+        assert_eq!(recoil.tex_height, 512);
+        let mut r_min_z = f32::INFINITY;
+        let mut r_max_z = f32::NEG_INFINITY;
+        for v in &recoil.vertices {
+            r_min_z = r_min_z.min(v.local_pos[2]);
+            r_max_z = r_max_z.max(v.local_pos[2]);
+        }
+        // La fiamma laser originale (+2.90) deve ora trovarsi a -2.90 (rivolta verso -Z)
+        assert!((r_min_z + 2.90).abs() < 0.01, "fiamma rinculo attesa ~-2.90, ottenuto {r_min_z}");
+        assert!((r_max_z - 0.74).abs() < 0.01, "culatta rinculo attesa ~+0.74, ottenuto {r_max_z}");
+    }
+
+    #[test]
+    fn shader_and_textured_mesh_pipeline_validate() {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::all(),
+            ..Default::default()
+        });
+        let Some(adapter) = pollster::block_on(instance.request_adapter(
+            &wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+            },
+        )) else {
+            return;
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(
+            &wgpu::DeviceDescriptor::default(),
+            None,
+        ))
+        .expect("device wgpu non disponibile");
+
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("test_shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
+        });
+        let cam_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let tex_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        multisampled: false,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[&cam_bgl, &tex_bgl],
+            push_constant_ranges: &[],
+        });
+        let _pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("test_textured_mesh_pipeline"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_textured_mesh"),
+                buffers: &[
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<TexturedMeshVertex>()
+                            as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![
+                            0 => Float32x3,
+                            1 => Float32x3,
+                            2 => Float32x2
+                        ],
+                    },
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<SphereInstance>() as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &wgpu::vertex_attr_array![
+                            3 => Float32x4,
+                            4 => Float32x4,
+                            5 => Float32x4
+                        ],
+                    },
+                ],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_textured_mesh"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Bgra8UnormSrgb,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: Some(wgpu::Face::Back),
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: 4,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview: None,
+            cache: None,
+        });
+        let asset = load_sonda_aliena_asset();
+        let gpu_mesh =
+            GpuTexturedMesh::from_asset(&device, &queue, &tex_bgl, "sonda_test", &asset, 32);
+        assert_eq!(gpu_mesh.index_count, 282 * 3);
+    }
+}

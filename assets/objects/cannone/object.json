@@ -1,0 +1,75 @@
+{
+  "format_version": 1,
+  "name": "cannone",
+  "generator": "rust-texture v1.0.1",
+  "mesh_file": "mesh.obj",
+  "material_file": "material.mtl",
+  "texture_file": "texture.png",
+  "mesh_kind": "LaserCannon",
+  "segments": 8,
+  "mapping_mode": "UvAtlas",
+  "uv_origin": "bottom_left_obj",
+  "uv_scale": 1.0,
+  "uv_offset": [
+    0.0,
+    0.0
+  ],
+  "filter_mode": "Linear",
+  "wrap_mode": "Repeat",
+  "coordinate_system": {
+    "handedness": "right_handed",
+    "up": "+Y",
+    "forward": "+Z",
+    "unit": "meter"
+  },
+  "vertex_count": 698,
+  "triangle_count": 524,
+  "bounds": {
+    "min": [
+      -0.375,
+      -0.305,
+      -0.74
+    ],
+    "max": [
+      0.375,
+      0.335,
+      2.06
+    ],
+    "size": [
+      0.75,
+      0.64,
+      2.8
+    ]
+  },
+  "anchors": {
+    "pivot": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "muzzle": [
+      0.0,
+      0.0,
+      2.06
+    ],
+    "aim_dir": [
+      0.0,
+      0.0,
+      1.0
+    ]
+  },
+  "parts": [
+    {
+      "id": 0,
+      "name": "Culatta & Canna (Alto-SX)"
+    },
+    {
+      "id": 1,
+      "name": "Slitta & Cavi (Alto-DX)"
+    },
+    {
+      "id": 2,
+      "name": "Sfera Snodo & Volata (Basso-SX)"
+    }
+  ]
+}

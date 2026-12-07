@@ -258,9 +258,9 @@ fn vs_cylinder(v: MeshVertexInput, inst: CylinderInstance) -> MeshVertexOutput {
 
 // --- Pipeline 4: Terreno texturizzato 128x128 (erba / sabbia / terriccio) ---
 @group(1) @binding(0)
-var ground_tex: texture_2d<f32>;
+var albedo_tex: texture_2d<f32>;
 @group(1) @binding(1)
-var ground_sampler: sampler;
+var albedo_sampler: sampler;
 
 struct GroundVertexInput {
     @location(0) world_pos: vec3<f32>,
@@ -285,10 +285,10 @@ fn vs_ground(in: GroundVertexInput) -> GroundVertexOutput {
 @fragment
 fn fs_ground(in: GroundVertexOutput) -> @location(0) vec4<f32> {
     // Doppia scala per evitare ripetizioni visibili anche da lontano
-    let tex_detail = textureSample(ground_tex, ground_sampler, in.uv).rgb;
+    let tex_detail = textureSample(albedo_tex, albedo_sampler, in.uv).rgb;
     let tex_macro = textureSample(
-        ground_tex,
-        ground_sampler,
+        albedo_tex,
+        albedo_sampler,
         in.uv * 0.23 + vec2<f32>(0.37, 0.71),
     ).rgb;
     var col = mix(tex_detail, tex_macro, 0.32);
@@ -311,4 +311,124 @@ fn fs_ground(in: GroundVertexOutput) -> @location(0) vec4<f32> {
     }
 
     return vec4<f32>(col * 0.78, 1.0);
+}
+
+// --- Pipeline 5: Mesh 3D texturizzate istanziate (oggetti esportati da RUST-TEXTURE) ---
+struct TexturedMeshVertexInput {
+    @location(0) local_pos: vec3<f32>,
+    @location(1) local_normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+};
+
+struct TexturedMeshInstance {
+    @location(3) pos_and_radius: vec4<f32>,
+    @location(4) color: vec4<f32>,
+    @location(5) yaw_and_pad: vec4<f32>,
+};
+
+struct TexturedMeshVertexOutput {
+    @builtin(position) clip_position: vec4<f32>,
+    @location(0) world_normal: vec3<f32>,
+    @location(1) color: vec4<f32>,
+    @location(2) world_pos: vec3<f32>,
+    @location(3) uv: vec2<f32>,
+    @location(4) fixed_color: f32,
+};
+
+@vertex
+fn vs_textured_mesh(
+    v: TexturedMeshVertexInput,
+    inst: TexturedMeshInstance,
+) -> TexturedMeshVertexOutput {
+    let center = inst.pos_and_radius.xyz;
+    let scale = inst.pos_and_radius.w;
+    let yaw = inst.yaw_and_pad.x;
+    let pitch = inst.yaw_and_pad.w;
+    let cp = cos(pitch);
+    let sp = sin(pitch);
+    let c = cos(yaw);
+    let s = sin(yaw);
+
+    // Stessa convenzione di vs_sphere: pitch attorno a X, poi yaw attorno a Y
+    let p_pos = vec3<f32>(
+        v.local_pos.x,
+        v.local_pos.y * cp - v.local_pos.z * sp,
+        v.local_pos.y * sp + v.local_pos.z * cp,
+    );
+    let p_norm = vec3<f32>(
+        v.local_normal.x,
+        v.local_normal.y * cp - v.local_normal.z * sp,
+        v.local_normal.y * sp + v.local_normal.z * cp,
+    );
+
+    let rot_pos = vec3<f32>(
+        p_pos.x * c - p_pos.z * s,
+        p_pos.y,
+        p_pos.x * s + p_pos.z * c,
+    );
+    let rot_normal = vec3<f32>(
+        p_norm.x * c - p_norm.z * s,
+        p_norm.y,
+        p_norm.x * s + p_norm.z * c,
+    );
+    let world_pos = center + rot_pos * scale;
+
+    var out: TexturedMeshVertexOutput;
+    out.clip_position = camera.view_proj * vec4<f32>(world_pos, 1.0);
+    out.world_normal = normalize(rot_normal);
+    out.color = inst.color;
+    out.world_pos = world_pos;
+    out.uv = v.uv;
+    out.fixed_color = inst.yaw_and_pad.z;
+    return out;
+}
+
+@fragment
+fn fs_textured_mesh(in: TexturedMeshVertexOutput) -> @location(0) vec4<f32> {
+    let tex_col = textureSample(albedo_tex, albedo_sampler, in.uv);
+    let albedo = tex_col.rgb * in.color.rgb;
+    let alpha = tex_col.a * in.color.a;
+
+    let key_dir = normalize(vec3<f32>(-0.65, 0.85, 0.45));
+    let fill_dir = normalize(vec3<f32>(0.70, 0.25, -0.55));
+    let n = normalize(in.world_normal);
+    let to_cam = camera.camera_pos.xyz - in.world_pos;
+    let dist = length(to_cam);
+    let view_dir = to_cam / max(dist, 0.001);
+    let half_vec = normalize(key_dir + view_dir);
+
+    let key = max(dot(n, key_dir), 0.0);
+    let fill = max(dot(n, fill_dir), 0.0);
+    let spec = pow(max(dot(n, half_vec), 0.0), 28.0) * 0.24;
+    let rim = pow(1.0 - max(dot(n, view_dir), 0.0), 3.0) * 0.14;
+
+    if (camera.camera_pos.w > 0.5) {
+        let depth_t = clamp((dist - 14.0) / 96.0, 0.0, 1.0);
+        let near_k = pow(1.0 - depth_t, 1.4);
+        let fog_col = vec3<f32>(0.045, 0.095, 0.135);
+
+        var base_shade = 0.42 + 0.52 * key + 0.18 * fill;
+        if (in.fixed_color > 2.5) {
+            base_shade = 0.62 + 0.50 * key + 0.18 * fill;
+        } else if (in.fixed_color > 1.5) {
+            base_shade = 0.52 + 0.50 * key + 0.18 * fill;
+        }
+        let depth_lum = 0.42 + 0.96 * near_k;
+        let lit_rgb = albedo * (base_shade * depth_lum)
+            + vec3<f32>(1.0, 0.97, 0.92) * (spec * (0.35 + 0.85 * near_k))
+            + vec3<f32>(0.45, 0.68, 0.88) * (rim * (0.35 + 0.65 * near_k));
+        let fog_strength = select(0.42, 0.22, in.fixed_color > 1.5);
+        return vec4<f32>(mix(lit_rgb, fog_col, depth_t * fog_strength), alpha);
+    }
+
+    var base_shade = 0.44 + 0.52 * key + 0.18 * fill;
+    if (in.fixed_color > 2.5) {
+        base_shade = 0.64 + 0.48 * key + 0.16 * fill;
+    } else if (in.fixed_color > 1.5) {
+        base_shade = 0.54 + 0.50 * key + 0.18 * fill;
+    }
+    let lit_rgb = albedo * base_shade
+        + vec3<f32>(1.0, 0.97, 0.92) * spec
+        + vec3<f32>(0.45, 0.68, 0.88) * rim;
+    return vec4<f32>(lit_rgb, alpha);
 }

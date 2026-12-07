@@ -26,6 +26,52 @@ pub fn draw_enemies_panel(
                 );
                 ui.separator();
                 ui.checkbox(
+                    &mut opts.use_scout_mesh,
+                    "Sonda: mesh 3D (sonda_aliena)",
+                );
+                ui.add_enabled_ui(opts.use_scout_mesh, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.label("Scala Sonda:");
+                        ui.add(
+                            egui::Slider::new(&mut opts.scout_mesh_scale, 0.25..=3.0)
+                                .fixed_decimals(2)
+                                .suffix("x"),
+                        );
+                    });
+                });
+                ui.checkbox(
+                    &mut opts.use_striker_mesh,
+                    "Caccia: mesh 3D (caccia_alieno)",
+                );
+                ui.add_enabled_ui(opts.use_striker_mesh, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.label("Scala Caccia:");
+                        ui.add(
+                            egui::Slider::new(&mut opts.striker_mesh_scale, 0.25..=3.0)
+                                .fixed_decimals(2)
+                                .suffix("x"),
+                        );
+                    });
+                });
+                ui.checkbox(
+                    &mut opts.use_heavy_mesh,
+                    "Corazzato: mesh 3D (corazzato_alieno)",
+                );
+                ui.add_enabled_ui(opts.use_heavy_mesh, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.label("Scala Corazzato:");
+                        ui.add(
+                            egui::Slider::new(&mut opts.heavy_mesh_scale, 0.25..=3.0)
+                                .fixed_decimals(2)
+                                .suffix("x"),
+                        );
+                    });
+                });
+                ui.separator();
+                ui.checkbox(
                     &mut opts.toxic_trails_enabled,
                     "Scie tossiche (arma Corazzati)",
                 );
