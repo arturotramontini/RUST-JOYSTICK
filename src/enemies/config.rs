@@ -42,6 +42,21 @@ pub struct EnemyOptions {
     /// Disegna una linea `#80808080` da ogni avversario attivo verso il centro torretta.
     #[serde(default)]
     pub show_turret_lines: bool,
+    /// Mostra l'ultimo tratto di traiettoria percorsa dietro alle Sonde.
+    #[serde(default)]
+    pub show_scout_trajectory: bool,
+    /// Mostra l'ultimo tratto di traiettoria percorsa dietro ai Caccia.
+    #[serde(default)]
+    pub show_striker_trajectory: bool,
+    /// Mostra l'ultimo tratto di traiettoria percorsa dietro ai Corazzati.
+    #[serde(default)]
+    pub show_heavy_trajectory: bool,
+    /// Se attivo, gli avversari partono da 1..=3 punti fissi nell'universo anziché da ogni direzione.
+    #[serde(default)]
+    pub use_spawn_origins: bool,
+    /// Coordinate mondo dei 1..=3 punti di partenza nello spazio profondo.
+    #[serde(default)]
+    pub spawn_origins: Vec<[f32; 3]>,
     /// Prima arma offensiva degli avversari: scie chimiche tossiche dai Corazzati.
     #[serde(default)]
     pub toxic_trails_enabled: bool,
@@ -87,6 +102,11 @@ impl Default for EnemyOptions {
     fn default() -> Self {
         Self {
             show_turret_lines: false,
+            show_scout_trajectory: false,
+            show_striker_trajectory: false,
+            show_heavy_trajectory: false,
+            use_spawn_origins: false,
+            spawn_origins: Vec::new(),
             toxic_trails_enabled: false,
             toxic_trails_max_emitters: default_toxic_trails_max_emitters(),
             striker_trails_enabled: default_striker_trails_enabled(),

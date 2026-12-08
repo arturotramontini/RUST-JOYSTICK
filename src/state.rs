@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::enemies::EnemyOptions;
@@ -71,6 +71,12 @@ pub const MAX_UNIVERSE_DEEPSKY: usize = 32;
 pub const DEEP_SPAWN_MIN_DIST: f32 = 500.0;
 pub const DEEP_SPAWN_MAX_DIST: f32 = 920.0;
 pub const DEEP_DESPAWN_DIST: f32 = 1050.0;
+/// Raggio di sicurezza attorno all'isola/piano terreno (`±62 m`) per gli avvicinamenti da sotto il piano.
+pub const GROUND_ISLAND_CLEAR_R: f32 = 66.5;
+/// Numero massimo di Corazzate ammesse contemporaneamente dentro la cupola esterna.
+pub const MAX_HEAVIES_IN_DOME: usize = 2;
+/// Raggio di pattugliamento orbitale delle Corazzate in attesa (distanza doppia della cupola esterna = 90 m).
+pub const HEAVY_ORBIT_RADIUS: f32 = DOME_RADIUS_XZ * 2.0;
 
 pub const MIN_PITCH_RAD: f32 = -15.0 * std::f32::consts::PI / 180.0;
 pub const MAX_PITCH_RAD: f32 = 90.0 * std::f32::consts::PI / 180.0;
@@ -736,6 +742,8 @@ pub struct SavedState {
     #[serde(default)]
     pub turret_mesh_mh: bool,
     #[serde(default)]
+    pub turret_dark_color: bool,
+    #[serde(default)]
     pub gyro_aim: bool,
     #[serde(default)]
     pub game_window_rect: Option<WindowRect>,
@@ -761,6 +769,8 @@ pub struct SavedState {
     pub universe_deepsky: Vec<UniverseDeepSky>,
     #[serde(default)]
     pub universe_seed: f32,
+    #[serde(default = "default_camera_screen_offset")]
+    pub camera_screen_offset: [f32; 2],
 }
 
 impl SavedState {
@@ -834,6 +844,7 @@ impl SavedState {
             turret_scale: 10.0,
             use_turret_mesh: true,
             turret_mesh_mh: false,
+            turret_dark_color: false,
             gyro_aim: false,
             game_window_rect: None,
             hud_window_rect: None,
@@ -842,6 +853,11 @@ impl SavedState {
             paused: false,
             enemy_options: EnemyOptions {
                 show_turret_lines: false,
+                show_scout_trajectory: false,
+                show_striker_trajectory: false,
+                show_heavy_trajectory: false,
+                use_spawn_origins: false,
+                spawn_origins: Vec::new(),
                 toxic_trails_enabled: false,
                 toxic_trails_max_emitters: 3,
                 striker_trails_enabled: true,
@@ -862,8 +878,13 @@ impl SavedState {
             universe_stars: Vec::new(),
             universe_deepsky: Vec::new(),
             universe_seed: 0.0,
+            camera_screen_offset: default_camera_screen_offset(),
         }
     }
+}
+
+pub fn default_camera_screen_offset() -> [f32; 2] {
+    [0.0, 0.18]
 }
 
 fn default_star_brightness() -> f32 {
@@ -1135,6 +1156,9 @@ pub enum ApproachStyle {
 pub enum EnemyFlightPhase {
     /// Arrivo dallo spazio profondo (~500..920 m) verso la cupola esterna in accelerazione e poi decelerazione.
     DeepApproach,
+    /// Pattugliamento orbitale attorno alla cupola a distanza doppia (~90 m), usato dalle Corazzate
+    /// in attesa quando ci sono già 2 Corazzate dentro la cupola.
+    Orbiting,
     /// Combattimento dentro la cupola esterna (ingaggiabile da mirini, armi e radar).
     #[default]
     InsideDome,
@@ -1916,6 +1940,9 @@ pub struct CameraState {
     pub roll: f32,
     pub distance: f32,
     pub first_person: bool,
+    /// Offset del centro scena in coordinate schermo NDC (`[x, y]` in `-0.85..=0.85`),
+    /// regolabile col joystick tenendo premuto Quadrato + Stick SX.
+    pub screen_offset: [f32; 2],
 }
 
 impl Default for CameraState {
@@ -1926,6 +1953,7 @@ impl Default for CameraState {
             roll: 0.0,
             distance: 90.47695,
             first_person: false,
+            screen_offset: default_camera_screen_offset(),
         }
     }
 }
@@ -2272,14 +2300,14 @@ impl EnemyKind {
         }
     }
 
-    /// Estrazione casuale pesata con proporzione media 6 : 3 : 1:
-    /// - Sonde (`Scout`): 60% (base)
-    /// - Caccia (`Striker`): 30% (metà delle sonde)
-    /// - Corazzate (`Heavy`): 10% (un sesto delle sonde)
+    /// Estrazione casuale pesata (Corazzate molto più rare):
+    /// - Sonde (`Scout`): 64%
+    /// - Caccia (`Striker`): 33%
+    /// - Corazzate (`Heavy`): 3%
     pub fn sample_weighted(rng: &mut SimpleRng) -> Self {
-        match (rng.next_u64() >> 32) % 10 {
-            0..=5 => EnemyKind::Scout,
-            6..=8 => EnemyKind::Striker,
+        match (rng.next_u64() >> 32) % 100 {
+            0..=63 => EnemyKind::Scout,
+            64..=96 => EnemyKind::Striker,
             _ => EnemyKind::Heavy,
         }
     }
@@ -2381,7 +2409,13 @@ impl Enemy {
         let sign = if rng.next_u64() & 1 == 0 { 1.0 } else { -1.0 };
         let yaw_offset = sign * rng.range_f32(25.0_f32.to_radians(), 78.0_f32.to_radians());
         let horiz = (base_horiz * yaw_offset.cos() + side * yaw_offset.sin()).normalize_or_zero();
-        let climb = rng.range_f32(0.24, 0.68);
+        let r_xz = (self.pos.x * self.pos.x + self.pos.z * self.pos.z).sqrt();
+        // Se si trova già sotto il piano e lontano dall'isola, può dileguarsi anche verso lo spazio inferiore
+        let climb = if self.pos.y < -10.0 && r_xz > GROUND_ISLAND_CLEAR_R + 20.0 {
+            rng.range_f32(-0.55, 0.18)
+        } else {
+            rng.range_f32(0.24, 0.68)
+        };
         let dir = (horiz * (1.0 - climb * climb).max(0.1).sqrt() + Vec3::Y * climb).normalize_or_zero();
         self.retreat_dir = if dir.length_squared() > 1e-4 {
             dir
@@ -2422,7 +2456,7 @@ impl Enemy {
         let turn_rate = match self.kind {
             EnemyKind::Scout => 9.5,
             EnemyKind::Striker => 8.0,
-            EnemyKind::Heavy => 5.5,
+            EnemyKind::Heavy => 2.1,
         };
         let t = 1.0 - (-turn_rate * dt.max(0.0)).exp();
         let blended = self.heading.lerp(desired, t);
@@ -2490,7 +2524,7 @@ impl Enemy {
         let deep_burn = match self.flight_phase {
             EnemyFlightPhase::DeepApproach => ((self.vel.length() - 16.0) / 38.0).clamp(0.0, 1.0),
             EnemyFlightPhase::Retreating => (0.55 + self.retreat_time * 0.25).clamp(0.55, 1.0),
-            EnemyFlightPhase::InsideDome => 0.0,
+            EnemyFlightPhase::Orbiting | EnemyFlightPhase::InsideDome => 0.0,
         };
         let target = if self.thruster_on {
             (0.82 + 0.18 * dash_boost.max(deep_burn)).clamp(0.0, 1.0)
@@ -2642,9 +2676,14 @@ pub fn spawn_enemy_on_dome(rng: &mut SimpleRng, target_pos: Vec3, id: u64) -> En
     let (weave_amp_h, weave_freq_h) = match kind {
         EnemyKind::Scout => (rng.range_f32(0.62, 0.92), rng.range_f32(0.45, 0.68)),
         EnemyKind::Striker => (rng.range_f32(0.45, 0.72), rng.range_f32(0.32, 0.50)),
-        EnemyKind::Heavy => (rng.range_f32(0.28, 0.46), rng.range_f32(0.22, 0.34)),
+        // Corazzato: deriva ampissima e lentissima, da nave capitale pesante (nessun zig-zag stretto)
+        EnemyKind::Heavy => (rng.range_f32(0.06, 0.13), rng.range_f32(0.04, 0.08)),
     };
-    let weave_amp_v = weave_amp_h * rng.range_f32(0.35, 0.55);
+    let weave_amp_v = if kind == EnemyKind::Heavy {
+        weave_amp_h * rng.range_f32(0.20, 0.38)
+    } else {
+        weave_amp_h * rng.range_f32(0.35, 0.55)
+    };
     let weave_freq_v = weave_freq_h * rng.range_f32(0.72, 1.28);
     let dir = (target_pos - pos).normalize_or_zero();
     let heading = if dir.length_squared() > 1e-4 { dir } else { Vec3::NEG_Z };
@@ -2695,28 +2734,154 @@ pub fn spawn_enemy_on_dome(rng: &mut SimpleRng, target_pos: Vec3, id: u64) -> En
     }
 }
 
+/// Genera **una sola** origine di partenza casuale nello spazio profondo, garantita visibile
+/// dentro la finestra GPU alla massima ampiezza di visione (`MAX_ZOOM_DIST`), evitando
+/// gli angoli occupati da punteggi/minimappa e la zona centrale occupata dall'isola.
+pub fn generate_visible_spawn_origin(
+    rng: &mut SimpleRng,
+    camera: &CameraState,
+    player: &PlayerState,
+    aspect: f32,
+) -> Vec<[f32; 3]> {
+    let aspect = aspect.clamp(0.5, 4.0);
+    let wide_cam = CameraState {
+        yaw: camera.yaw,
+        pitch: camera.pitch,
+        roll: camera.roll,
+        distance: MAX_ZOOM_DIST,
+        first_person: false,
+        screen_offset: camera.screen_offset,
+    };
+    let (eye, target) = wide_cam.eye_and_target(player);
+    let forward_dir = (target - eye).normalize_or_zero();
+    let up = if forward_dir.y.abs() > 0.99 {
+        Vec3::new(wide_cam.yaw.sin(), 0.0, -wide_cam.yaw.cos())
+    } else {
+        Vec3::Y
+    };
+    let mut view = Mat4::look_at_rh(eye, target, up);
+    if wide_cam.roll.abs() > 1e-5 {
+        view = Mat4::from_axis_angle(Vec3::Z, wide_cam.roll) * view;
+    }
+    let mut proj = Mat4::perspective_rh(60.0_f32.to_radians(), aspect, 0.05, 4500.0);
+    proj = Mat4::from_translation(Vec3::new(
+        wide_cam.screen_offset[0],
+        wide_cam.screen_offset[1],
+        0.0,
+    )) * proj;
+    let inv_vp = (proj * view).inverse();
+
+    let mut fallback = eye + forward_dir * 460.0 + Vec3::Y * 90.0;
+    for _ in 0..48 {
+        let ndc_x = rng.range_f32(-0.82, 0.82);
+        let ndc_y = rng.range_f32(-0.68, 0.78);
+        // Evita overlay punteggi (alto SX), minimappa (basso DX) e centro isola
+        if (ndc_x < -0.52 && ndc_y > 0.56) || (ndc_x > 0.48 && ndc_y < -0.34) {
+            continue;
+        }
+        if (ndc_x - wide_cam.screen_offset[0]).abs() < 0.28
+            && (ndc_y - wide_cam.screen_offset[1]).abs() < 0.24
+        {
+            continue;
+        }
+
+        let p_near = inv_vp.project_point3(Vec3::new(ndc_x, ndc_y, 0.1));
+        let p_far = inv_vp.project_point3(Vec3::new(ndc_x, ndc_y, 0.9));
+        let ray = (p_far - p_near).normalize_or_zero();
+        if ray.length_squared() < 0.5 {
+            continue;
+        }
+        let d_eye = rng.range_f32(390.0, 560.0);
+        let cand = eye + ray * d_eye;
+        fallback = cand;
+        if cand.length() >= 280.0 && cand.y.abs() >= 22.0 {
+            return vec![cand.to_array()];
+        }
+    }
+    vec![fallback.to_array()]
+}
+
 /// Genera un avversario nello spazio profondo (~10× il piano = `500..920 m`) con una traiettoria
 /// di avvicinamento casuale (`Spiral`, `Spline` o `Direct`) verso un punto d'ingresso sulla cupola esterna
 /// e con eventuale decisione casuale di disimpegnarsi (da lontano, vicino o dentro la cupola).
+#[cfg(test)]
 pub fn spawn_enemy_deep_space(rng: &mut SimpleRng, target_pos: Vec3, id: u64) -> Enemy {
+    spawn_enemy_deep_space_from_origin(rng, target_pos, id, None)
+}
+
+/// Come `spawn_enemy_deep_space`, ma se `forced_origin` è `Some(pos)` fa partire l'avversario
+/// nei pressi di quel punto fisso nello spazio profondo scegliendo un ingresso sulla cupola
+/// superiore rivolto verso quella direzione. Gli avversari possono partire sia sopra sia sotto
+/// il piano: se arrivano da sotto, aggirano sempre l'isola/terreno dall'esterno prima di
+/// risalire ed entrare nella cupola esterna superiore.
+pub fn spawn_enemy_deep_space_from_origin(
+    rng: &mut SimpleRng,
+    target_pos: Vec3,
+    id: u64,
+    forced_origin: Option<Vec3>,
+) -> Enemy {
     let mut enemy = spawn_enemy_on_dome(rng, target_pos, id);
-    let entry_pos = enemy.pos;
-    let entry_dir = entry_pos.normalize_or_zero();
+    let (start_pos, entry_pos) = if let Some(origin) = forced_origin {
+        let jitter = Vec3::new(
+            rng.range_f32(-14.0, 14.0),
+            rng.range_f32(-10.0, 10.0),
+            rng.range_f32(-14.0, 14.0),
+        );
+        let s_pos = origin + jitter;
 
-    // Punto di nascita nello spazio profondo (~500..920 m) nello stesso quadrante celeste ±38°, sopra l'orizzonte
-    let entry_yaw = entry_dir.x.atan2(-entry_dir.z);
-    let spawn_yaw = entry_yaw + rng.range_f32(-38.0_f32.to_radians(), 38.0_f32.to_radians());
-    let spawn_elev = rng.range_f32(10.0_f32.to_radians(), 68.0_f32.to_radians());
-    let spawn_dist = rng.range_f32(DEEP_SPAWN_MIN_DIST, DEEP_SPAWN_MAX_DIST);
-    let start_pos = Vec3::new(
-        spawn_dist * spawn_elev.cos() * spawn_yaw.sin(),
-        (spawn_dist * spawn_elev.sin()).max(26.0),
-        -spawn_dist * spawn_elev.cos() * spawn_yaw.cos(),
-    );
+        let orig_horiz = Vec3::new(origin.x, 0.0, origin.z).normalize_or_zero();
+        let orig_yaw = if orig_horiz.length_squared() > 1e-4 {
+            orig_horiz.x.atan2(-orig_horiz.z)
+        } else {
+            rng.range_f32(0.0, std::f32::consts::TAU)
+        };
+        let entry_yaw = orig_yaw + rng.range_f32(-42.0_f32.to_radians(), 42.0_f32.to_radians());
+        let min_phi = if s_pos.y < 10.0 { 18.0_f32 } else { 12.0_f32 };
+        let entry_phi = rng.range_f32(min_phi.to_radians(), 62.0_f32.to_radians());
+        let e_pos = Vec3::new(
+            DOME_RADIUS_XZ * entry_phi.cos() * entry_yaw.sin(),
+            (DOME_HEIGHT_Y * entry_phi.sin()).max(3.0),
+            -DOME_RADIUS_XZ * entry_phi.cos() * entry_yaw.cos(),
+        );
+        (s_pos, e_pos)
+    } else {
+        let below_plane = rng.next_f32() < 0.35;
+        let min_phi = if below_plane { 18.0_f32 } else { 12.0_f32 };
+        let entry_theta = rng.range_f32(0.0, std::f32::consts::TAU);
+        let entry_phi = rng.range_f32(min_phi.to_radians(), 62.0_f32.to_radians());
+        let e_pos = Vec3::new(
+            DOME_RADIUS_XZ * entry_phi.cos() * entry_theta.sin(),
+            (DOME_HEIGHT_Y * entry_phi.sin()).max(3.0),
+            -DOME_RADIUS_XZ * entry_phi.cos() * entry_theta.cos(),
+        );
+        let entry_yaw = e_pos.x.atan2(-e_pos.z);
+        let spawn_yaw = entry_yaw + rng.range_f32(-38.0_f32.to_radians(), 38.0_f32.to_radians());
+        let spawn_elev = if below_plane {
+            rng.range_f32(-50.0_f32.to_radians(), -12.0_f32.to_radians())
+        } else {
+            rng.range_f32(10.0_f32.to_radians(), 66.0_f32.to_radians())
+        };
+        let spawn_dist = rng.range_f32(DEEP_SPAWN_MIN_DIST, DEEP_SPAWN_MAX_DIST);
+        let s_pos = Vec3::new(
+            spawn_dist * spawn_elev.cos() * spawn_yaw.sin(),
+            spawn_dist * spawn_elev.sin(),
+            -spawn_dist * spawn_elev.cos() * spawn_yaw.cos(),
+        );
+        (s_pos, e_pos)
+    };
 
-    // Scelta casuale del tipo di moto in avvicinamento: Spirale (35%), Spline (38%), Diretto (27%)
+    // Scelta casuale del tipo di moto in avvicinamento:
+    // per i Corazzati privilegia archi dolci e maestosi (niente spirali strette)
     let style_roll = rng.next_f32();
-    let style = if style_roll < 0.35 {
+    let style = if enemy.kind == EnemyKind::Heavy {
+        if style_roll < 0.18 {
+            ApproachStyle::Spiral
+        } else if style_roll < 0.62 {
+            ApproachStyle::Spline
+        } else {
+            ApproachStyle::Direct
+        }
+    } else if style_roll < 0.35 {
         ApproachStyle::Spiral
     } else if style_roll < 0.73 {
         ApproachStyle::Spline
@@ -2730,45 +2895,111 @@ pub fn spawn_enemy_deep_space(rng: &mut SimpleRng, target_pos: Vec3, id: u64) ->
     let up_ref = if seg_dir.y.abs() > 0.92 { Vec3::Z } else { Vec3::Y };
     let right_ax = seg_dir.cross(up_ref).normalize_or_zero();
     let up_ax = right_ax.cross(seg_dir).normalize_or_zero();
+    let from_below = start_pos.y < 10.0;
 
-    let (ctrl1, ctrl2, spiral_turns, spiral_radius) = match style {
-        ApproachStyle::Spiral => {
-            let sign = if rng.next_u64() & 1 == 0 { 1.0 } else { -1.0 };
-            let turns = sign * rng.range_f32(1.15, 2.25);
-            let radius = rng.range_f32(55.0, 125.0);
-            (
-                start_pos.lerp(entry_pos, 0.33),
-                start_pos.lerp(entry_pos, 0.67),
-                turns,
-                radius,
-            )
-        }
-        ApproachStyle::Spline => {
-            let s1 = if rng.next_u64() & 1 == 0 { 1.0 } else { -1.0 };
-            let s2 = if rng.next_f32() < 0.68 { -s1 } else { s1 };
-            let lat1 = s1 * rng.range_f32(85.0, 210.0);
-            let vert1 = rng.range_f32(-20.0, 125.0);
-            let lat2 = s2 * rng.range_f32(55.0, 145.0);
-            let vert2 = rng.range_f32(10.0, 85.0);
-            let mut c1 = start_pos.lerp(entry_pos, 0.34) + right_ax * lat1 + up_ax * vert1;
-            let mut c2 = start_pos.lerp(entry_pos, 0.72) + right_ax * lat2 + up_ax * vert2;
-            c1.y = c1.y.max(24.0);
-            c2.y = c2.y.max(12.0);
-            (c1, c2, 0.0, 0.0)
-        }
-        ApproachStyle::Direct => {
-            let s1 = if rng.next_u64() & 1 == 0 { 1.0 } else { -1.0 };
-            let mut c1 = start_pos.lerp(entry_pos, 0.35)
-                + right_ax * (s1 * rng.range_f32(6.0, 24.0))
-                + up_ax * rng.range_f32(-6.0, 22.0);
-            let mut c2 = start_pos.lerp(entry_pos, 0.72)
-                + right_ax * (s1 * rng.range_f32(3.0, 14.0))
-                + up_ax * rng.range_f32(0.0, 14.0);
-            c1.y = c1.y.max(16.0);
-            c2.y = c2.y.max(8.0);
-            (c1, c2, 0.0, 0.0)
+    // Direzione radiale sul piano XZ attorno al bordo esterno dell'isola dal lato dell'ingresso
+    let rim_dir_xz = {
+        let d = Vec3::new(entry_pos.x, 0.0, entry_pos.z).normalize_or_zero();
+        if d.length_squared() > 1e-4 {
+            d
+        } else {
+            let s = Vec3::new(start_pos.x, 0.0, start_pos.z).normalize_or_zero();
+            if s.length_squared() > 1e-4 { s } else { Vec3::NEG_Z }
         }
     };
+    let rim_side_xz = Vec3::new(-rim_dir_xz.z, 0.0, rim_dir_xz.x);
+
+    let (ctrl1, ctrl2, mut spiral_turns, mut spiral_radius) = if from_below {
+        // Avvicinamento da sotto il piano:
+        // - ctrl1 resta nello spazio inferiore/esterno all'isola
+        // - ctrl2 aggira largamente il bordo dell'isola (r_xz = 88..132 m) risalendo sopra il piano (y = 26..58 m)
+        // così la curva entra dolcemente nella cupola esterna superiore senza mai toccare né bucare il piano!
+        let side_sign = if rng.next_u64() & 1 == 0 { 1.0 } else { -1.0 };
+        match style {
+            ApproachStyle::Spiral => {
+                let turns = side_sign * rng.range_f32(0.85, 1.45);
+                let radius = rng.range_f32(28.0, 58.0);
+                let c1 = start_pos.lerp(entry_pos, 0.34)
+                    + rim_side_xz * (side_sign * rng.range_f32(25.0, 65.0));
+                let rim_r = rng.range_f32(90.0, 124.0);
+                let c2 = rim_dir_xz * rim_r
+                    + rim_side_xz * (side_sign * rng.range_f32(14.0, 42.0))
+                    + Vec3::Y * rng.range_f32(26.0, 52.0);
+                (c1, c2, turns, radius)
+            }
+            ApproachStyle::Spline => {
+                let s2 = if rng.next_f32() < 0.65 { -side_sign } else { side_sign };
+                let mut c1 = start_pos.lerp(entry_pos, 0.35)
+                    + rim_side_xz * (side_sign * rng.range_f32(48.0, 115.0))
+                    + Vec3::Y * rng.range_f32(-45.0, 20.0);
+                let c1_r = (c1.x * c1.x + c1.z * c1.z).sqrt();
+                if c1_r < 120.0 {
+                    c1 = rim_dir_xz * 125.0 + rim_side_xz * (side_sign * 70.0) + Vec3::Y * c1.y;
+                }
+                let rim_r = rng.range_f32(88.0, 125.0);
+                let c2 = rim_dir_xz * rim_r
+                    + rim_side_xz * (s2 * rng.range_f32(18.0, 48.0))
+                    + Vec3::Y * rng.range_f32(26.0, 52.0);
+                (c1, c2, 0.0, 0.0)
+            }
+            ApproachStyle::Direct => {
+                let c1 = start_pos.lerp(
+                    rim_dir_xz * 125.0 + Vec3::Y * (-12.0),
+                    0.52,
+                ) + rim_side_xz * (side_sign * rng.range_f32(12.0, 38.0));
+                let rim_r = rng.range_f32(88.0, 118.0);
+                let c2 = rim_dir_xz * rim_r
+                    + rim_side_xz * (side_sign * rng.range_f32(8.0, 28.0))
+                    + Vec3::Y * rng.range_f32(26.0, 48.0);
+                (c1, c2, 0.0, 0.0)
+            }
+        }
+    } else {
+        match style {
+            ApproachStyle::Spiral => {
+                let sign = if rng.next_u64() & 1 == 0 { 1.0 } else { -1.0 };
+                let turns = sign * rng.range_f32(0.85, 1.50);
+                let radius = rng.range_f32(30.0, 68.0);
+                (
+                    start_pos.lerp(entry_pos, 0.33),
+                    start_pos.lerp(entry_pos, 0.67),
+                    turns,
+                    radius,
+                )
+            }
+            ApproachStyle::Spline => {
+                let s1 = if rng.next_u64() & 1 == 0 { 1.0 } else { -1.0 };
+                let s2 = if rng.next_f32() < 0.68 { -s1 } else { s1 };
+                let lat1 = s1 * rng.range_f32(48.0, 120.0);
+                let vert1 = rng.range_f32(-14.0, 72.0);
+                let lat2 = s2 * rng.range_f32(32.0, 82.0);
+                let vert2 = rng.range_f32(8.0, 52.0);
+                let mut c1 = start_pos.lerp(entry_pos, 0.34) + right_ax * lat1 + up_ax * vert1;
+                let mut c2 = start_pos.lerp(entry_pos, 0.72) + right_ax * lat2 + up_ax * vert2;
+                c1.y = c1.y.max(24.0);
+                c2.y = c2.y.max(14.0);
+                (c1, c2, 0.0, 0.0)
+            }
+            ApproachStyle::Direct => {
+                let s1 = if rng.next_u64() & 1 == 0 { 1.0 } else { -1.0 };
+                let mut c1 = start_pos.lerp(entry_pos, 0.35)
+                    + right_ax * (s1 * rng.range_f32(6.0, 24.0))
+                    + up_ax * rng.range_f32(-6.0, 22.0);
+                let mut c2 = start_pos.lerp(entry_pos, 0.72)
+                    + right_ax * (s1 * rng.range_f32(3.0, 14.0))
+                    + up_ax * rng.range_f32(0.0, 14.0);
+                c1.y = c1.y.max(16.0);
+                c2.y = c2.y.max(10.0);
+                (c1, c2, 0.0, 0.0)
+            }
+        }
+    };
+
+    // I Corazzati usano un arco largo e solenne (al più mezzo giro dolce invece di avvitamenti stretti)
+    if enemy.kind == EnemyKind::Heavy && style == ApproachStyle::Spiral {
+        spiral_turns = spiral_turns.signum() * rng.range_f32(0.32, 0.62);
+        spiral_radius *= 0.72;
+    }
 
     // Durata della tratta profonda in base alla categoria (Sonda più scattante, Corazzato più maestoso)
     let duration = match enemy.kind {

@@ -34,6 +34,7 @@ pub struct UiActions {
     pub stop_match_clicked: bool,
     pub toggle_pause_clicked: bool,
     pub change_universe_clicked: bool,
+    pub regenerate_spawn_origins_clicked: bool,
     pub test_shot_sound: Option<EnemyKind>,
     pub test_barrier_sound: bool,
     pub test_laser_sound: Option<usize>,
@@ -136,6 +137,7 @@ pub struct UiStateMut<'a> {
     pub turret_scale: &'a mut f32,
     pub use_turret_mesh: &'a mut bool,
     pub turret_mesh_mh: &'a mut bool,
+    pub turret_dark_color: &'a mut bool,
     pub last_save_status: &'a str,
 }
 
@@ -964,14 +966,16 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 ui.add_space(6.0);
 
                 // Riquadro 2b: Gestione avversari (modulo dedicato src/enemies/)
-                draw_enemies_panel(
+                if draw_enemies_panel(
                     ui,
                     state.enemy_options,
                     state.enemies.len(),
                     state.active_striker_trails_count,
                     state.active_toxic_trails_count,
                     state.armed_toxic_carriers_count,
-                );
+                ) {
+                    actions.regenerate_spawn_origins_clicked = true;
+                }
 
                 ui.add_space(6.0);
 
@@ -1103,6 +1107,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         ui.selectable_value(state.turret_mesh_mh, true, "Medio-Alto (MH)");
                     });
                 });
+                ui.checkbox(state.turret_dark_color, "Torretta scura (antracite)");
                 ui.add(
                     egui::Slider::new(state.turret_scale, 1.0..=10.0)
                         .text("Torretta e cannone")
@@ -1224,6 +1229,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                         ui.heading("Vista Mondo & Scorciatoie");
                         ui.label("• Stick SX: laterale = ruota mondo e minimappa | verticale = inclina il piano (da leggermente sotto fino a verticale dall'alto).");
+                        ui.label("• □ (Quadrato) + Stick SX: sposta il centro torretta/griglia/terreno nella finestra GPU (Reset Vista lo ricentra).");
                         ui.label("• Mouse Centrale + laterale: ruota mondo e minimappa.");
                         ui.label("• Shift + Frecce / WASD: ruota e inclina la vista del mondo.");
                         ui.label("• Rotellina Mouse / L2–R2: Zoom in 3ª persona (0.5 m – 130 m).");
@@ -2310,6 +2316,7 @@ pub fn draw_game_minimap_overlay(
     prealarm_threat_present: bool,
     show_barrier_dome: bool,
     crosshair_world_pos: [Option<Vec3>; 2],
+    spawn_origins: &[[f32; 3]],
 ) {
     egui::Area::new(egui::Id::new("game_minimap_overlay"))
         .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-14.0, -14.0))
@@ -2332,6 +2339,7 @@ pub fn draw_game_minimap_overlay(
                 prealarm_threat_present,
                 show_barrier_dome,
                 crosshair_world_pos,
+                spawn_origins,
             );
         });
 }
@@ -2374,6 +2382,7 @@ pub fn draw_minimap_square(
     prealarm_threat_present: bool,
     show_barrier_dome: bool,
     crosshair_world_pos: [Option<Vec3>; 2],
+    spawn_origins: &[[f32; 3]],
 ) {
     let size = egui::vec2(320.0, 320.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
@@ -2412,6 +2421,36 @@ pub fn draw_minimap_square(
         ],
         egui::Stroke::new(1.8_f32, egui::Color32::from_rgba_unmultiplied(150, 210, 255, 210)),
     );
+
+    // Simboli direzionali sul bordo radar per i 1..=3 punti di generazione fissi nello spazio profondo
+    for &orig in spawn_origins.iter().take(3) {
+        let len_xz = (orig[0] * orig[0] + orig[2] * orig[2]).sqrt();
+        if len_xz < 1e-3 {
+            continue;
+        }
+        let nx = orig[0] / len_xz;
+        let nz = orig[2] / len_xz;
+        let u = nx * cos_y + nz * sin_y;
+        let v = -nx * sin_y + nz * cos_y;
+        let rim_pos = egui::pos2(center.x + u * (outer_r - 2.0), center.y + v * (outer_r - 2.0));
+        let d = 5.2_f32;
+        let diamond = vec![
+            egui::pos2(rim_pos.x, rim_pos.y - d),
+            egui::pos2(rim_pos.x + d, rim_pos.y),
+            egui::pos2(rim_pos.x, rim_pos.y + d),
+            egui::pos2(rim_pos.x - d, rim_pos.y),
+        ];
+        let fill = if orig[1] < 0.0 {
+            egui::Color32::from_rgba_unmultiplied(195, 115, 255, 235)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(80, 240, 255, 235)
+        };
+        p.add(egui::Shape::convex_polygon(
+            diamond,
+            fill,
+            egui::Stroke::new(1.3_f32, egui::Color32::from_rgb(255, 225, 110)),
+        ));
+    }
 
     // Quadrato del piano (±50 m) ruotato insieme al mondo
     let corners = vec![
@@ -2480,7 +2519,7 @@ pub fn draw_minimap_square(
     );
     if prealarm_threat_present || show_barrier_dome {
         let (stroke_w, col) = if prealarm_threat_present {
-            (1.3_f32, egui::Color32::from_rgba_unmultiplied(255, 136, 0, 255))
+            (1.3_f32, egui::Color32::from_rgba_unmultiplied(255, 136, 0, 85))
         } else {
             (1.0_f32, egui::Color32::from_rgba_unmultiplied(64, 64, 64, 64))
         };
@@ -2492,7 +2531,7 @@ pub fn draw_minimap_square(
     }
     if close_threat_present || show_barrier_dome {
         let (stroke_w, col) = if close_threat_present {
-            (1.4_f32, egui::Color32::from_rgba_unmultiplied(255, 0, 0, 255))
+            (1.4_f32, egui::Color32::from_rgba_unmultiplied(255, 0, 0, 105))
         } else {
             (1.0_f32, egui::Color32::from_rgba_unmultiplied(64, 64, 64, 64))
         };

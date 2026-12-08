@@ -5,7 +5,7 @@ pub mod toxic_trails;
 pub mod ui;
 pub mod visuals;
 
-pub use approach::{step_enemy_flight, EnemyStepOutcome};
+pub use approach::{heavy_holds_dome_slot, step_enemy_flight, EnemyStepOutcome};
 pub use config::EnemyOptions;
 pub use striker_trails::StrikerTrailsState;
 pub use toxic_trails::{
@@ -15,6 +15,6 @@ pub use toxic_trails::{
 };
 pub use ui::draw_enemies_panel;
 pub use visuals::{
-    append_distant_enemy_glints, append_enemy_turret_lines, append_striker_thrusters,
-    MAX_ENEMY_LINE_VERTICES,
+    append_distant_enemy_glints, append_enemy_turret_lines, append_spawn_origin_markers,
+    append_striker_thrusters, HeavyTrailsState, MAX_ENEMY_LINE_VERTICES,
 };

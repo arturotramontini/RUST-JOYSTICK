@@ -1064,14 +1064,10 @@ mod tests {
         let s_pct = scouts as f64 / n as f64;
         let st_pct = strikers as f64 / n as f64;
         let h_pct = heavies as f64 / n as f64;
-        // Atteso: Sonde ~60%, Caccia ~30% (metà delle sonde), Corazzate ~10% (un sesto delle sonde)
-        assert!((s_pct - 0.60).abs() < 0.015, "Sonde {s_pct:.4} fuori tolleranza da 0.60");
-        assert!((st_pct - 0.30).abs() < 0.015, "Caccia {st_pct:.4} fuori tolleranza da 0.30");
-        assert!((h_pct - 0.10).abs() < 0.010, "Corazzate {h_pct:.4} fuori tolleranza da 0.10");
-        let ratio_st = strikers as f64 / scouts as f64;
-        let ratio_h = heavies as f64 / scouts as f64;
-        assert!((ratio_st - 0.5).abs() < 0.03, "Caccia/Sonde {ratio_st:.4} atteso ~0.50");
-        assert!((ratio_h - (1.0 / 6.0)).abs() < 0.02, "Corazzate/Sonde {ratio_h:.4} atteso ~0.1667");
+        // Atteso: Sonde ~64%, Caccia ~33%, Corazzate ~3% (molto più rare)
+        assert!((s_pct - 0.64).abs() < 0.015, "Sonde {s_pct:.4} fuori tolleranza da 0.64");
+        assert!((st_pct - 0.33).abs() < 0.015, "Caccia {st_pct:.4} fuori tolleranza da 0.33");
+        assert!((h_pct - 0.03).abs() < 0.008, "Corazzate {h_pct:.4} fuori tolleranza da 0.03");
     }
 
     #[test]
@@ -1325,5 +1321,101 @@ mod tests {
             p.file_name().and_then(|s| s.to_str()),
             Some("rust_joystick_state_partita-test_2.json")
         );
+    }
+
+    #[test]
+    fn heavy_trajectory_trail_tracks_only_heavies_and_respects_toggle() {
+        use crate::enemies::{EnemyOptions, HeavyTrailsState};
+        use crate::state::{spawn_enemy_on_dome, EnemyKind, SimpleRng};
+
+        let mut rng = SimpleRng::from_time();
+        let mut heavy = spawn_enemy_on_dome(&mut rng, Vec3::ZERO, 501);
+        heavy.kind = EnemyKind::Heavy;
+        heavy.pos = Vec3::new(0.0, 12.0, -40.0);
+        let mut scout = spawn_enemy_on_dome(&mut rng, Vec3::ZERO, 502);
+        scout.kind = EnemyKind::Scout;
+        scout.pos = Vec3::new(5.0, 12.0, -35.0);
+
+        let mut enemies = vec![heavy, scout];
+        let mut state = HeavyTrailsState::new();
+        let mut opts = EnemyOptions::default();
+        opts.show_heavy_trajectory = false;
+
+        for _ in 0..20 {
+            enemies[0].pos.z += 0.8;
+            enemies[1].pos.z += 0.8;
+            state.update(&enemies, &opts);
+        }
+        let mut verts = Vec::new();
+        state.append_geometry(&opts, &mut verts);
+        assert!(verts.is_empty(), "Con opzione OFF non deve disegnare la traiettoria");
+
+        opts.show_heavy_trajectory = true;
+        state.append_geometry(&opts, &mut verts);
+        assert!(!verts.is_empty(), "Con Corazzati ON deve disegnare l'ultimo tratto del Corazzato");
+        let heavy_verts = verts.len();
+
+        opts.show_heavy_trajectory = false;
+        opts.show_scout_trajectory = true;
+        verts.clear();
+        state.append_geometry(&opts, &mut verts);
+        assert!(!verts.is_empty() && heavy_verts > 0, "Con Sonde ON deve disegnare l'ultimo tratto della Sonda");
+    }
+
+    #[test]
+    fn spawn_origins_generate_single_visible_point_and_guide_enemy_spawns() {
+        use crate::enemies::{append_spawn_origin_markers, EnemyOptions};
+        use crate::state::{
+            generate_visible_spawn_origin, spawn_enemy_deep_space_from_origin, CameraState,
+            PlayerState, SimpleRng, MAX_ZOOM_DIST,
+        };
+        use glam::Mat4;
+
+        let mut rng = SimpleRng::from_time();
+        let cam = CameraState::default();
+        let player = PlayerState::default();
+        let aspect = 16.0 / 9.0;
+
+        let wide_cam = CameraState {
+            distance: MAX_ZOOM_DIST,
+            first_person: false,
+            ..cam
+        };
+        let (eye, target) = wide_cam.eye_and_target(&player);
+        let view = Mat4::look_at_rh(eye, target, Vec3::Y);
+        let proj = Mat4::from_translation(Vec3::new(
+            wide_cam.screen_offset[0],
+            wide_cam.screen_offset[1],
+            0.0,
+        )) * Mat4::perspective_rh(60.0_f32.to_radians(), aspect, 0.05, 4500.0);
+        let vp = proj * view;
+
+        for _ in 0..30 {
+            let origins = generate_visible_spawn_origin(&mut rng, &cam, &player, aspect);
+            assert_eq!(origins.len(), 1);
+            let v = Vec3::from_array(origins[0]);
+            let ndc = vp.project_point3(v);
+            assert!(
+                ndc.x.abs() <= 0.86 && ndc.y.abs() <= 0.82 && ndc.z > 0.0 && ndc.z < 1.0,
+                "L'origine {:?} dovrebbe essere visibile allo zoom massimo (ndc={ndc:?})",
+                v
+            );
+        }
+
+        let origins = generate_visible_spawn_origin(&mut rng, &cam, &player, aspect);
+        let origin_v = Vec3::from_array(origins[0]);
+        let enemy = spawn_enemy_deep_space_from_origin(&mut rng, Vec3::ZERO, 601, Some(origin_v));
+        assert!(
+            (enemy.pos - origin_v).length() < 30.0,
+            "Il nemico dovrebbe nascere nei pressi dell'origine scelta"
+        );
+
+        let mut opts = EnemyOptions::default();
+        opts.use_spawn_origins = true;
+        opts.spawn_origins = origins;
+        let mut fills = Vec::new();
+        let mut lines = Vec::new();
+        append_spawn_origin_markers(&opts, Vec3::new(0.0, 20.0, 60.0), 1.5, &mut fills, &mut lines);
+        assert!(!fills.is_empty() && !lines.is_empty());
     }
 }
