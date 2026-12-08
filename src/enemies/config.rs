@@ -1,4 +1,9 @@
+use crate::state::{EnemyKind, SimpleRng};
 use serde::{Deserialize, Serialize};
+
+pub fn default_enemy_enabled() -> bool {
+    true
+}
 
 pub fn default_toxic_trails_max_emitters() -> u8 {
     3
@@ -69,6 +74,9 @@ pub struct EnemyOptions {
     /// Numero massimo di Caccia che emettono contemporaneamente la scia (1..=5).
     #[serde(default = "default_striker_trails_max_emitters")]
     pub striker_trails_max_emitters: u8,
+    /// Abilita la generazione, visualizzazione e conteggio delle Sonde.
+    #[serde(default = "default_enemy_enabled")]
+    pub scout_enabled: bool,
     /// Usa la mesh 3D texturizzata `sonda_aliena` al posto del tronco di piramide per le Sonde.
     #[serde(default = "default_use_scout_mesh")]
     pub use_scout_mesh: bool,
@@ -78,6 +86,9 @@ pub struct EnemyOptions {
     /// Fattore di scala visiva applicato alla mesh 3D `sonda_aliena` (rispetto al raggio della Sonda).
     #[serde(default = "default_scout_mesh_scale")]
     pub scout_mesh_scale: f32,
+    /// Abilita la generazione, visualizzazione e conteggio dei Caccia.
+    #[serde(default = "default_enemy_enabled")]
+    pub striker_enabled: bool,
     /// Usa la mesh 3D texturizzata `caccia_alieno` al posto dell'ottaedro per i Caccia.
     #[serde(default = "default_use_striker_mesh")]
     pub use_striker_mesh: bool,
@@ -87,6 +98,9 @@ pub struct EnemyOptions {
     /// Fattore di scala visiva applicato alla mesh 3D `caccia_alieno` (rispetto al raggio del Caccia).
     #[serde(default = "default_striker_mesh_scale")]
     pub striker_mesh_scale: f32,
+    /// Abilita la generazione, visualizzazione e conteggio dei Corazzati.
+    #[serde(default = "default_enemy_enabled")]
+    pub heavy_enabled: bool,
     /// Usa la mesh 3D texturizzata `corazzato_alieno` al posto del cubo per i Corazzati.
     #[serde(default = "default_use_heavy_mesh")]
     pub use_heavy_mesh: bool,
@@ -111,15 +125,142 @@ impl Default for EnemyOptions {
             toxic_trails_max_emitters: default_toxic_trails_max_emitters(),
             striker_trails_enabled: default_striker_trails_enabled(),
             striker_trails_max_emitters: default_striker_trails_max_emitters(),
+            scout_enabled: default_enemy_enabled(),
             use_scout_mesh: default_use_scout_mesh(),
             scout_mesh_mh: false,
             scout_mesh_scale: default_scout_mesh_scale(),
+            striker_enabled: default_enemy_enabled(),
             use_striker_mesh: default_use_striker_mesh(),
             striker_mesh_mh: false,
             striker_mesh_scale: default_striker_mesh_scale(),
+            heavy_enabled: default_enemy_enabled(),
             use_heavy_mesh: default_use_heavy_mesh(),
             heavy_mesh_mh: false,
             heavy_mesh_scale: default_heavy_mesh_scale(),
         }
+    }
+}
+
+impl EnemyOptions {
+    /// Restituisce `true` se la categoria di avversario è abilitata (non impostata su `Nessuno`).
+    pub fn is_kind_enabled(&self, kind: EnemyKind) -> bool {
+        match kind {
+            EnemyKind::Scout => self.scout_enabled,
+            EnemyKind::Striker => self.striker_enabled,
+            EnemyKind::Heavy => self.heavy_enabled,
+        }
+    }
+
+    /// Restituisce `true` se almeno una categoria di avversario è abilitata.
+    pub fn any_kind_enabled(&self) -> bool {
+        EnemyKind::ALL.iter().any(|&k| self.is_kind_enabled(k))
+    }
+
+    /// Estrae casualmente una categoria di avversario fra quelle abilitate, mantenendo
+    /// i pesi relativi originali (`Scout: 64`, `Striker: 33`, `Heavy: 3`).
+    /// Restituisce `None` se tutte le categorie sono su `Nessuno`.
+    pub fn sample_enabled_kind(&self, rng: &mut SimpleRng) -> Option<EnemyKind> {
+        let total_weight: u32 = EnemyKind::ALL
+            .iter()
+            .filter(|&&k| self.is_kind_enabled(k))
+            .map(|&k| k.spawn_weight())
+            .sum();
+        if total_weight == 0 {
+            return None;
+        }
+        let mut pick = ((rng.next_u64() >> 32) as u32) % total_weight;
+        for &k in &EnemyKind::ALL {
+            if !self.is_kind_enabled(k) {
+                continue;
+            }
+            let w = k.spawn_weight();
+            if pick < w {
+                return Some(k);
+            }
+            pick -= w;
+        }
+        EnemyKind::ALL.iter().copied().find(|&k| self.is_kind_enabled(k))
+    }
+
+    /// Distanza in metri dal centro dell'avversario fino alla punta anteriore del suo solido/mesh 3D
+    /// lungo l'asse longitudinale (`heading`), tenendo conto della modalità (Solido / Mesh Basso / Mesh MH)
+    /// e della scala corrente.
+    pub fn enemy_front_extent(&self, kind: EnemyKind, base_radius: f32) -> f32 {
+        match kind {
+            EnemyKind::Scout => {
+                if self.use_scout_mesh {
+                    let max_z = if self.scout_mesh_mh { 1.005 } else { 0.960 };
+                    base_radius * self.scout_mesh_scale.clamp(0.25, 3.0) * max_z
+                } else {
+                    base_radius * 1.05
+                }
+            }
+            EnemyKind::Striker => {
+                if self.use_striker_mesh {
+                    let max_z = if self.striker_mesh_mh { 1.085 } else { 1.040 };
+                    base_radius * self.striker_mesh_scale.clamp(0.25, 3.0) * max_z
+                } else {
+                    base_radius * 1.0
+                }
+            }
+            EnemyKind::Heavy => {
+                if self.use_heavy_mesh {
+                    let max_z = if self.heavy_mesh_mh { 2.290 } else { 2.080 };
+                    base_radius * self.heavy_mesh_scale.clamp(0.25, 3.0) * max_z
+                } else {
+                    base_radius * 1.0
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sample_enabled_kind_respects_zero_one_two_or_all_enabled_types() {
+        let mut rng = SimpleRng::from_time();
+
+        // Nessun tipo abilitato
+        let none = EnemyOptions {
+            scout_enabled: false,
+            striker_enabled: false,
+            heavy_enabled: false,
+            ..EnemyOptions::default()
+        };
+        assert!(!none.any_kind_enabled());
+        assert_eq!(none.sample_enabled_kind(&mut rng), None);
+
+        // Solo Corazzati
+        let only_heavy = EnemyOptions {
+            scout_enabled: false,
+            striker_enabled: false,
+            heavy_enabled: true,
+            ..EnemyOptions::default()
+        };
+        assert!(only_heavy.any_kind_enabled());
+        for _ in 0..50 {
+            assert_eq!(only_heavy.sample_enabled_kind(&mut rng), Some(EnemyKind::Heavy));
+        }
+
+        // Solo Sonde e Caccia (nessun Corazzato)
+        let two = EnemyOptions {
+            scout_enabled: true,
+            striker_enabled: true,
+            heavy_enabled: false,
+            ..EnemyOptions::default()
+        };
+        let mut scouts = 0;
+        let mut strikers = 0;
+        for _ in 0..200 {
+            match two.sample_enabled_kind(&mut rng) {
+                Some(EnemyKind::Scout) => scouts += 1,
+                Some(EnemyKind::Striker) => strikers += 1,
+                other => panic!("Atteso solo Scout o Striker, trovato {other:?}"),
+            }
+        }
+        assert!(scouts > 0 && strikers > 0);
     }
 }

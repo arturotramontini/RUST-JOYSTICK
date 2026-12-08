@@ -1002,6 +1002,10 @@ mod tests {
             retreat_plan: crate::state::RetreatPlan::None,
             retreat_dir: Vec3::new(0.0, 0.5, -0.866),
             retreat_time: 0.0,
+            recon_turns_total: 0.0,
+            recon_angle_accum: 0.0,
+            recon_start_radius: 95.0,
+            recon_dir_sign: 1.0,
         };
 
         let base = Vec3::new(0.0, 2.0, 0.0);
@@ -1321,6 +1325,199 @@ mod tests {
             p.file_name().and_then(|s| s.to_str()),
             Some("rust_joystick_state_partita-test_2.json")
         );
+    }
+
+    #[test]
+    fn help_markdown_exports_all_sections_to_downloads_file() {
+        use crate::state::{help_md_path, APP_VERSION};
+        use crate::ui::{build_help_markdown, write_help_markdown, HELP_SECTIONS};
+
+        let downloads_path = help_md_path();
+        assert_eq!(
+            downloads_path.file_name().and_then(|s| s.to_str()),
+            Some("rust_joystick_help.md")
+        );
+        if std::env::var("HOME").is_ok() {
+            assert_eq!(
+                downloads_path
+                    .parent()
+                    .and_then(|p| p.file_name())
+                    .and_then(|s| s.to_str()),
+                Some("Downloads")
+            );
+        }
+
+        let md = build_help_markdown();
+        assert!(md.contains(APP_VERSION));
+        for section in HELP_SECTIONS {
+            assert!(
+                md.contains(&format!("## {}", section.title)),
+                "sezione mancante nel Markdown: {}",
+                section.title
+            );
+        }
+
+        let tmp = std::env::temp_dir().join("rust_joystick_help_test.md");
+        write_help_markdown(&tmp).expect("scrittura help .md");
+        let written = std::fs::read_to_string(&tmp).expect("lettura help .md");
+        let _ = std::fs::remove_file(&tmp);
+        assert_eq!(written, md);
+    }
+
+    #[test]
+    fn lower_cannon_fire_is_blocked_when_ray_hits_upper_cannon() {
+        use crate::state::PlayerState;
+
+        let mut player = PlayerState::default();
+        player.use_turret_mesh = true;
+        player.scale = 3.6;
+
+        // Entrambi puntano a Nord (yaw = 0); il cannone superiore è orizzontale (0°),
+        // quello inferiore è inclinato a 60°: il raggio laser passa dritto attraverso la canna superiore.
+        player.facing_yaw = 0.0;
+        player.nose_pitch = 60.0_f32.to_radians();
+        player.cannon2_yaw = 0.0;
+        player.cannon2_pitch = 0.0;
+        assert!(
+            player.lower_fire_upper_cannon_hit(true).is_some(),
+            "lo sparo inferiore a 60° deve risultare bloccato dal cannone superiore orizzontale"
+        );
+        // Se il cannone superiore è disattivo (non montato), il tiro resta libero.
+        assert!(player.lower_fire_upper_cannon_hit(false).is_none());
+
+        // Con alzo inferiore più basso (35°), il raggio passa davanti alla volata superiore -> libero.
+        player.nose_pitch = 35.0_f32.to_radians();
+        assert!(
+            player.lower_fire_upper_cannon_hit(true).is_none(),
+            "a 35° il raggio inferiore passa oltre la volata superiore e deve poter sparare"
+        );
+
+        // Con cannone inferiore a 65° ma cannone superiore ruotato di 90° di lato -> libero.
+        player.nose_pitch = 65.0_f32.to_radians();
+        player.cannon2_yaw = std::f32::consts::FRAC_PI_2;
+        player.cannon2_pitch = 0.0;
+        assert!(
+            player.lower_fire_upper_cannon_hit(true).is_none(),
+            "con il cannone superiore ruotato di 90° la linea di tiro inferiore deve essere libera"
+        );
+
+        // Con cannone superiore inclinato a 25° nella stessa direzione:
+        // a 50° il tiro inferiore passa davanti alla volata superiore (libero),
+        // a 62° la traiettoria interseca la canna superiore (bloccato).
+        player.cannon2_yaw = 0.0;
+        player.cannon2_pitch = 25.0_f32.to_radians();
+        player.nose_pitch = 50.0_f32.to_radians();
+        assert!(
+            player.lower_fire_upper_cannon_hit(true).is_none(),
+            "a 50° con cannone superiore a 25° il tiro inferiore deve risultare libero"
+        );
+        player.nose_pitch = 62.0_f32.to_radians();
+        assert!(
+            player.lower_fire_upper_cannon_hit(true).is_some(),
+            "a 62° con cannone superiore a 25° il tiro inferiore deve risultare bloccato"
+        );
+
+        // Verifica anche in modalità geometria primitiva (use_turret_mesh = false).
+        player.use_turret_mesh = false;
+        player.facing_yaw = 0.0;
+        player.nose_pitch = 60.0_f32.to_radians();
+        player.cannon2_yaw = 0.0;
+        player.cannon2_pitch = 0.0;
+        assert!(player.lower_fire_upper_cannon_hit(true).is_some());
+        player.cannon2_yaw = std::f32::consts::FRAC_PI_2;
+        assert!(player.lower_fire_upper_cannon_hit(true).is_none());
+    }
+
+    #[test]
+    fn azimuth_detent_snaps_and_pauses_at_45_degree_multiples() {
+        use crate::state::AzimuthDetent;
+
+        let mut detent = AzimuthDetent::default();
+        let mut yaw = 42.0_f32.to_radians();
+
+        // Attraversamento di 45°: aggancia esattamente 45° e avvia la pausa configurata (150 ms)
+        let applied = detent.step(yaw, 5.0_f32.to_radians(), 1.0, 150);
+        yaw += applied;
+        assert!(
+            (yaw.to_degrees() - 45.0).abs() < 1e-3,
+            "atteso aggancio a 45°, ottenuto {:.3}°",
+            yaw.to_degrees()
+        );
+
+        // Durante la finestra di pausa (< 0.15 s) la rotazione resta ferma su 45°
+        let paused_step = detent.step(yaw, 3.0_f32.to_radians(), 1.09, 150);
+        assert_eq!(paused_step, 0.0);
+
+        // Scaduta la pausa, la rotazione riprende normalmente oltre 45° senza riagganciare
+        let resumed = detent.step(yaw, 3.0_f32.to_radians(), 1.18, 150);
+        assert!((resumed.to_degrees() - 3.0).abs() < 1e-4);
+        yaw += resumed;
+        assert!((yaw.to_degrees() - 48.0).abs() < 1e-3);
+
+        // Inversione di marcia verso 45°: riaggancia esattamente 45° e pausa di nuovo
+        let back = detent.step(yaw, -4.0_f32.to_radians(), 1.30, 150);
+        yaw += back;
+        assert!((yaw.to_degrees() - 45.0).abs() < 1e-3);
+        assert_eq!(detent.step(yaw, -4.0_f32.to_radians(), 1.38, 150), 0.0);
+
+        // Con hold_ms == 0 la pausa è disattivata e passa l'intero delta
+        let bypass = detent.step(42.0_f32.to_radians(), 5.0_f32.to_radians(), 1.40, 0);
+        assert!((bypass.to_degrees() - 5.0).abs() < 1e-4);
+
+        // Partenza da 0° esatti in qualsiasi direzione: non si blocca sullo 0° di partenza
+        detent.reset();
+        let from_zero_pos = detent.step(0.0, 2.0_f32.to_radians(), 2.0, 150);
+        assert!((from_zero_pos.to_degrees() - 2.0).abs() < 1e-4);
+        let from_zero_neg = detent.step(0.0, -2.0_f32.to_radians(), 2.5, 150);
+        assert!((from_zero_neg.to_degrees() + 2.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn fire_only_centered_requires_in_dome_enemy_on_cannon_ray() {
+        use crate::state::{
+            has_centered_enemy_in_dome, spawn_enemy_on_dome, EnemyFlightPhase, SimpleRng,
+        };
+
+        let mut rng = SimpleRng::from_time();
+        let origin = Vec3::new(0.0, 2.0, 0.0);
+        let dir = Vec3::new(0.0, 0.0, -1.0);
+
+        let mut enemy = spawn_enemy_on_dome(&mut rng, Vec3::ZERO, 901);
+        enemy.flight_phase = EnemyFlightPhase::InsideDome;
+        enemy.pos = Vec3::new(0.0, 2.0, -25.0);
+
+        // Bersaglio centrato in cupola -> ok
+        assert!(has_centered_enemy_in_dome(
+            origin,
+            dir,
+            std::slice::from_ref(&enemy)
+        ));
+
+        // Bersaglio spostato fuori dal raggio (oltre enemy.radius) -> non centrato
+        enemy.pos = Vec3::new(enemy.radius + 0.5, 2.0, -25.0);
+        assert!(!has_centered_enemy_in_dome(
+            origin,
+            dir,
+            std::slice::from_ref(&enemy)
+        ));
+
+        // Bersaglio allineato ma ancora fuori dalla cupola esterna (DeepApproach) -> non centrato
+        enemy.flight_phase = EnemyFlightPhase::DeepApproach;
+        enemy.pos = Vec3::new(0.0, 2.0, -120.0);
+        assert!(!has_centered_enemy_in_dome(
+            origin,
+            dir,
+            std::slice::from_ref(&enemy)
+        ));
+
+        // Bersaglio dietro al cannone -> non centrato
+        enemy.flight_phase = EnemyFlightPhase::InsideDome;
+        enemy.pos = Vec3::new(0.0, 2.0, 15.0);
+        assert!(!has_centered_enemy_in_dome(
+            origin,
+            dir,
+            std::slice::from_ref(&enemy)
+        ));
     }
 
     #[test]

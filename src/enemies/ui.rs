@@ -65,77 +65,152 @@ pub fn draw_enemies_panel(
                     );
                 }
                 ui.separator();
-                let scout_label = if opts.scout_mesh_mh {
-                    "Sonda: mesh 3D (sonda_aliena_MH)"
-                } else {
-                    "Sonda: mesh 3D (sonda_aliena)"
-                };
-                ui.checkbox(&mut opts.use_scout_mesh, scout_label);
-                ui.add_enabled_ui(opts.use_scout_mesh, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.add_space(12.0);
-                        ui.label("Dettaglio:");
-                        ui.selectable_value(&mut opts.scout_mesh_mh, false, "Basso");
-                        ui.selectable_value(&mut opts.scout_mesh_mh, true, "Medio-Alto (MH)");
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(12.0);
-                        ui.label("Scala Sonda:");
-                        ui.add(
-                            egui::Slider::new(&mut opts.scout_mesh_scale, 0.25..=3.0)
-                                .fixed_decimals(2)
-                                .suffix("x"),
-                        );
-                    });
+                let all_none =
+                    !opts.scout_enabled && !opts.striker_enabled && !opts.heavy_enabled;
+                let all_enabled =
+                    opts.scout_enabled && opts.striker_enabled && opts.heavy_enabled;
+                let all_solids = all_enabled
+                    && !opts.use_scout_mesh
+                    && !opts.use_striker_mesh
+                    && !opts.use_heavy_mesh;
+                let all_meshes = all_enabled
+                    && opts.use_scout_mesh
+                    && opts.use_striker_mesh
+                    && opts.use_heavy_mesh;
+                ui.horizontal(|ui| {
+                    ui.label("Aspetto:");
+                    if ui
+                        .selectable_label(all_none, "Nessuno")
+                        .on_hover_text(
+                            "Disabilita tutti i tipi di avversario (nessuno generato, visualizzato o conteggiato).",
+                        )
+                        .clicked()
+                    {
+                        opts.scout_enabled = false;
+                        opts.striker_enabled = false;
+                        opts.heavy_enabled = false;
+                    }
+                    if ui
+                        .selectable_label(all_solids, "Solidi geometrici")
+                        .on_hover_text(
+                            "Abilita tutti gli avversari con i solidi geometrici originali (tronco di piramide, ottaedro, cubo).",
+                        )
+                        .clicked()
+                    {
+                        opts.scout_enabled = true;
+                        opts.striker_enabled = true;
+                        opts.heavy_enabled = true;
+                        opts.use_scout_mesh = false;
+                        opts.use_striker_mesh = false;
+                        opts.use_heavy_mesh = false;
+                    }
+                    if ui
+                        .selectable_label(all_meshes, "Mesh 3D")
+                        .on_hover_text("Abilita tutti gli avversari con i modelli 3D texturizzati.")
+                        .clicked()
+                    {
+                        opts.scout_enabled = true;
+                        opts.striker_enabled = true;
+                        opts.heavy_enabled = true;
+                        opts.use_scout_mesh = true;
+                        opts.use_striker_mesh = true;
+                        opts.use_heavy_mesh = true;
+                    }
                 });
 
-                let striker_label = if opts.striker_mesh_mh {
-                    "Caccia: mesh 3D (caccia_alieno_MH)"
-                } else {
-                    "Caccia: mesh 3D (caccia_alieno)"
+                let draw_enemy_mode_row = |ui: &mut egui::Ui,
+                                           name: &str,
+                                           solid_hint: &str,
+                                           mesh_hint: &str,
+                                           enabled: &mut bool,
+                                           use_mesh: &mut bool,
+                                           mesh_mh: &mut bool,
+                                           scale_label: &str,
+                                           scale: &mut f32| {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("{name}:"));
+                        if ui
+                            .selectable_label(!*enabled, "Nessuno")
+                            .on_hover_text(format!(
+                                "Non genera, non visualizza e non conteggia gli avversari di tipo {name}."
+                            ))
+                            .clicked()
+                        {
+                            *enabled = false;
+                        }
+                        if ui
+                            .selectable_label(*enabled && !*use_mesh, "Solido")
+                            .on_hover_text(solid_hint)
+                            .clicked()
+                        {
+                            *enabled = true;
+                            *use_mesh = false;
+                        }
+                        if ui
+                            .selectable_label(*enabled && *use_mesh && !*mesh_mh, "Mesh Basso")
+                            .on_hover_text(format!("{mesh_hint} (dettaglio basso)"))
+                            .clicked()
+                        {
+                            *enabled = true;
+                            *use_mesh = true;
+                            *mesh_mh = false;
+                        }
+                        if ui
+                            .selectable_label(*enabled && *use_mesh && *mesh_mh, "Mesh MH")
+                            .on_hover_text(format!("{mesh_hint}_MH (dettaglio medio-alto)"))
+                            .clicked()
+                        {
+                            *enabled = true;
+                            *use_mesh = true;
+                            *mesh_mh = true;
+                        }
+                    });
+                    if *enabled && *use_mesh {
+                        ui.horizontal(|ui| {
+                            ui.add_space(12.0);
+                            ui.label(scale_label);
+                            ui.add(
+                                egui::Slider::new(scale, 0.25..=3.0)
+                                    .fixed_decimals(2)
+                                    .suffix("x"),
+                            );
+                        });
+                    }
                 };
-                ui.checkbox(&mut opts.use_striker_mesh, striker_label);
-                ui.add_enabled_ui(opts.use_striker_mesh, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.add_space(12.0);
-                        ui.label("Dettaglio:");
-                        ui.selectable_value(&mut opts.striker_mesh_mh, false, "Basso");
-                        ui.selectable_value(&mut opts.striker_mesh_mh, true, "Medio-Alto (MH)");
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(12.0);
-                        ui.label("Scala Caccia:");
-                        ui.add(
-                            egui::Slider::new(&mut opts.striker_mesh_scale, 0.25..=3.0)
-                                .fixed_decimals(2)
-                                .suffix("x"),
-                        );
-                    });
-                });
 
-                let heavy_label = if opts.heavy_mesh_mh {
-                    "Corazzato: mesh 3D (corazzato_alieno_MH)"
-                } else {
-                    "Corazzato: mesh 3D (corazzato_alieno)"
-                };
-                ui.checkbox(&mut opts.use_heavy_mesh, heavy_label);
-                ui.add_enabled_ui(opts.use_heavy_mesh, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.add_space(12.0);
-                        ui.label("Dettaglio:");
-                        ui.selectable_value(&mut opts.heavy_mesh_mh, false, "Basso");
-                        ui.selectable_value(&mut opts.heavy_mesh_mh, true, "Medio-Alto (MH)");
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(12.0);
-                        ui.label("Scala Corazzato:");
-                        ui.add(
-                            egui::Slider::new(&mut opts.heavy_mesh_scale, 0.25..=3.0)
-                                .fixed_decimals(2)
-                                .suffix("x"),
-                        );
-                    });
-                });
+                draw_enemy_mode_row(
+                    ui,
+                    "Sonda",
+                    "Solido geometrico originale: tronco di piramide",
+                    "sonda_aliena",
+                    &mut opts.scout_enabled,
+                    &mut opts.use_scout_mesh,
+                    &mut opts.scout_mesh_mh,
+                    "Scala Sonda:",
+                    &mut opts.scout_mesh_scale,
+                );
+                draw_enemy_mode_row(
+                    ui,
+                    "Caccia",
+                    "Solido geometrico originale: ottaedro",
+                    "caccia_alieno",
+                    &mut opts.striker_enabled,
+                    &mut opts.use_striker_mesh,
+                    &mut opts.striker_mesh_mh,
+                    "Scala Caccia:",
+                    &mut opts.striker_mesh_scale,
+                );
+                draw_enemy_mode_row(
+                    ui,
+                    "Corazzato",
+                    "Solido geometrico originale: cubo",
+                    "corazzato_alieno",
+                    &mut opts.heavy_enabled,
+                    &mut opts.use_heavy_mesh,
+                    &mut opts.heavy_mesh_mh,
+                    "Scala Corazzato:",
+                    &mut opts.heavy_mesh_scale,
+                );
                 ui.separator();
                 ui.checkbox(
                     &mut opts.striker_trails_enabled,

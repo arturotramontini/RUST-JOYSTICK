@@ -603,19 +603,29 @@ fn soft_max(val: f32, min_val: f32, margin: f32) -> f32 {
     }
 }
 
-/// Devia in modo continuo C² qualsiasi posizione che scenda a quota piano o sotto (`y < 2.2 m`)
-/// spingendola radialmente fuori dal perimetro dell'isola/terreno (`GROUND_ISLAND_CLEAR_R = 66.5 m`),
-/// così gli avversari in arrivo da sotto il piano non possono mai bucarlo né scontrarvisi.
+/// Devia in modo continuo C² qualsiasi posizione che entri nella fascia attorno al piano
+/// terreno (`y = 0`), spingendola radialmente fuori dal perimetro dell'isola (`GROUND_ISLAND_CLEAR_R = 66.5 m`).
+/// Nello spazio profondo sotto il piano (`y < -36 m`) lascia libero il passaggio anche sotto il centro
+/// dell'isola, così gli avversari possono salire quasi perpendicolarmente verso il fondo del piano
+/// per poi deviare dolcemente verso il bordo senza mai toccarlo né bucarlo.
 fn avoid_ground_plane_disk(mut pos: Vec3, fallback_dir_xz: Vec3, enemy_radius: f32) -> Vec3 {
-    let guard_top = 2.4 + enemy_radius;
-    let guard_bot = 0.3 + enemy_radius;
-    if pos.y < guard_top {
-        let below = smootherstep((guard_top - pos.y) / (guard_top - guard_bot).max(0.5));
+    let top_fade = 4.5 + enemy_radius;
+    let top_hard = 0.6 + enemy_radius;
+    let bot_hard = -4.5 - enemy_radius;
+    let bot_fade = -36.0 - enemy_radius;
+    if pos.y > bot_fade && pos.y < top_fade {
+        let weight = if pos.y >= top_hard {
+            smootherstep((top_fade - pos.y) / (top_fade - top_hard).max(0.5))
+        } else if pos.y <= bot_hard {
+            smootherstep((pos.y - bot_fade) / (bot_hard - bot_fade).max(0.5))
+        } else {
+            1.0
+        };
         let rim_r = GROUND_ISLAND_CLEAR_R + enemy_radius;
         let r_xz = (pos.x * pos.x + pos.z * pos.z).sqrt();
-        if r_xz < rim_r + 18.0 {
+        if r_xz < rim_r + 20.0 {
             let safe_r = soft_max(r_xz, rim_r, 6.0);
-            let target_r = r_xz + (safe_r - r_xz) * below;
+            let target_r = r_xz + (safe_r - r_xz) * weight;
             if target_r > r_xz + 1e-4 {
                 let dir_xz = if r_xz > 1e-3 {
                     Vec3::new(pos.x / r_xz, 0.0, pos.z / r_xz)
@@ -689,8 +699,33 @@ pub fn heavy_holds_dome_slot(enemy: &Enemy) -> bool {
             let r_xz = (enemy.pos.x * enemy.pos.x + enemy.pos.z * enemy.pos.z).sqrt();
             r_xz <= HEAVY_ORBIT_RADIUS + 55.0 || enemy.approach_progress >= 0.65
         }
-        EnemyFlightPhase::Orbiting | EnemyFlightPhase::Retreating => false,
+        EnemyFlightPhase::ReconSpiral
+        | EnemyFlightPhase::Orbiting
+        | EnemyFlightPhase::Retreating => false,
     }
+}
+
+/// Posizione 3D della parte anteriore (prua/punta) dell'avversario lungo il suo asse di volo (`heading`).
+#[inline]
+pub fn enemy_front_nose_pos(enemy: &Enemy, player_center: Vec3, front_extent: f32) -> Vec3 {
+    let fwd = if enemy.heading.length_squared() > 1e-4 {
+        enemy.heading.normalize()
+    } else {
+        (player_center - enemy.pos).normalize_or_zero()
+    };
+    enemy.pos + fwd * front_extent.max(0.0)
+}
+
+/// Restituisce `true` quando la parte anteriore (o il segmento centro -> punta anteriore)
+/// dell'avversario tocca o penetra la cupola protettiva interna (`BARRIER_RADIUS`).
+#[inline]
+pub fn enemy_touches_inner_barrier(
+    enemy: &Enemy,
+    player_center: Vec3,
+    front_extent: f32,
+) -> bool {
+    let nose = enemy_front_nose_pos(enemy, player_center, front_extent);
+    crate::state::segment_hits_sphere(enemy.pos, nose, player_center, BARRIER_RADIUS)
 }
 
 /// Avanza di `dt` secondi il volo completo di un avversario (arrivo da lontano, eventuale orbita
@@ -701,6 +736,7 @@ pub fn step_enemy_flight(
     enemy_speed_mult: f32,
     dt: f32,
     allow_heavy_dome_entry: bool,
+    front_extent: f32,
     rng: &mut SimpleRng,
 ) -> EnemyStepOutcome {
     let dt = dt.clamp(1e-4, 0.1);
@@ -740,10 +776,149 @@ pub fn step_enemy_flight(
                 }
             }
 
+            // Spirale di ricognizione attorno alla cupola esterna (1..2.3 giri) prima di scegliere
+            // punto/momento d'ingresso oppure di desistere e dileguarsi
+            if enemy.recon_turns_total > 0.0 {
+                let r_xz = (enemy.pos.x * enemy.pos.x + enemy.pos.z * enemy.pos.z).sqrt();
+                let ready_for_recon = (r_xz <= 122.0 && enemy.pos.y >= 4.0)
+                    || (enemy.approach_progress >= 0.84 && enemy.pos.y >= 2.0);
+                if ready_for_recon {
+                    let rad_dir = if r_xz > 1e-3 {
+                        Vec3::new(enemy.pos.x / r_xz, 0.0, enemy.pos.z / r_xz)
+                    } else {
+                        Vec3::NEG_Z
+                    };
+                    let tang_ccw = Vec3::new(-rad_dir.z, 0.0, rad_dir.x);
+                    let tang_proj = enemy.vel.dot(tang_ccw);
+                    if tang_proj.abs() > 0.5 {
+                        enemy.recon_dir_sign = tang_proj.signum();
+                    }
+                    enemy.recon_start_radius = r_xz.clamp(68.0, 128.0);
+                    enemy.recon_angle_accum = 0.0;
+                    enemy.flight_phase = EnemyFlightPhase::ReconSpiral;
+                    enemy.weave_time = 0.0;
+                    return EnemyStepOutcome::Active;
+                }
+            }
+
             if enemy.approach_progress >= 1.0 {
                 enemy.flight_phase = EnemyFlightPhase::InsideDome;
                 enemy.weave_time = 0.0;
             }
+            EnemyStepOutcome::Active
+        }
+        EnemyFlightPhase::ReconSpiral => {
+            enemy.weave_time += dt;
+            // Se è una Corazzata e ci sono già 2 Corazzate impegnate in cupola, passa subito
+            // nell'orbita d'attesa esterna (~90 m) senza aspettare oltre
+            if enemy.kind == EnemyKind::Heavy && !allow_heavy_dome_entry {
+                enemy.flight_phase = EnemyFlightPhase::Orbiting;
+                enemy.weave_time = 0.0;
+                return EnemyStepOutcome::Active;
+            }
+            let total_angle = enemy.recon_turns_total.max(0.5) * std::f32::consts::TAU;
+            let progress = (enemy.recon_angle_accum / total_angle).clamp(0.0, 1.0);
+            let will_abort =
+                matches!(enemy.retreat_plan, RetreatPlan::AfterRecon | RetreatPlan::NearDome(_));
+
+            let r_xz = (enemy.pos.x * enemy.pos.x + enemy.pos.z * enemy.pos.z).sqrt();
+            let rad_dir = if r_xz > 1e-3 {
+                Vec3::new(enemy.pos.x / r_xz, 0.0, enemy.pos.z / r_xz)
+            } else {
+                Vec3::NEG_Z
+            };
+            let orbit_sign = if enemy.recon_dir_sign < 0.0 { -1.0 } else { 1.0 };
+            let tang_dir = Vec3::new(-rad_dir.z * orbit_sign, 0.0, rad_dir.x * orbit_sign);
+
+            if progress >= 1.0 {
+                if will_abort {
+                    enemy.begin_retreat(player_center, rng);
+                    return EnemyStepOutcome::Active;
+                }
+                // Ingresso deciso nella cupola dal punto scelto al termine della spirale di ricognizione
+                let entry_target = Vec3::new(
+                    rad_dir.x * (DOME_RADIUS_XZ * 0.68),
+                    enemy.pos.y.clamp(12.0, 22.0),
+                    rad_dir.z * (DOME_RADIUS_XZ * 0.68),
+                );
+                let to_entry = (entry_target - enemy.pos).normalize_or_zero();
+                let dive_speed = match enemy.kind {
+                    EnemyKind::Scout => (enemy.speed * enemy_speed_mult * 8.5).clamp(18.0, 34.0),
+                    EnemyKind::Striker => (enemy.speed * enemy_speed_mult * 10.5).clamp(16.0, 28.0),
+                    EnemyKind::Heavy => (enemy.speed * enemy_speed_mult * 16.0).clamp(13.0, 22.0),
+                };
+                let desired_vel = to_entry * dive_speed;
+                let blend_rate = match enemy.kind {
+                    EnemyKind::Scout => 3.2,
+                    EnemyKind::Striker => 2.6,
+                    EnemyKind::Heavy => 1.6,
+                };
+                let blend = 1.0 - (-blend_rate * dt).exp();
+                enemy.vel = if enemy.vel.length_squared() > 1e-4 {
+                    enemy.vel.lerp(desired_vel, blend)
+                } else {
+                    desired_vel
+                };
+                enemy.pos += enemy.vel * dt;
+                enemy.pos = avoid_ground_plane_disk(enemy.pos, rad_dir, enemy.radius);
+                if enemy.is_inside_dome() {
+                    enemy.flight_phase = EnemyFlightPhase::InsideDome;
+                    enemy.weave_time = 0.0;
+                }
+                return EnemyStepOutcome::Active;
+            }
+
+            // Spirale in chiusura progressiva attorno alla cupola esterna con lieve ondulazione di quota
+            let r_end = if will_abort { 60.0 } else { 52.0 };
+            let r_start = enemy.recon_start_radius.max(r_end + 12.0);
+            let target_r = r_start * (1.0 - progress)
+                + r_end * progress
+                + 3.5 * (progress * std::f32::consts::TAU * 1.3 + enemy.weave_phase_h).sin();
+            let base_y = 14.0 + ((enemy.id % 5) as f32) * 3.2;
+            let target_y = (base_y
+                + 6.5 * (progress * std::f32::consts::TAU * 1.15 + enemy.weave_phase_v).sin())
+            .clamp(10.0, 34.0);
+
+            let tang_speed = match enemy.kind {
+                EnemyKind::Scout => (enemy.speed * enemy_speed_mult * 13.0).clamp(30.0, 48.0),
+                EnemyKind::Striker => (enemy.speed * enemy_speed_mult * 17.5).clamp(26.0, 40.0),
+                EnemyKind::Heavy => (enemy.speed * enemy_speed_mult * 26.0).clamp(20.0, 28.0),
+            };
+            let rad_vel = ((target_r - r_xz) * 0.55).clamp(-18.0, 22.0);
+            let y_vel = ((target_y - enemy.pos.y) * 0.42).clamp(-8.0, 8.0);
+            let desired_vel = tang_dir * tang_speed + rad_dir * rad_vel + Vec3::Y * y_vel;
+
+            let inward_speed = -(enemy.vel.x * rad_dir.x + enemy.vel.z * rad_dir.z);
+            let base_blend: f32 = match enemy.kind {
+                EnemyKind::Scout => 2.2,
+                EnemyKind::Striker => 1.8,
+                EnemyKind::Heavy => 0.95,
+            };
+            let blend_rate = if r_xz < target_r + 10.0 && inward_speed > 8.0 {
+                base_blend.max(2.9)
+            } else {
+                base_blend
+            };
+            let blend = 1.0 - (-blend_rate * dt).exp();
+            enemy.vel = if enemy.vel.length_squared() > 1e-4 {
+                enemy.vel.lerp(desired_vel, blend)
+            } else {
+                desired_vel
+            };
+            enemy.pos += enemy.vel * dt;
+
+            // Durante i giri di ricognizione resta rigorosamente fuori dalla cupola esterna
+            let min_recon_r = DOME_RADIUS_XZ * 1.12;
+            let new_r_xz = (enemy.pos.x * enemy.pos.x + enemy.pos.z * enemy.pos.z).sqrt();
+            if new_r_xz < min_recon_r && new_r_xz > 1e-3 {
+                let scale = min_recon_r / new_r_xz;
+                enemy.pos.x *= scale;
+                enemy.pos.z *= scale;
+            }
+            enemy.pos = avoid_ground_plane_disk(enemy.pos, rad_dir, enemy.radius);
+
+            let actual_tang = (enemy.vel.x * tang_dir.x + enemy.vel.z * tang_dir.z).abs();
+            enemy.recon_angle_accum += (actual_tang.max(tang_speed * 0.45) * dt) / r_xz.max(25.0);
             EnemyStepOutcome::Active
         }
         EnemyFlightPhase::Orbiting => {
@@ -816,7 +991,7 @@ pub fn step_enemy_flight(
         }
         EnemyFlightPhase::InsideDome => {
             let dist = (player_center - enemy.pos).length();
-            if dist <= BARRIER_RADIUS {
+            if enemy_touches_inner_barrier(enemy, player_center, front_extent) {
                 return EnemyStepOutcome::ReachedBarrier;
             }
             if let RetreatPlan::InsideDome(trig_dist) = enemy.retreat_plan {
@@ -846,7 +1021,7 @@ pub fn step_enemy_flight(
             if enemy.pos.y < enemy.radius + 0.45 {
                 enemy.pos.y = enemy.radius + 0.45;
             }
-            if (player_center - enemy.pos).length() <= BARRIER_RADIUS {
+            if enemy_touches_inner_barrier(enemy, player_center, front_extent) {
                 return EnemyStepOutcome::ReachedBarrier;
             }
             EnemyStepOutcome::Active
@@ -1195,6 +1370,7 @@ mod tests {
             let mut enemy = spawn_enemy_deep_space(&mut rng, center, 100);
             enemy.approach_style = style;
             enemy.retreat_plan = RetreatPlan::None;
+            enemy.recon_turns_total = 0.0;
             if style == ApproachStyle::Spiral && enemy.approach_spiral_radius < 1.0 {
                 enemy.approach_spiral_turns = 1.6;
                 enemy.approach_spiral_radius = 85.0;
@@ -1213,7 +1389,7 @@ mod tests {
             let mut entered = false;
 
             for _ in 0..800 {
-                let outcome = step_enemy_flight(&mut enemy, center, 1.0, dt, true, &mut rng);
+                let outcome = step_enemy_flight(&mut enemy, center, 1.0, dt, true, 0.0, &mut rng);
                 assert_eq!(outcome, EnemyStepOutcome::Active);
                 if enemy.flight_phase == EnemyFlightPhase::DeepApproach {
                     let sp = enemy.vel.length();
@@ -1256,7 +1432,7 @@ mod tests {
             let mut saw_retreating = false;
 
             for _ in 0..4000 {
-                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, &mut rng);
+                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, &mut rng);
                 if enemy.flight_phase == EnemyFlightPhase::Retreating {
                     saw_retreating = true;
                 }
@@ -1336,15 +1512,15 @@ mod tests {
 
             let mut entered_upper = false;
             let mut prev = enemy.pos;
-            for step in 0..800 {
-                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, &mut rng);
+            for step in 0..1600 {
+                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, &mut rng);
                 assert_eq!(out, EnemyStepOutcome::Active);
                 let cur = enemy.pos;
                 let cur_r_xz = (cur.x * cur.x + cur.z * cur.z).sqrt();
 
-                // Non deve MAI toccare o stare dentro il disco terreno (r < 63 m a quota <= 0.3 m)
+                // Non deve MAI toccare o stare dentro la lastra del disco terreno (r < 63 m nella fascia piano)
                 assert!(
-                    !(cur_r_xz < 63.0 && cur.y <= 0.3),
+                    !(cur_r_xz < 63.0 && cur.y >= -4.0 && cur.y <= 0.3),
                     "trial={trial} step={step} style={:?}: collisione piano r_xz={cur_r_xz:.1} y={:.2}",
                     enemy.approach_style,
                     cur.y
@@ -1379,6 +1555,196 @@ mod tests {
     }
 
     #[test]
+    fn upper_fixed_origin_sends_substantial_fraction_under_plane_safely() {
+        use crate::state::spawn_enemy_deep_space_from_origin;
+
+        let mut rng = SimpleRng::from_time();
+        let center = Vec3::new(0.0, 0.15, 0.0);
+        let upper_origin = Vec3::new(160.0, 145.0, -410.0);
+
+        let mut dipped_below = 0usize;
+        let total = 80u64;
+        for trial in 0..total {
+            let mut enemy = spawn_enemy_deep_space_from_origin(
+                &mut rng,
+                center,
+                1400 + trial,
+                Some(upper_origin),
+            );
+            enemy.retreat_plan = RetreatPlan::None;
+            assert!(enemy.pos.y > 100.0);
+
+            let mut min_y = enemy.pos.y;
+            let mut prev = enemy.pos;
+            let mut entered = false;
+            for step in 0..1600 {
+                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, &mut rng);
+                assert_eq!(out, EnemyStepOutcome::Active);
+                let cur = enemy.pos;
+                min_y = min_y.min(cur.y);
+                let cur_r_xz = (cur.x * cur.x + cur.z * cur.z).sqrt();
+                assert!(
+                    !(cur_r_xz < 63.0 && cur.y >= -4.0 && cur.y <= 0.3),
+                    "trial={trial} step={step}: collisione piano r_xz={cur_r_xz:.1} y={:.2}",
+                    cur.y
+                );
+                if (prev.y < 0.0 && cur.y >= 0.0) || (prev.y >= 0.0 && cur.y < 0.0) {
+                    let t = (0.0 - prev.y) / (cur.y - prev.y);
+                    let cross = prev.lerp(cur, t.clamp(0.0, 1.0));
+                    let cross_r_xz = (cross.x * cross.x + cross.z * cross.z).sqrt();
+                    assert!(
+                        cross_r_xz >= 63.0,
+                        "trial={trial} step={step}: ha bucato il piano a r_xz={cross_r_xz:.1} m!"
+                    );
+                }
+                prev = cur;
+                if enemy.flight_phase == EnemyFlightPhase::InsideDome {
+                    assert!(enemy.pos.y > 1.5);
+                    entered = true;
+                    break;
+                }
+            }
+            assert!(entered, "trial={trial}: non è entrato nella cupola");
+            if min_y < -12.0 {
+                dipped_below += 1;
+            }
+        }
+        assert!(
+            dipped_below >= 18 && dipped_below <= 58,
+            "attesa una quota consistente (~45%) che passi sotto il piano anche da origine superiore, ottenuti {dipped_below}/{total}"
+        );
+    }
+
+    #[test]
+    fn steep_perpendicular_under_plane_approaches_climb_vertically_and_clear_rim() {
+        use crate::state::spawn_enemy_deep_space_from_origin;
+
+        let mut rng = SimpleRng::from_time();
+        let center = Vec3::new(0.0, 0.15, 0.0);
+
+        let mut steep_vertical_count = 0usize;
+        let total = 120u64;
+        for trial in 0..total {
+            let mut enemy =
+                spawn_enemy_deep_space_from_origin(&mut rng, center, 2200 + trial, None);
+            enemy.retreat_plan = RetreatPlan::None;
+            let started_steep_below = {
+                let r_xz = (enemy.pos.x * enemy.pos.x + enemy.pos.z * enemy.pos.z).sqrt();
+                enemy.pos.y <= -480.0 && r_xz <= 40.0
+            };
+
+            let mut passed_under_center = false;
+            let mut prev = enemy.pos;
+            let mut entered = false;
+            for step in 0..1600 {
+                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, &mut rng);
+                assert_eq!(out, EnemyStepOutcome::Active);
+                let cur = enemy.pos;
+                let cur_r_xz = (cur.x * cur.x + cur.z * cur.z).sqrt();
+                if cur_r_xz < 40.0 && cur.y < -150.0 {
+                    passed_under_center = true;
+                }
+                assert!(
+                    !(cur_r_xz < 63.0 && cur.y >= -4.0 && cur.y <= 0.3),
+                    "trial={trial} step={step}: collisione piano r_xz={cur_r_xz:.1} y={:.2}",
+                    cur.y
+                );
+                if (prev.y < 0.0 && cur.y >= 0.0) || (prev.y >= 0.0 && cur.y < 0.0) {
+                    let t = (0.0 - prev.y) / (cur.y - prev.y);
+                    let cross = prev.lerp(cur, t.clamp(0.0, 1.0));
+                    let cross_r_xz = (cross.x * cross.x + cross.z * cross.z).sqrt();
+                    assert!(
+                        cross_r_xz >= 63.0,
+                        "trial={trial} step={step}: ha bucato il piano a r_xz={cross_r_xz:.1} m!"
+                    );
+                }
+                prev = cur;
+                if enemy.flight_phase == EnemyFlightPhase::InsideDome {
+                    assert!(enemy.pos.y > 1.5);
+                    entered = true;
+                    break;
+                }
+            }
+            assert!(entered, "trial={trial}: non è entrato nella cupola");
+            if started_steep_below && passed_under_center {
+                steep_vertical_count += 1;
+            }
+        }
+        assert!(
+            steep_vertical_count >= 10,
+            "attesi diversi arrivi quasi perpendicolari da sotto il centro del piano, ottenuti {steep_vertical_count}/{total}"
+        );
+    }
+
+    #[test]
+    fn recon_spiral_orbits_dome_for_multiple_turns_then_enters_or_retreats() {
+        use crate::state::spawn_enemy_deep_space;
+
+        let mut rng = SimpleRng::from_time();
+        let center = Vec3::new(0.0, 0.15, 0.0);
+
+        // 1) Ricognizione di ~1.6 giri attorno alla cupola seguita da ingresso deciso in cupola
+        let mut attacker = spawn_enemy_deep_space(&mut rng, center, 3101);
+        attacker.kind = EnemyKind::Striker;
+        attacker.recon_turns_total = 1.6;
+        attacker.retreat_plan = RetreatPlan::None;
+
+        let mut saw_recon = false;
+        let mut entered = false;
+        for _ in 0..1600 {
+            let out = step_enemy_flight(&mut attacker, center, 1.0, 0.04, true, 0.0, &mut rng);
+            assert_eq!(out, EnemyStepOutcome::Active);
+            if attacker.flight_phase == EnemyFlightPhase::ReconSpiral {
+                saw_recon = true;
+                if attacker.recon_angle_accum < attacker.recon_turns_total * std::f32::consts::TAU * 0.95 {
+                    assert!(
+                        !attacker.is_inside_dome(),
+                        "durante i giri di ricognizione deve restare fuori dalla cupola esterna"
+                    );
+                }
+            } else if attacker.flight_phase == EnemyFlightPhase::InsideDome {
+                assert!(attacker.is_inside_dome());
+                assert!(
+                    attacker.recon_angle_accum >= 1.55 * std::f32::consts::TAU,
+                    "deve completare i giri di ricognizione prima di entrare (accum={:.2} rad)",
+                    attacker.recon_angle_accum
+                );
+                entered = true;
+                break;
+            }
+        }
+        assert!(saw_recon && entered, "attesa fase ReconSpiral seguita da ingresso in cupola");
+
+        // 2) Ricognizione seguita da decisione di NON entrare (RetreatPlan::AfterRecon -> fuga)
+        let mut aborter = spawn_enemy_deep_space(&mut rng, center, 3102);
+        aborter.kind = EnemyKind::Scout;
+        aborter.recon_turns_total = 1.3;
+        aborter.retreat_plan = RetreatPlan::AfterRecon;
+
+        let mut aborter_saw_recon = false;
+        let mut aborter_retreated = false;
+        for _ in 0..2000 {
+            let out = step_enemy_flight(&mut aborter, center, 1.0, 0.04, true, 0.0, &mut rng);
+            if aborter.flight_phase == EnemyFlightPhase::ReconSpiral {
+                aborter_saw_recon = true;
+            }
+            assert_ne!(
+                aborter.flight_phase,
+                EnemyFlightPhase::InsideDome,
+                "con AfterRecon non deve entrare nella cupola"
+            );
+            if out == EnemyStepOutcome::RetreatedOut {
+                aborter_retreated = true;
+                break;
+            }
+        }
+        assert!(
+            aborter_saw_recon && aborter_retreated,
+            "con AfterRecon deve completare i giri e poi dileguarsi"
+        );
+    }
+
+    #[test]
     fn max_two_heavies_in_dome_extras_orbit_at_double_dome_distance() {
         use crate::state::{spawn_enemy_deep_space, MAX_HEAVIES_IN_DOME};
 
@@ -1401,7 +1767,7 @@ mod tests {
             for e in &mut heavies {
                 let before = heavy_holds_dome_slot(e);
                 let allow = before || holding < MAX_HEAVIES_IN_DOME;
-                let _ = step_enemy_flight(e, center, 1.0, 0.04, allow, &mut rng);
+                let _ = step_enemy_flight(e, center, 1.0, 0.04, allow, 0.0, &mut rng);
                 let after = heavy_holds_dome_slot(e);
                 if !before && after {
                     holding += 1;
@@ -1439,7 +1805,7 @@ mod tests {
             for e in &mut heavies {
                 let before = heavy_holds_dome_slot(e);
                 let allow = before || holding < MAX_HEAVIES_IN_DOME;
-                let _ = step_enemy_flight(e, center, 1.0, 0.04, allow, &mut rng);
+                let _ = step_enemy_flight(e, center, 1.0, 0.04, allow, 0.0, &mut rng);
                 let after = heavy_holds_dome_slot(e);
                 if !before && after {
                     holding += 1;
@@ -1455,5 +1821,56 @@ mod tests {
             .count();
         assert_eq!(in_dome_after, MAX_HEAVIES_IN_DOME);
         assert_eq!(orbiting_after, 2);
+    }
+
+    #[test]
+    fn inner_barrier_contact_triggers_on_enemy_front_nose_not_center() {
+        use crate::enemies::EnemyOptions;
+        use crate::state::spawn_enemy_on_dome;
+
+        let mut rng = SimpleRng::from_time();
+        let center = Vec3::new(0.0, 0.15, 0.0);
+
+        let mut opts = EnemyOptions::default();
+        opts.use_heavy_mesh = true;
+        opts.heavy_mesh_mh = true;
+        opts.heavy_mesh_scale = 3.0;
+
+        let mut heavy = spawn_enemy_on_dome(&mut rng, center, 4201);
+        heavy.kind = EnemyKind::Heavy;
+        heavy.radius = EnemyKind::Heavy.radius();
+        heavy.speed = EnemyKind::Heavy.speed();
+        heavy.flight_phase = EnemyFlightPhase::InsideDome;
+        heavy.retreat_plan = RetreatPlan::None;
+        heavy.heading = Vec3::new(0.0, 0.0, 1.0); // prua puntata verso la torretta (+Z)
+
+        let mesh_extent = opts.enemy_front_extent(EnemyKind::Heavy, heavy.radius);
+        assert!(
+            mesh_extent > 3.8,
+            "estensione anteriore Corazzato 3x MH attesa > 3.8 m, trovata {mesh_extent:.2} m"
+        );
+
+        // Con centro a 9.4 m (prua a ~5.1 m > BARRIER_RADIUS = 4.5 m): non ha ancora toccato
+        heavy.pos = Vec3::new(0.0, 0.15, -(BARRIER_RADIUS + mesh_extent + 0.6));
+        assert!(!enemy_touches_inner_barrier(&heavy, center, mesh_extent));
+        let out_far = step_enemy_flight(&mut heavy, center, 1.0, 0.04, true, mesh_extent, &mut rng);
+        assert_eq!(out_far, EnemyStepOutcome::Active);
+
+        // Con centro a BARRIER_RADIUS + mesh_extent - 0.15 (~8.6 m): il centro è molto fuori dalla cupola
+        // ma la prua anteriore la tocca -> deve scattare subito ReachedBarrier!
+        heavy.pos = Vec3::new(0.0, 0.15, -(BARRIER_RADIUS + mesh_extent - 0.15));
+        assert!(heavy.pos.length() > BARRIER_RADIUS + 3.0);
+        assert!(enemy_touches_inner_barrier(&heavy, center, mesh_extent));
+        let out_hit = step_enemy_flight(&mut heavy, center, 1.0, 0.04, true, mesh_extent, &mut rng);
+        assert_eq!(out_hit, EnemyStepOutcome::ReachedBarrier);
+
+        // In modalità solido geometrico (cubo): estensione pari al raggio base (~0.62 m)
+        opts.use_heavy_mesh = false;
+        let solid_extent = opts.enemy_front_extent(EnemyKind::Heavy, heavy.radius);
+        assert!((solid_extent - heavy.radius).abs() < 1e-4);
+        heavy.pos = Vec3::new(0.0, 0.15, -(BARRIER_RADIUS + solid_extent - 0.10));
+        assert!(enemy_touches_inner_barrier(&heavy, center, solid_extent));
+        heavy.pos = Vec3::new(0.0, 0.15, -(BARRIER_RADIUS + solid_extent + 0.35));
+        assert!(!enemy_touches_inner_barrier(&heavy, center, solid_extent));
     }
 }

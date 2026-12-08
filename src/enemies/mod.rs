@@ -5,7 +5,9 @@ pub mod toxic_trails;
 pub mod ui;
 pub mod visuals;
 
-pub use approach::{heavy_holds_dome_slot, step_enemy_flight, EnemyStepOutcome};
+pub use approach::{
+    enemy_front_nose_pos, heavy_holds_dome_slot, step_enemy_flight, EnemyStepOutcome,
+};
 pub use config::EnemyOptions;
 pub use striker_trails::StrikerTrailsState;
 pub use toxic_trails::{

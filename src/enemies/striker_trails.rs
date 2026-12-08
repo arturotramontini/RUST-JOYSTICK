@@ -407,6 +407,10 @@ mod tests {
             retreat_plan: crate::state::RetreatPlan::None,
             retreat_dir: Vec3::new(0.0, 0.5, -0.866),
             retreat_time: 0.0,
+            recon_turns_total: 0.0,
+            recon_angle_accum: 0.0,
+            recon_start_radius: 95.0,
+            recon_dir_sign: 1.0,
         }
     }
 

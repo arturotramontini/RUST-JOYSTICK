@@ -23,8 +23,8 @@ use winit::window::{Window, WindowId};
 use crate::audio::{AudioEngine, SoundEffect};
 use crate::enemies::{
     append_distant_enemy_glints, append_enemy_turret_lines, append_spawn_origin_markers,
-    append_striker_thrusters, heavy_holds_dome_slot, step_enemy_flight, EnemyOptions,
-    EnemyStepOutcome, HeavyTrailsState, StrikerTrailsState, ToxicTrailsState,
+    append_striker_thrusters, enemy_front_nose_pos, heavy_holds_dome_slot, step_enemy_flight,
+    EnemyOptions, EnemyStepOutcome, HeavyTrailsState, StrikerTrailsState, ToxicTrailsState,
     MAX_ENEMY_LINE_VERTICES, MAX_TOXIC_FILL_VERTICES, MAX_TOXIC_LINE_VERTICES,
     TOXIC_CARRIER_BASE_COLOR, TOXIC_CARRIER_CAPTURED_COLOR, TOXIC_CARRIER_MINIMAP_RGB,
     TOXIC_CARRIER_PRIMARY_COLOR,
@@ -43,15 +43,17 @@ use crate::state::{
     default_match_total_enemies, default_max_concurrent_enemies, default_multishot,
     default_p1_device, default_p1_shot_sound, default_p2_device, default_p2_shot_sound,
     default_scan_scale, default_sphere_alpha_pct, default_turret_scale, default_use_turret_mesh,
+    default_yaw_detent_ms,
     enemy_lock_score,
     find_enemy_on_meridian,
     find_locked_enemy_with_score,
     find_nearest_ahead_enemy, generate_universe_deepsky, generate_universe_stars,
-    generate_visible_spawn_origin, list_saved_match_names, named_state_json_path, ray_hit_dome,
+    generate_visible_spawn_origin, has_centered_enemy_in_dome, help_md_path,
+    list_saved_match_names, named_state_json_path, ray_hit_dome,
     sanitize_save_name, segment_hits_sphere, smooth_axis,
-    spawn_disintegration_burst, spawn_enemy_deep_space_from_origin, state_json_path,
+    spawn_disintegration_burst, spawn_enemy_deep_space_with_kind, state_json_path,
     step_toward_delta,
-    BurstParticle, CameraState, ControlDevice, DomeHitDot, Enemy, EnemyKind, InputState, LaserShot,
+    AzimuthDetent, BurstParticle, CameraState, ControlDevice, DomeHitDot, Enemy, EnemyKind, InputState, LaserShot,
     MatchPhase, PlayerState, SavedEnemy, SavedState, ShotSound, SimpleRng, UniverseDeepSky,
     UniverseStar, WindowRect, APP_VERSION,
     BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, ENEMY_HIT_RADIUS, ENEMY_LOCK_TAN,
@@ -63,8 +65,8 @@ use crate::state::{
     UNIVERSE_GALAXY_COUNT, UNIVERSE_NEBULA_COUNT, UNIVERSE_STAR_COUNT,
 };
 use crate::ui::{
-    draw_game_clock_overlay, draw_game_minimap_overlay, draw_game_scores_overlay, draw_hud_ui,
-    UiStateMut,
+    draw_exit_confirm_modal, draw_game_clock_overlay, draw_game_minimap_overlay,
+    draw_game_scores_overlay, draw_hud_ui, write_help_markdown, UiStateMut,
 };
 
 pub(crate) fn is_verbose() -> bool {
@@ -208,6 +210,7 @@ struct App {
     input: InputState,
     player: PlayerState,
     camera: CameraState,
+    yaw_detent: AzimuthDetent,
     next_frame_deadline: Instant,
     last_frame: Instant,
     app_start_instant: Instant,
@@ -257,6 +260,7 @@ struct App {
     player_auto: [bool; 2],
     player_sniffer: [bool; 2],
     player_auto_elevation: [bool; 2],
+    player_fire_only_centered: [bool; 2],
     player_devices: [ControlDevice; 2],
     player_sight_on: [bool; 2],
     player_burst_count: [u8; 2],
@@ -281,6 +285,7 @@ struct App {
     swap_sticks: bool,
     invert_cannon_y: bool,
     rotate_turret_with_world: bool,
+    yaw_detent_ms: u32,
     gyro_aim: bool,
     show_joystick_widget: bool,
     show_grid: bool,
@@ -386,6 +391,7 @@ impl App {
             input: InputState::default(),
             player: PlayerState::default(),
             camera: CameraState::default(),
+            yaw_detent: AzimuthDetent::default(),
             next_frame_deadline: now,
             last_frame: now,
             app_start_instant: now,
@@ -435,6 +441,7 @@ impl App {
             player_auto: [false, false],
             player_sniffer: [false, false],
             player_auto_elevation: [false, false],
+            player_fire_only_centered: [false, false],
             player_devices: [default_p1_device(), default_p2_device()],
             player_sight_on: [true, true],
             player_burst_count: [default_burst_count(), default_burst_count()],
@@ -459,6 +466,7 @@ impl App {
             swap_sticks: false,
             invert_cannon_y: false,
             rotate_turret_with_world: false,
+            yaw_detent_ms: default_yaw_detent_ms(),
             gyro_aim: false,
             show_joystick_widget: true,
             show_grid: false,
@@ -574,6 +582,7 @@ impl App {
         self.swap_sticks = saved.swap_sticks;
         self.invert_cannon_y = saved.invert_cannon_y;
         self.rotate_turret_with_world = saved.rotate_turret_with_world;
+        self.yaw_detent_ms = saved.yaw_detent_ms.min(1000);
         self.gyro_aim = saved.gyro_aim;
         self.show_joystick_widget = saved.show_joystick_widget;
         self.show_grid = saved.show_grid;
@@ -585,6 +594,7 @@ impl App {
         self.player_auto = [saved.p1_auto, saved.p2_auto];
         self.player_sniffer = [saved.p1_sniffer, saved.p2_sniffer];
         self.player_auto_elevation = [saved.p1_auto_elevation, saved.p2_auto_elevation];
+        self.player_fire_only_centered = [saved.p1_fire_only_centered, saved.p2_fire_only_centered];
         self.player_devices = [saved.p1_device, saved.p2_device];
         if self.player_devices[0] != ControlDevice::None
             && self.player_devices[0] == self.player_devices[1]
@@ -921,6 +931,8 @@ impl App {
             p2_sniffer: self.player_sniffer[1],
             p1_auto_elevation: self.player_auto_elevation[0],
             p2_auto_elevation: self.player_auto_elevation[1],
+            p1_fire_only_centered: self.player_fire_only_centered[0],
+            p2_fire_only_centered: self.player_fire_only_centered[1],
             sight_laser_on: self.player_sight_on[0],
             p2_sight_laser_on: self.player_sight_on[1],
             p1_device: self.player_devices[0],
@@ -992,6 +1004,7 @@ impl App {
             universe_deepsky: self.universe_deepsky.clone(),
             universe_seed: self.universe_seed,
             camera_screen_offset: self.camera.screen_offset,
+            yaw_detent_ms: self.yaw_detent_ms.min(1000),
         };
         match serde_json::to_string_pretty(&saved) {
             Ok(json) => {
@@ -1023,6 +1036,22 @@ impl App {
             Err(err) => {
                 self.last_save_status = format!("Errore serializzazione: {err}");
                 eprintln!("Errore serializzazione JSON: {err}");
+            }
+        }
+    }
+
+    fn export_help_markdown(&mut self) {
+        let path = help_md_path();
+        match write_help_markdown(&path) {
+            Ok(()) => {
+                self.last_save_status = format!("Help salvato: {}", path.display());
+                if is_verbose() {
+                    println!("Help esportato in {}", path.display());
+                }
+            }
+            Err(err) => {
+                self.last_save_status = format!("Errore salvataggio Help: {err}");
+                eprintln!("Errore salvataggio Help Markdown: {err}");
             }
         }
     }
@@ -1533,6 +1562,18 @@ impl App {
         }
 
         // Spawn ondate nemici sulla cupola esterna rispettando il totale partita e il massimo simultaneo.
+        // Rimuove immediatamente eventuali avversari appartenenti a categorie impostate su "Nessuno"
+        // (non vengono considerati, visualizzati né conteggiati).
+        self.enemies
+            .retain(|e| self.enemy_options.is_kind_enabled(e.kind));
+        for locked in &mut self.locked_enemy_id {
+            if let Some(lid) = *locked {
+                if !self.enemies.iter().any(|e| e.id == lid) {
+                    *locked = None;
+                }
+            }
+        }
+
         // Se la partita è finita per tempo scaduto, eventuali nemici residui continuano a scendere e
         // operare come "screensaver" live (senza alterare i punteggi finali della partita).
         let allow_activity = self.continuous_mode
@@ -1545,7 +1586,11 @@ impl App {
             self.match_total_enemies
                 .saturating_sub(self.enemies_spawned_total) as usize
         };
-        if allow_activity && self.enemies.len() < max_conc && remaining_to_spawn > 0 {
+        if allow_activity
+            && self.enemy_options.any_kind_enabled()
+            && self.enemies.len() < max_conc
+            && remaining_to_spawn > 0
+        {
             self.enemy_spawn_timer -= dt;
             if self.enemy_spawn_timer <= 0.0 {
                 let target_pos = self.player.pos + Vec3::Y * 0.15;
@@ -1553,6 +1598,9 @@ impl App {
                 let batch = (self.rng.next_u64() % 8) as usize + 1;
                 let slots = (max_conc - self.enemies.len()).min(remaining_to_spawn);
                 for _ in 0..batch.min(slots) {
+                    let Some(kind) = self.enemy_options.sample_enabled_kind(&mut self.rng) else {
+                        break;
+                    };
                     let id = self.next_enemy_id;
                     self.next_enemy_id = self.next_enemy_id.wrapping_add(1).max(1);
                     let forced_origin = if self.enemy_options.use_spawn_origins {
@@ -1564,11 +1612,12 @@ impl App {
                     } else {
                         None
                     };
-                    let enemy = spawn_enemy_deep_space_from_origin(
+                    let enemy = spawn_enemy_deep_space_with_kind(
                         &mut self.rng,
                         target_pos,
                         id,
                         forced_origin,
+                        kind,
                     );
                     self.enemies.push(enemy);
                     if !self.continuous_mode {
@@ -1931,10 +1980,18 @@ impl App {
                 }
             }
 
+            // Sicurezza linea di tiro: sospende lo sparo del cannone inferiore (slot 0)
+            // se il raggio laser in uscita colpirebbe il cannone superiore (slot 1).
+            let lower_fire_blocked = slot == 0
+                && self
+                    .player
+                    .lower_fire_upper_cannon_hit(self.player_enabled[1])
+                    .is_some();
+
             // Giocatore Automatico (AI): quando agganciato e centrato sul bersaglio, spara
             // (continua ad operare anche in modalità screensaver post-timeout)
             let mut ai_fired = false;
-            if self.player_auto[slot] && allow_activity && !multishot_busy {
+            if self.player_auto[slot] && allow_activity && !multishot_busy && !lower_fire_blocked {
                 let ai_fire_idx = if let Some(p_idx) = prio_idx {
                     (locked_idx == Some(p_idx)).then_some(p_idx)
                 } else {
@@ -1947,7 +2004,11 @@ impl App {
                     let to_e = enemy.pos - cur_origin;
                     let proj = to_e.dot(cur_dir);
                     let perp = (to_e - cur_dir * proj).length();
-                    let aim_tol = (enemy.radius + 0.35).max(ENEMY_HIT_RADIUS * 0.85);
+                    let aim_tol = if self.player_fire_only_centered[slot] {
+                        enemy.radius
+                    } else {
+                        (enemy.radius + 0.35).max(ENEMY_HIT_RADIUS * 0.85)
+                    };
                     if proj > 0.1
                         && perp <= aim_tol
                         && self.burst_remaining[slot] == 0
@@ -1981,7 +2042,20 @@ impl App {
                     }
                     let v = (e.pos - base).normalize_or_zero();
                     let pitch = v.y.clamp(-1.0, 1.0).asin();
-                    pitch >= MIN_NOSE_PITCH_RAD - 0.02 && pitch <= max_pitch + 0.04
+                    if pitch < MIN_NOSE_PITCH_RAD - 0.02 || pitch > max_pitch + 0.04 {
+                        return false;
+                    }
+                    if slot == 0 && self.player_enabled[1] {
+                        let tip_est = base + v * self.player.nose_front_len();
+                        if self
+                            .player
+                            .ray_hits_upper_cannon(tip_est, v, true)
+                            .is_some()
+                        {
+                            return false;
+                        }
+                    }
+                    true
                 });
                 if has_in_cone {
                     self.multishot_remaining[slot] = multishot_count;
@@ -2052,7 +2126,20 @@ impl App {
                                 }
                                 let v = (e.pos - base).normalize_or_zero();
                                 let pitch = v.y.clamp(-1.0, 1.0).asin();
-                                pitch >= MIN_NOSE_PITCH_RAD - 0.02 && pitch <= max_pitch + 0.04
+                                if pitch < MIN_NOSE_PITCH_RAD - 0.02 || pitch > max_pitch + 0.04 {
+                                    return false;
+                                }
+                                if slot == 0 && self.player_enabled[1] {
+                                    let tip_est = base + v * self.player.nose_front_len();
+                                    if self
+                                        .player
+                                        .ray_hits_upper_cannon(tip_est, v, true)
+                                        .is_some()
+                                    {
+                                        return false;
+                                    }
+                                }
+                                true
                             })
                             .map(|(i, _)| i)
                     });
@@ -2077,7 +2164,20 @@ impl App {
                                 }
                                 let v = (e.pos - base).normalize_or_zero();
                                 let pitch = v.y.clamp(-1.0, 1.0).asin();
-                                pitch >= MIN_NOSE_PITCH_RAD - 0.02 && pitch <= max_pitch + 0.04
+                                if pitch < MIN_NOSE_PITCH_RAD - 0.02 || pitch > max_pitch + 0.04 {
+                                    return false;
+                                }
+                                if slot == 0 && self.player_enabled[1] {
+                                    let tip_est = base + v * self.player.nose_front_len();
+                                    if self
+                                        .player
+                                        .ray_hits_upper_cannon(tip_est, v, true)
+                                        .is_some()
+                                    {
+                                        return false;
+                                    }
+                                }
+                                true
                             })
                             .min_by(|(_, a), (_, b)| {
                                 (a.pos - inner_center)
@@ -2126,7 +2226,12 @@ impl App {
                         let proj = to_target.dot(cur_dir);
                         let perp = (to_target - cur_dir * proj).length();
                         let aim_tol = (enemy.radius * 0.75).max(0.32);
-                        if proj > 0.1 && perp <= aim_tol {
+                        let cur_blocked = slot == 0
+                            && self
+                                .player
+                                .lower_fire_upper_cannon_hit(self.player_enabled[1])
+                                .is_some();
+                        if proj > 0.1 && perp <= aim_tol && !cur_blocked {
                             self.locked_enemy_id[slot] = Some(enemy.id);
                             self.multishot_shot_ids[slot].push(enemy.id);
                             self.multishot_remaining[slot] -= 1;
@@ -2147,7 +2252,14 @@ impl App {
             } else {
                 self.multishot_target_id[slot] = None;
                 self.multishot_shot_ids[slot].clear();
+                let centered_ok = !self.player_fire_only_centered[slot]
+                    || has_centered_enemy_in_dome(
+                        self.player.cannon_tip(slot),
+                        self.player.cannon_dir(slot),
+                        &self.enemies,
+                    );
                 if fire_requested[slot]
+                    && centered_ok
                     && self.burst_remaining[slot] == 0
                     && self.fire_cooldown[slot] <= 0.0
                     && (multishot_count == 0 || manual_fire_just_pressed[slot])
@@ -2156,7 +2268,25 @@ impl App {
                 }
             }
 
-            if self.burst_remaining[slot] > 0
+            // Rivaluta il vincolo di sicurezza dopo l'eventuale aggiornamento della mira
+            let fire_blocked = (slot == 0
+                && self
+                    .player
+                    .lower_fire_upper_cannon_hit(self.player_enabled[1])
+                    .is_some())
+                || (!in_multishot
+                    && self.player_fire_only_centered[slot]
+                    && !has_centered_enemy_in_dome(
+                        self.player.cannon_tip(slot),
+                        self.player.cannon_dir(slot),
+                        &self.enemies,
+                    ));
+            if fire_blocked {
+                self.burst_remaining[slot] = 0;
+            }
+
+            if !fire_blocked
+                && self.burst_remaining[slot] > 0
                 && self.fire_cooldown[slot] <= 0.0
                 && self.lasers.len() < MAX_CYLINDER_INSTANCES - 8
             {
@@ -2344,12 +2474,16 @@ impl App {
             enemy.hit_flash = (enemy.hit_flash - dt).max(0.0);
             let held_before = heavy_holds_dome_slot(&enemy);
             let allow_heavy_entry = held_before || heavies_holding_slot < MAX_HEAVIES_IN_DOME;
+            let front_extent = self
+                .enemy_options
+                .enemy_front_extent(enemy.kind, enemy.radius);
             match step_enemy_flight(
                 &mut enemy,
                 player_center,
                 enemy_speed_mult,
                 dt,
                 allow_heavy_entry,
+                front_extent,
                 &mut self.rng,
             ) {
                 EnemyStepOutcome::ReachedBarrier => {
@@ -2365,8 +2499,13 @@ impl App {
                         self.audio_volume_pct,
                     );
                     self.haptics.trigger_barrier_impact(&self.haptics_options);
-                    let burst =
-                        spawn_disintegration_burst(&mut self.rng, enemy.pos, [0.30, 0.90, 1.0], 14);
+                    let impact_pos = enemy_front_nose_pos(&enemy, player_center, front_extent);
+                    let burst = spawn_disintegration_burst(
+                        &mut self.rng,
+                        impact_pos,
+                        [0.30, 0.90, 1.0],
+                        14,
+                    );
                     self.particles.extend(burst);
                     continue;
                 }
@@ -3190,6 +3329,12 @@ impl App {
             if (slot_locked.is_some() && sight_active[slot]) || multishot_active[slot] {
                 // Fase 2: laser-mirino attivo lungo l'asse del cannone (attivo con Raggio mirino/Auto o durante Multisparo)
                 if cyl_instances.len() < MAX_CYLINDER_INSTANCES {
+                    let upper_block_t = if slot == 0 {
+                        self.player
+                            .lower_fire_upper_cannon_hit(self.player_enabled[1])
+                    } else {
+                        None
+                    };
                     let max_len = if let Some((t_dome, _)) = beam_dome_hit {
                         t_dome
                     } else if beam_dir.y < -1e-4 {
@@ -3197,33 +3342,39 @@ impl App {
                     } else {
                         160.0
                     };
-                    let sight_end = if let Some(idx) = slot_locked {
+                    let (sight_end, beam_col) = if let Some(t_block) = upper_block_t {
+                        (
+                            sight_start + beam_dir * t_block.clamp(0.05, max_len),
+                            [1.0, 0.65, 0.10, 1.0],
+                        )
+                    } else if let Some(idx) = slot_locked {
                         let enemy = &self.enemies[idx];
                         let to_e = enemy.pos - sight_start;
                         let proj = to_e.dot(beam_dir);
                         let perp = (to_e - beam_dir * proj).length();
                         let enemy_vis_r = enemy.radius;
-                        if proj > 0.1 && proj < max_len && perp <= enemy_vis_r {
+                        let end = if proj > 0.1 && proj < max_len && perp <= enemy_vis_r {
                             let half_chord = (enemy_vis_r * enemy_vis_r - perp * perp).max(0.0).sqrt();
                             let t_hit = (proj - half_chord).max(0.1);
                             sight_start + beam_dir * t_hit
                         } else {
                             sight_start + beam_dir * max_len
-                        }
+                        };
+                        (end, s_col)
                     } else {
-                        sight_start + beam_dir * max_len
+                        (sight_start + beam_dir * max_len, s_col)
                     };
                     crosshair_world_pos[slot] = Some(sight_end);
                     let sight_r = 0.0045_f32 * self.player.scale.sqrt();
                     cyl_instances.push(CylinderInstance {
                         start_and_radius: [sight_start.x, sight_start.y, sight_start.z, sight_r],
                         end_and_pad: [sight_end.x, sight_end.y, sight_end.z, -sight_r],
-                        color: s_col,
+                        color: beam_col,
                     });
                     if dot_instances.len() < MAX_DOT_INSTANCES {
                         dot_instances.push(SphereInstance {
                             pos_and_radius: [sight_end.x, sight_end.y, sight_end.z, 0.24],
-                            color: s_col,
+                            color: beam_col,
                             yaw_and_pad: [0.0, 1.0, 0.0, 0.0],
                         });
                     }
@@ -3795,6 +3946,7 @@ impl App {
                 player_auto: &mut self.player_auto,
                 player_sniffer: &mut self.player_sniffer,
                 player_auto_elevation: &mut self.player_auto_elevation,
+                player_fire_only_centered: &mut self.player_fire_only_centered,
                 player_devices: &mut self.player_devices,
                 player_sight_on: &mut self.player_sight_on,
                 player_burst_count: &mut self.player_burst_count,
@@ -3821,6 +3973,7 @@ impl App {
                 swap_sticks: &mut self.swap_sticks,
                 invert_cannon_y: &mut self.invert_cannon_y,
                 rotate_turret_with_world: &mut self.rotate_turret_with_world,
+                yaw_detent_ms: &mut self.yaw_detent_ms,
                 show_joystick_widget: &mut self.show_joystick_widget,
                 show_grid: &mut self.show_grid,
                 show_compass: &mut self.show_compass,
@@ -3901,9 +4054,16 @@ impl App {
         };
 
         let mut toggle_hud_clicked = false;
+        let mut game_exit_action: Option<bool> = None;
+        let mut game_cancel_exit = false;
         let game_overlay = {
             let game_raw_input = gpu.game_egui_state.take_egui_input(&gpu.game_window);
             let game_full_output = gpu.game_egui_ctx.run(game_raw_input, |ctx| {
+                let lower_fire_blocked = self.player_enabled[0]
+                    && self
+                        .player
+                        .lower_fire_upper_cannon_hit(self.player_enabled[1])
+                        .is_some();
                 draw_game_scores_overlay(
                     ctx,
                     self.player_enabled,
@@ -3914,6 +4074,7 @@ impl App {
                     self.player_shots_fired,
                     self.player_misses,
                     locked_idx,
+                    lower_fire_blocked,
                     self.enemies_barrier_destroyed,
                     self.enemies_retreated,
                     self.match_phase,
@@ -3960,6 +4121,15 @@ impl App {
                         crosshair_world_pos,
                         active_origins,
                     );
+                }
+                if self.show_exit_confirm {
+                    let (act, cancel) = draw_exit_confirm_modal(ctx, true);
+                    if act.is_some() {
+                        game_exit_action = act;
+                    }
+                    if cancel {
+                        game_cancel_exit = true;
+                    }
                 }
             });
             gpu.game_egui_state
@@ -4021,10 +4191,11 @@ impl App {
                     view: &gpu.msaa_view,
                     resolve_target: Some(&game_color_view),
                     ops: wgpu::Operations {
+                        // Blu molto scuro (~#08102F in sRGB) quando la sfera universo è disattiva
                         load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.03,
-                            g: 0.035,
-                            b: 0.048,
+                            r: 0.0025,
+                            g: 0.006,
+                            b: 0.028,
                             a: 1.0,
                         }),
                         store: wgpu::StoreOp::Store,
@@ -4635,10 +4806,10 @@ impl App {
         if let Some(test_act) = ui_actions.test_haptics {
             self.haptics.trigger_test(test_act);
         }
-        if ui_actions.cancel_exit {
+        if ui_actions.cancel_exit || game_cancel_exit {
             self.show_exit_confirm = false;
         }
-        if let Some(save_before_exit) = ui_actions.exit_action {
+        if let Some(save_before_exit) = ui_actions.exit_action.or(game_exit_action) {
             if save_before_exit {
                 self.save_state();
             }
@@ -4706,13 +4877,20 @@ impl App {
     }
 
     fn rotate_world_yaw(&mut self, delta: f32) {
-        self.camera.yaw += delta;
+        let now_secs = self.app_start_instant.elapsed().as_secs_f64();
+        let applied = self
+            .yaw_detent
+            .step(self.camera.yaw, delta, now_secs, self.yaw_detent_ms);
+        if applied.abs() < 1e-7 {
+            return;
+        }
+        self.camera.yaw += applied;
         if self.rotate_turret_with_world {
             if !self.is_multishot_active(0) {
-                self.player.facing_yaw += delta;
+                self.player.facing_yaw += applied;
             }
             if !self.is_multishot_active(1) {
-                self.player.cannon2_yaw += delta;
+                self.player.cannon2_yaw += applied;
             }
         }
     }
@@ -4740,6 +4918,7 @@ impl App {
     fn reset_view(&mut self) {
         let def = CameraState::default();
         self.camera.yaw = def.yaw;
+        self.yaw_detent.reset();
         self.camera.pitch = if self.camera.first_person {
             0.0
         } else {
@@ -4990,6 +5169,7 @@ impl ApplicationHandler for App {
                             self.show_help = !self.show_help;
                             if self.show_help {
                                 self.set_hud_on_top(true);
+                                self.export_help_markdown();
                             }
                         }
                         KeyCode::Escape if pressed && !event.repeat => {

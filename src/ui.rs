@@ -62,6 +62,7 @@ pub struct UiStateMut<'a> {
     pub player_auto: &'a mut [bool; 2],
     pub player_sniffer: &'a mut [bool; 2],
     pub player_auto_elevation: &'a mut [bool; 2],
+    pub player_fire_only_centered: &'a mut [bool; 2],
     pub player_devices: &'a mut [ControlDevice; 2],
     pub player_sight_on: &'a mut [bool; 2],
     pub player_burst_count: &'a mut [u8; 2],
@@ -88,6 +89,7 @@ pub struct UiStateMut<'a> {
     pub swap_sticks: &'a mut bool,
     pub invert_cannon_y: &'a mut bool,
     pub rotate_turret_with_world: &'a mut bool,
+    pub yaw_detent_ms: &'a mut u32,
     pub show_joystick_widget: &'a mut bool,
     pub show_grid: &'a mut bool,
     pub show_compass: &'a mut bool,
@@ -491,6 +493,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     let my_auto = &mut state.player_auto[slot];
                     let my_sniffer = &mut state.player_sniffer[slot];
                     let my_auto_elev = &mut state.player_auto_elevation[slot];
+                    let my_fire_only_centered = &mut state.player_fire_only_centered[slot];
                     let my_dev = &mut state.player_devices[slot];
                     let my_sight = &mut state.player_sight_on[slot];
                     let my_burst = &mut state.player_burst_count[slot];
@@ -646,6 +649,13 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                                 my_auto_elev,
                                                 "Alzo automatico (solo manuale)",
                                             ),
+                                        );
+                                        ui.checkbox(
+                                            my_fire_only_centered,
+                                            "Spara solo su bersaglio centrato",
+                                        )
+                                        .on_hover_text(
+                                            "Se attivo, ignora la richiesta di sparo (senza contarla) quando nessun avversario in cupola è centrato dal mirino.",
                                         );
                                         ui.horizontal(|ui| {
                                             ui.label("Colpi per sparo:");
@@ -989,6 +999,21 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     state.rotate_turret_with_world,
                     "Gira mondo ruota anche torretta",
                 );
+                ui.horizontal(|ui| {
+                    ui.label("Pausa azimut 45°:");
+                    ui.add(
+                        egui::DragValue::new(state.yaw_detent_ms)
+                            .range(0..=1000)
+                            .speed(2.0)
+                            .suffix(" ms"),
+                    )
+                    .on_hover_text(
+                        "Durata della breve pausa sui multipli di 45° durante la rotazione mondo (0 = OFF).",
+                    );
+                    if *state.yaw_detent_ms == 0 {
+                        ui.small("(OFF)");
+                    }
+                });
                 ui.checkbox(state.show_joystick_widget, "Mostra joystick");
                 ui.horizontal(|ui| {
                     ui.checkbox(state.show_grid, "Griglia");
@@ -1093,19 +1118,31 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         .suffix("%")
                         .step_by(1.0),
                 );
-                let turret_label = if *state.turret_mesh_mh {
-                    "Torretta e cannoni: mesh 3D (_MH)"
-                } else {
-                    "Torretta e cannoni: mesh 3D"
-                };
-                ui.checkbox(state.use_turret_mesh, turret_label);
-                ui.add_enabled_ui(*state.use_turret_mesh, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.add_space(12.0);
-                        ui.label("Dettaglio:");
-                        ui.selectable_value(state.turret_mesh_mh, false, "Basso");
-                        ui.selectable_value(state.turret_mesh_mh, true, "Medio-Alto (MH)");
-                    });
+                ui.horizontal(|ui| {
+                    ui.label("Torretta e cannoni:");
+                    if ui
+                        .selectable_label(!*state.use_turret_mesh, "Solido")
+                        .on_hover_text("Geometria classica originale (sfera/cilindri).")
+                        .clicked()
+                    {
+                        *state.use_turret_mesh = false;
+                    }
+                    if ui
+                        .selectable_label(*state.use_turret_mesh && !*state.turret_mesh_mh, "Mesh Basso")
+                        .on_hover_text("Mesh 3D texturizzata (torretta/cannone).")
+                        .clicked()
+                    {
+                        *state.use_turret_mesh = true;
+                        *state.turret_mesh_mh = false;
+                    }
+                    if ui
+                        .selectable_label(*state.use_turret_mesh && *state.turret_mesh_mh, "Mesh MH")
+                        .on_hover_text("Mesh 3D texturizzata medio-alta (torretta_MH/cannone_MH).")
+                        .clicked()
+                    {
+                        *state.use_turret_mesh = true;
+                        *state.turret_mesh_mh = true;
+                    }
                 });
                 ui.checkbox(state.turret_dark_color, "Torretta scura (antracite)");
                 ui.add(
@@ -1192,86 +1229,56 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
             });
         });
 
-    if *state.show_help {
-        let mut open = *state.show_help;
-        egui::Window::new(format!("Help — Guida completa {} (H)", APP_VERSION))
-            .open(&mut open)
-            .resizable(true)
-            .default_width(370.0)
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(500.0)
-                    .show(ui, |ui| {
-                        ui.heading("Torretta 1 / 2 Giocatori");
-                        ui.label("• Due cannoni sovrapposti sul tubo verticale centrale:");
-                        ui.label("  - Giocatore 1 (sotto, alzo max 65°): laser rosso, mirino verde.");
-                        ui.label("  - Giocatore 2 (sopra, alzo max 89°): laser e mirino ciano.");
-                        ui.label("• Scegli un dispositivo nei riquadri Giocatore 1 / 2 (Nessuno, Joystick 1/2, Mouse, Tastiera) con controllo anti-accavallamento.");
-                        ui.label("• Raggio mirino: On/Off solo dalla checkbox nel riquadro del giocatore. Quando aggancia un nemico (LOCK), la torretta lo insegue automaticamente con doppio cerchio 3D.");
-                        ui.add_space(6.0);
-
-                        ui.heading("Nemici, Barriera e Partita");
-                        ui.label("• Fino a 6 nemici attivi in ondate casuali (1–3 alla volta), più scuri vicino alla camera e più chiari lontano:");
-                        ui.label("  - Sonda (mesh 3D sonda_aliena, veloce, 1 colpo): 150 pt");
-                        ui.label("  - Caccia (mesh 3D caccia_alieno, medio, 2 colpi): 100 pt");
-                        ui.label("  - Corazzato (mesh 3D corazzato_alieno, lento, 4 colpi): 200 pt");
-                        ui.label("• Cupola protezione interna (4.5 m): disintegra chi si avvicina troppo (mostra/nascondi in rosa dal pannello).");
-                        ui.label("• Countdown (10–300 s): premi \"Avvia / Nuova partita\" per partire da zero; allo 00:00 appare il vincitore nella finestra 3D. \"Azzera punteggi\" (in FPS) azzera e riparte.");
-                        ui.add_space(6.0);
-
-                        ui.heading("Comandi Cannone (per dispositivo)");
-                        ui.label("• Mouse: DX premuto + movimento = rotazione/alzo diretto | SX = sparo continuo.");
-                        ui.label("• Tastiera: A/D o ←/→ = rotazione | W/S, ↑/↓, Q/E = alzo | Spazio / F = sparo continuo.");
-                        ui.label("• DualSense (Joystick 1): Stick DX = rotazione + alzo (invertibile) | R1 / R2 = sparo | D-Pad Giù = salto | X = scambia dispositivi G1/G2.");
-                        ui.label("• Feedback DualSense (USB e Bluetooth opzionale): vibrazione doppio motore e Lightbar RGB/LED configurabili dal pannello dedicato.");
-                        ui.add_space(6.0);
-
-                        ui.heading("Vista Mondo & Scorciatoie");
-                        ui.label("• Stick SX: laterale = ruota mondo e minimappa | verticale = inclina il piano (da leggermente sotto fino a verticale dall'alto).");
-                        ui.label("• □ (Quadrato) + Stick SX: sposta il centro torretta/griglia/terreno nella finestra GPU (Reset Vista lo ricentra).");
-                        ui.label("• Mouse Centrale + laterale: ruota mondo e minimappa.");
-                        ui.label("• Shift + Frecce / WASD: ruota e inclina la vista del mondo.");
-                        ui.label("• Rotellina Mouse / L2–R2: Zoom in 3ª persona (0.5 m – 130 m).");
-                        ui.label("• V / C / △: 1ª/3ª Persona | Create: Reset Vista | R / ○: Reset Posizione.");
-                        ui.label("• H: apri/chiudi Help | Esc: conferma uscita (S salva, N esci, Esc annulla).");
-                        ui.add_space(6.0);
-
-                        ui.heading("Pannelli, Minimappa & Audio");
-                        ui.label("• Riquadri minimizzabili: FPS & Telemetria, Countdown, Giocatore 1/2, Audio.");
-                        ui.label("• Audio: on/off, volume 0–100%, 4 esplosioni casuali + scarica barriera e pulsanti Test.");
-                        ui.label("• Slider: Velocità, Rotazione, Sensibilità mouse, Opacità cubo/naso, Torretta e cannone (1x–5x).");
-                        ui.label("• Finestra GPU 3D: punteggi/countdown in alto a SX; minimappa radar rotante in basso a DX (nemici, burst laser, crocette e cerchi LOCK).");
-                    });
-            });
-        *state.show_help = open;
+    let any_modal_open = *state.show_help
+        || state.show_exit_confirm
+        || state.show_first_launch_confirm
+        || state.show_save_dialog
+        || state.show_load_dialog;
+    if any_modal_open {
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("hud_modal_backdrop"),
+        ))
+        .rect_filled(screen, 0.0, egui::Color32::from_rgba_unmultiplied(4, 6, 12, 165));
     }
 
+    draw_help_window(ctx, state.show_help);
+
+    let confirm_frame = || {
+        modal_window_frame(
+            ctx,
+            egui::Color32::from_rgb(102, 46, 22),
+            egui::Color32::from_rgb(255, 195, 70),
+        )
+    };
+    let io_dialog_frame = || {
+        modal_window_frame(
+            ctx,
+            egui::Color32::from_rgb(22, 68, 58),
+            egui::Color32::from_rgb(90, 230, 185),
+        )
+    };
+
     if state.show_exit_confirm {
-        egui::Window::new("Conferma uscita")
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .show(ctx, |ui| {
-                ui.label("Vuoi salvare lo stato prima di uscire?");
-                ui.small("~/Downloads/rust_joystick_state.json");
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.button("Sì [S] (Salva ed esci)").clicked() {
-                        actions.exit_action = Some(true);
-                    }
-                    if ui.button("No [N] (Esci senza salvare)").clicked() {
-                        actions.exit_action = Some(false);
-                    }
-                    if ui.button("Cancella [Esc]").clicked() {
-                        actions.cancel_exit = true;
-                    }
-                });
-            });
+        let (exit_act, cancel) = draw_exit_confirm_modal(ctx, false);
+        if exit_act.is_some() {
+            actions.exit_action = exit_act;
+        }
+        if cancel {
+            actions.cancel_exit = true;
+        }
     }
 
     if state.show_first_launch_confirm {
-        egui::Window::new("Conferma primo avvio")
+        egui::Window::new(
+            egui::RichText::new("Conferma primo avvio")
+                .strong()
+                .color(egui::Color32::from_rgb(255, 215, 120)),
+        )
+            .id(egui::Id::new("modal_confirm_first_launch"))
+            .order(egui::Order::Foreground)
+            .frame(confirm_frame())
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
@@ -1281,7 +1288,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         "Vuoi davvero ripristinare il primo avvio e perdere il setup attuale?",
                     )
                     .strong()
-                    .color(egui::Color32::from_rgb(255, 210, 115)),
+                    .color(egui::Color32::from_rgb(255, 220, 130)),
                 );
                 ui.small("Elimina ~/Downloads/rust_joystick_state.json e ricarica i default.");
                 ui.add_space(8.0);
@@ -1306,7 +1313,14 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
     }
 
     if state.show_save_dialog {
-        egui::Window::new("Salva stato JSON")
+        egui::Window::new(
+            egui::RichText::new("Salva stato JSON")
+                .strong()
+                .color(egui::Color32::from_rgb(130, 240, 200)),
+        )
+            .id(egui::Id::new("modal_save_json"))
+            .order(egui::Order::Foreground)
+            .frame(io_dialog_frame())
             .collapsible(false)
             .resizable(false)
             .default_width(340.0)
@@ -1357,7 +1371,14 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
     }
 
     if state.show_load_dialog {
-        egui::Window::new("Carica partita salvata")
+        egui::Window::new(
+            egui::RichText::new("Carica partita salvata")
+                .strong()
+                .color(egui::Color32::from_rgb(130, 240, 200)),
+        )
+            .id(egui::Id::new("modal_load_json"))
+            .order(egui::Order::Foreground)
+            .frame(io_dialog_frame())
             .collapsible(false)
             .resizable(true)
             .default_width(340.0)
@@ -1414,6 +1435,255 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
     }
 
     actions
+}
+
+pub struct HelpSection {
+    pub title: &'static str,
+    pub lines: &'static [&'static str],
+}
+
+pub const HELP_SECTIONS: &[HelpSection] = &[
+    HelpSection {
+        title: "Torretta 1 / 2 Giocatori",
+        lines: &[
+            "Due cannoni sovrapposti sul tubo verticale centrale:",
+            "  - Giocatore 1 (sotto, alzo max 65°): laser rosso, mirino verde.",
+            "  - Giocatore 2 (sopra, alzo max 89°): laser e mirino ciano.",
+            "Scegli un dispositivo nei riquadri Giocatore 1 / 2 (Nessuno, Joystick 1/2, Mouse, Tastiera) con controllo anti-accavallamento.",
+            "Raggio mirino: On/Off dalla checkbox nel riquadro del giocatore. Quando aggancia un nemico (LOCK), la torretta lo insegue automaticamente con doppio cerchio 3D.",
+            "Modalità Sniffer, Automatico (AI) e Multisparo (0–100) configurabili separatamente per G1 e G2.",
+            "Torretta e cannoni: mesh 3D (Basso / Medio-Alto MH) con animazione di rinculo e opzione colore scuro (antracite).",
+        ],
+    },
+    HelpSection {
+        title: "Nemici, Barriera e Partita",
+        lines: &[
+            "Gli avversari arrivano dallo spazio profondo (anche da sotto il piano, aggirando il terreno per entrare dalla cupola esterna superiore) e possono dileguarsi spontaneamente:",
+            "  - Sonda (mesh 3D sonda_aliena, veloce, 1 colpo, ~64%): 150 pt",
+            "  - Caccia (mesh 3D caccia_alieno, medio, 2 colpi, reattori e scie luminose, ~33%): 100 pt",
+            "  - Corazzato (mesh 3D corazzato_alieno, lento, 4 colpi, scie tossiche, ~3%): 200 pt",
+            "Massimo 2 Corazzate contemporaneamente dentro la cupola esterna: le eccedenti orbitano a distanza doppia (~90 m) ed entrano man mano che si libera uno slot.",
+            "Gestione avversari: scie ultimo tratto di traiettoria (Sonde, Caccia, Corazzati), origine di generazione fissa visibile a zoom massimo, linee avversario -> torretta e scala/dettaglio mesh.",
+            "Cupola protezione interna (4.5 m): disintegra chi si avvicina troppo, con zone di pre-allarme (4x, arancione) e allarme (2x, rosso) sul piano e sulla minimappa.",
+            "Countdown / Continuo: premi \"Avvia / Nuova partita\" per partire da zero; allo 00:00 appare il vincitore nella finestra 3D. Modalità Continuo per partita senza scadenza.",
+        ],
+    },
+    HelpSection {
+        title: "Comandi Cannone (per dispositivo)",
+        lines: &[
+            "Mouse: DX premuto + movimento = rotazione/alzo diretto | SX = sparo continuo.",
+            "Tastiera: A/D o ←/→ = rotazione | W/S, ↑/↓, Q/E = alzo | Spazio / F = sparo continuo.",
+            "DualSense (Joystick 1): Stick DX = rotazione + alzo (invertibile) | R1 / R2 = sparo | D-Pad Giù = salto | X = scambia dispositivi G1/G2.",
+            "Feedback DualSense (USB): vibrazione doppio motore, Lightbar RGB/LED e grilletti adattivi configurabili dal pannello dedicato.",
+        ],
+    },
+    HelpSection {
+        title: "Vista Mondo & Scorciatoie",
+        lines: &[
+            "Stick SX: laterale = ruota mondo e minimappa | verticale = inclina il piano (da leggermente sotto fino a verticale dall'alto).",
+            "□ (Quadrato) + Stick SX: sposta il centro torretta/griglia/terreno nella finestra GPU (Reset Vista lo ricentra).",
+            "Mouse Centrale + laterale: ruota mondo e minimappa.",
+            "Shift + Frecce / WASD: ruota e inclina la vista del mondo.",
+            "Rotellina Mouse / L2–R2: Zoom in 3ª persona (0.5 m – 500 m).",
+            "V / C / △: 1ª/3ª Persona | Create: Reset Vista | R / ○: Reset Posizione | P: Pausa/Riprendi.",
+            "H: apri/chiudi Help e salva la guida in ~/Downloads/rust_joystick_help.md | Esc: conferma uscita (S salva, N esci, Esc annulla).",
+        ],
+    },
+    HelpSection {
+        title: "Pannelli, Salvataggi, Minimappa & Audio",
+        lines: &[
+            "Riquadri minimizzabili: FPS & Telemetria, Countdown, Giocatore 1/2, Gestione avversari, Audio, Feedback DualSense, Ruota Colore.",
+            "Salvataggi JSON in ~/Downloads: salvataggio default (rust_joystick_state.json), partite con nome (Salva JSON… / Carica partita…) e Simula primo avvio con conferma.",
+            "Audio: on/off, volume 0–100%, 6 suoni di sparo indipendenti per G1/G2, esplosioni dedicate per categoria, scarica barriera e pulsanti Test.",
+            "Finestra GPU 3D: punteggi/countdown/dileguati in alto a SX, pulsante Opzioni in basso a SX e minimappa radar rotante in basso a DX.",
+        ],
+    },
+];
+
+/// Genera il contenuto Markdown completo della guida Help (allineato alla finestra Help).
+pub fn build_help_markdown() -> String {
+    let mut md = String::with_capacity(2048);
+    md.push_str(&format!("# RustJoystick — Guida completa ({APP_VERSION})\n"));
+    for section in HELP_SECTIONS {
+        md.push('\n');
+        md.push_str("## ");
+        md.push_str(section.title);
+        md.push('\n');
+        for line in section.lines {
+            if line.starts_with("  - ") {
+                md.push_str(line);
+            } else {
+                md.push_str("- ");
+                md.push_str(line);
+            }
+            md.push('\n');
+        }
+    }
+    md
+}
+
+/// Scrive la guida Help in formato Markdown nel percorso indicato (creando la cartella se necessario).
+pub fn write_help_markdown(path: &std::path::Path) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+    std::fs::write(path, build_help_markdown())
+}
+
+fn modal_window_frame(
+    ctx: &egui::Context,
+    fill: egui::Color32,
+    border: egui::Color32,
+) -> egui::Frame {
+    egui::Frame::window(&ctx.style())
+        .fill(fill)
+        .stroke(egui::Stroke::new(2.5_f32, border))
+        .corner_radius(10.0)
+        .inner_margin(egui::Margin::same(14))
+        .shadow(egui::Shadow {
+            offset: [0, 8],
+            blur: 24,
+            spread: 5,
+            color: egui::Color32::from_rgba_unmultiplied(0, 0, 0, 225),
+        })
+}
+
+/// Finestra modale ad alto contrasto per la conferma di uscita dal programma
+/// (con salvataggio opzionale in `~/Downloads/rust_joystick_state.json`), utilizzabile
+/// sia nella finestra HUD/Opzioni sia direttamente in primo piano sulla finestra GPU 3D.
+pub fn draw_exit_confirm_modal(ctx: &egui::Context, with_backdrop: bool) -> (Option<bool>, bool) {
+    let mut exit_action = None;
+    let mut cancel_exit = false;
+    if with_backdrop {
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("exit_confirm_backdrop"),
+        ))
+        .rect_filled(
+            screen,
+            0.0,
+            egui::Color32::from_rgba_unmultiplied(4, 6, 14, 175),
+        );
+    }
+    egui::Window::new(
+        egui::RichText::new("⚠ Conferma uscita")
+            .strong()
+            .size(16.0)
+            .color(egui::Color32::from_rgb(255, 225, 115)),
+    )
+    .id(egui::Id::new("modal_confirm_exit"))
+    .order(egui::Order::Foreground)
+    .frame(modal_window_frame(
+        ctx,
+        egui::Color32::from_rgb(108, 28, 34),
+        egui::Color32::from_rgb(255, 205, 65),
+    ))
+    .collapsible(false)
+    .resizable(false)
+    .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+    .show(ctx, |ui| {
+        ui.label(
+            egui::RichText::new("Vuoi salvare lo stato prima di uscire?")
+                .strong()
+                .size(15.0)
+                .color(egui::Color32::from_rgb(255, 248, 236)),
+        );
+        ui.label(
+            egui::RichText::new("~/Downloads/rust_joystick_state.json")
+                .size(12.0)
+                .color(egui::Color32::from_rgb(255, 222, 160)),
+        );
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add(
+                    egui::Button::new(
+                        egui::RichText::new("Sì [S] — Salva ed esci")
+                            .strong()
+                            .color(egui::Color32::WHITE),
+                    )
+                    .fill(egui::Color32::from_rgb(28, 128, 74)),
+                )
+                .clicked()
+            {
+                exit_action = Some(true);
+            }
+            if ui
+                .add(
+                    egui::Button::new(
+                        egui::RichText::new("No [N] — Esci senza salvare")
+                            .strong()
+                            .color(egui::Color32::WHITE),
+                    )
+                    .fill(egui::Color32::from_rgb(182, 54, 46)),
+                )
+                .clicked()
+            {
+                exit_action = Some(false);
+            }
+            if ui
+                .add(
+                    egui::Button::new(
+                        egui::RichText::new("Cancella [Esc]").color(egui::Color32::WHITE),
+                    )
+                    .fill(egui::Color32::from_rgb(58, 74, 102)),
+                )
+                .clicked()
+            {
+                cancel_exit = true;
+            }
+        });
+    });
+    (exit_action, cancel_exit)
+}
+
+fn draw_help_window(ctx: &egui::Context, show_help: &mut bool) {
+    if !*show_help {
+        return;
+    }
+    let mut open = *show_help;
+    egui::Window::new(
+        egui::RichText::new(format!("Help — Guida completa {} (H)", APP_VERSION))
+            .strong()
+            .color(egui::Color32::from_rgb(145, 220, 255)),
+    )
+        .id(egui::Id::new("modal_help_window"))
+        .order(egui::Order::Foreground)
+        .frame(modal_window_frame(
+            ctx,
+            egui::Color32::from_rgb(30, 62, 102),
+            egui::Color32::from_rgb(95, 205, 255),
+        ))
+        .open(&mut open)
+        .resizable(true)
+        .default_width(390.0)
+        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+        .show(ctx, |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(500.0)
+                .show(ui, |ui| {
+                    for (idx, section) in HELP_SECTIONS.iter().enumerate() {
+                        if idx > 0 {
+                            ui.add_space(6.0);
+                        }
+                        ui.heading(section.title);
+                        for line in section.lines {
+                            if line.starts_with("  - ") {
+                                ui.label(*line);
+                            } else {
+                                ui.label(format!("• {line}"));
+                            }
+                        }
+                    }
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.small("File Markdown salvato in ~/Downloads/rust_joystick_help.md");
+                });
+        });
+    *show_help = open;
 }
 
 //--------------------------------------
@@ -1727,6 +1997,7 @@ pub fn draw_game_scores_overlay(
     player_shots_fired: [u32; 2],
     player_misses: [u32; 2],
     locked_enemy_idx: [Option<usize>; 2],
+    lower_fire_blocked: bool,
     barrier_destroyed: u32,
     enemies_retreated: u32,
     match_phase: MatchPhase,
@@ -2005,7 +2276,15 @@ pub fn draw_game_scores_overlay(
             if !player_enabled[slot] {
                 continue;
             }
-            if !paused && locked_enemy_idx[slot].is_some() {
+            if !paused && slot == 0 && lower_fire_blocked {
+                painter.text(
+                    egui::pos2(lock_x, bottom_y),
+                    align,
+                    "BLOCCATO",
+                    font_main.clone(),
+                    egui::Color32::from_rgb(255, 175, 40),
+                );
+            } else if !paused && locked_enemy_idx[slot].is_some() {
                 painter.text(
                     egui::pos2(lock_x, bottom_y),
                     align,
