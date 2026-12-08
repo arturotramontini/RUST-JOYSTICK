@@ -1,6 +1,7 @@
 struct CameraUniform {
     view_proj: mat4x4<f32>,
     camera_pos: vec4<f32>,
+    sky_params: vec4<f32>,
 };
 
 @group(0) @binding(0)
@@ -439,7 +440,7 @@ fn fs_unlit_sky(in: MeshVertexOutput) -> @location(0) vec4<f32> {
     return in.color;
 }
 
-// --- Pipeline 7: Stelle puntiformi sulla sfera universo (billboard unlit senza nebbia) ---
+// --- Pipeline 7: Stelle (pallini + stelline a 4 punte, con baluginio opzionale su GPU) ---
 struct StarVertexInput {
     @location(0) quad_uv: vec2<f32>,
 };
@@ -447,18 +448,21 @@ struct StarVertexInput {
 struct StarInstanceInput {
     @location(1) pos_and_size: vec4<f32>,
     @location(2) color: vec4<f32>,
+    @location(3) style: vec4<f32>,
 };
 
 struct StarVertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) quad_uv: vec2<f32>,
     @location(1) color: vec4<f32>,
+    @location(2) style_twinkle: vec4<f32>,
 };
 
 @vertex
 fn vs_star(v: StarVertexInput, inst: StarInstanceInput) -> StarVertexOutput {
     let star_pos = inst.pos_and_size.xyz;
     let ang_size = inst.pos_and_size.w;
+    let is_star_shape = inst.style.x;
     let to_cam = camera.camera_pos.xyz - star_pos;
     let dist = max(length(to_cam), 0.1);
     let fwd = to_cam / dist;
@@ -470,24 +474,67 @@ fn vs_star(v: StarVertexInput, inst: StarInstanceInput) -> StarVertexOutput {
     let right = normalize(cross(up_ref, fwd));
     let up = cross(fwd, right);
 
-    let half_w = dist * ang_size;
+    var twinkle = 1.0;
+    var size_mod = 1.0;
+    if (camera.sky_params.y > 0.5) {
+        let phase = camera.sky_params.x * inst.style.z + inst.style.y;
+        // Doppia armonica morbida per un baluginio naturale e non meccanico
+        let wave = 0.65 * sin(phase) + 0.35 * sin(phase * 1.73 + 1.1);
+        let lum_depth = select(0.28, 0.42, is_star_shape > 0.5);
+        twinkle = 1.0 + wave * lum_depth;
+        size_mod = 1.0 + wave * select(0.10, 0.20, is_star_shape > 0.5);
+    }
+
+    // Le stelline a 4 punte usano un quad leggermente più ampio per far sfumare i 4 raggi sottili
+    let shape_scale = select(1.0, 2.2, is_star_shape > 0.5);
+    let half_w = dist * ang_size * shape_scale * size_mod;
     let world_pos = star_pos + (right * v.quad_uv.x + up * v.quad_uv.y) * half_w;
 
     var out: StarVertexOutput;
     out.clip_position = camera.view_proj * vec4<f32>(world_pos, 1.0);
     out.quad_uv = v.quad_uv;
     out.color = inst.color;
+    out.style_twinkle = vec4<f32>(is_star_shape, twinkle, inst.style.w, 0.0);
     return out;
 }
 
 @fragment
 fn fs_star(in: StarVertexOutput) -> @location(0) vec4<f32> {
+    let is_star_shape = in.style_twinkle.x;
+    let twinkle = in.style_twinkle.y;
+
+    if (is_star_shape > 0.5) {
+        let angle = in.style_twinkle.z;
+        let ca = cos(angle);
+        let sa = sin(angle);
+        let p = vec2<f32>(
+            in.quad_uv.x * ca - in.quad_uv.y * sa,
+            in.quad_uv.x * sa + in.quad_uv.y * ca,
+        );
+        let d = length(p);
+        if (d > 1.0) {
+            discard;
+        }
+        let core = smoothstep(0.42, 0.05, d);
+        let ax = abs(p.x);
+        let ay = abs(p.y);
+        let spike_h = exp(-ay * 14.0) * smoothstep(1.0, 0.08, ax);
+        let spike_v = exp(-ax * 14.0) * smoothstep(1.0, 0.08, ay);
+        let shape_a = clamp(core + (spike_h + spike_v) * 0.72, 0.0, 1.0);
+        if (shape_a < 0.02) {
+            discard;
+        }
+        let hot = smoothstep(0.28, 0.0, d);
+        let rgb = mix(in.color.rgb, vec3<f32>(1.0, 1.0, 1.0), hot * 0.45) * twinkle;
+        return vec4<f32>(rgb, clamp(shape_a * in.color.a * twinkle, 0.0, 1.0));
+    }
+
     let d = length(in.quad_uv);
     if (d > 1.0) {
         discard;
     }
     let core = smoothstep(1.0, 0.18, d);
     let hot = smoothstep(0.50, 0.0, d);
-    let rgb = mix(in.color.rgb, vec3<f32>(1.0, 1.0, 1.0), hot * 0.25);
-    return vec4<f32>(rgb, core * in.color.a);
+    let rgb = mix(in.color.rgb, vec3<f32>(1.0, 1.0, 1.0), hot * 0.25) * twinkle;
+    return vec4<f32>(rgb, clamp(core * in.color.a * twinkle, 0.0, 1.0));
 }

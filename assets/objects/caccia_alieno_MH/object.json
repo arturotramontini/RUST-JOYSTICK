@@ -1,0 +1,79 @@
+{
+  "format_version": 1,
+  "name": "caccia_alieno_MH",
+  "generator": "rust-texture v1.0.2",
+  "mesh_file": "mesh.obj",
+  "material_file": "material.mtl",
+  "texture_file": "texture.png",
+  "mesh_kind": "AlienFighterMH",
+  "segments": 12,
+  "mapping_mode": "UvAtlas",
+  "uv_origin": "bottom_left_obj",
+  "uv_scale": 1.0,
+  "uv_offset": [
+    0.0,
+    0.0
+  ],
+  "filter_mode": "Linear",
+  "wrap_mode": "Repeat",
+  "coordinate_system": {
+    "handedness": "right_handed",
+    "up": "+Y",
+    "forward": "+Z",
+    "unit": "meter"
+  },
+  "vertex_count": 4164,
+  "triangle_count": 2044,
+  "bounds": {
+    "min": [
+      -1.7049999,
+      -0.7,
+      -1.2
+    ],
+    "max": [
+      1.7049999,
+      0.595,
+      1.085
+    ],
+    "size": [
+      3.4099998,
+      1.2950001,
+      2.285
+    ]
+  },
+  "anchors": {
+    "pivot": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "muzzle": [
+      0.0,
+      0.02,
+      1.08
+    ],
+    "aim_dir": [
+      0.0,
+      0.0,
+      1.0
+    ]
+  },
+  "parts": [
+    {
+      "id": 0,
+      "name": "Scafo MH (Alto-SX)"
+    },
+    {
+      "id": 1,
+      "name": "Muso Sensori 3D (Alto-DX)"
+    },
+    {
+      "id": 2,
+      "name": "Ali & Pod MH (Basso-SX)"
+    },
+    {
+      "id": 3,
+      "name": "Doppi Cannoni & 7 Ugelli (Basso-DX)"
+    }
+  ]
+}

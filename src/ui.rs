@@ -36,6 +36,7 @@ pub struct UiStateMut<'a> {
     pub budget_ms: f64,
     pub pad_connected: bool,
     pub pad_usb_connected: bool,
+    pub pad_bt_connected: bool,
     pub pad_output_io_return: i32,
     pub pad_output_sent_count: u64,
     pub raw_pad_state: &'a DualSenseState,
@@ -81,6 +82,7 @@ pub struct UiStateMut<'a> {
     pub show_outer_dome: &'a mut bool,
     pub show_barrier_dome: &'a mut bool,
     pub show_universe: &'a mut bool,
+    pub universe_twinkle: &'a mut bool,
     pub show_outer_wire: &'a mut bool,
     pub show_barrier_wire: &'a mut bool,
     pub cull_outer_wire_back: &'a mut bool,
@@ -114,6 +116,7 @@ pub struct UiStateMut<'a> {
     pub nose_alpha_pct: &'a mut f32,
     pub turret_scale: &'a mut f32,
     pub use_turret_mesh: &'a mut bool,
+    pub turret_mesh_mh: &'a mut bool,
     pub last_save_status: &'a str,
 }
 
@@ -776,16 +779,23 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                 ui.add_space(6.0);
 
-                // Riquadro 2a: Feedback DualSense (solo USB)
+                // Riquadro 2a: Feedback DualSense (USB + Bluetooth opzionale)
                 egui::Frame::group(ui.style())
                     .fill(egui::Color32::from_rgb(20, 24, 33))
                     .show(ui, |ui| {
+                        let bt_ready =
+                            state.pad_bt_connected && state.haptics_options.bluetooth_enabled;
+                        let feedback_ready = state.pad_usb_connected || bt_ready;
                         let fb_status = if !state.haptics_options.enabled {
                             "OFF"
+                        } else if state.pad_usb_connected && bt_ready {
+                            "USB + BT"
                         } else if state.pad_usb_connected {
                             "USB"
-                        } else if state.pad_connected {
-                            "Solo USB"
+                        } else if bt_ready {
+                            "BT"
+                        } else if state.pad_bt_connected {
+                            "BT disattivo"
                         } else {
                             "In attesa"
                         };
@@ -800,15 +810,22 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         .id_salt("dualsense_feedback_box")
                         .default_open(true)
                         .show(ui, |ui| {
-                            if state.pad_usb_connected {
+                            if feedback_ready {
+                                let transport = if state.pad_usb_connected && bt_ready {
+                                    "USB + Bluetooth"
+                                } else if state.pad_usb_connected {
+                                    "USB"
+                                } else {
+                                    "Bluetooth"
+                                };
                                 let io_info = if state.pad_output_io_return == 0 {
                                     format!(
-                                        "USB attivo — report inviati: {}",
+                                        "{transport} attivo — report inviati: {}",
                                         state.pad_output_sent_count
                                     )
                                 } else {
                                     format!(
-                                        "USB attivo — IOReturn: 0x{:08x} (pkt: {})",
+                                        "{transport} attivo — IOReturn: 0x{:08x} (pkt: {})",
                                         state.pad_output_io_return, state.pad_output_sent_count
                                     )
                                 };
@@ -818,17 +835,17 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                     egui::Color32::from_rgb(245, 145, 95)
                                 };
                                 ui.small(egui::RichText::new(io_info).color(col));
-                            } else if state.pad_connected {
+                            } else if state.pad_bt_connected {
                                 ui.small(
                                     egui::RichText::new(
-                                        "Controller connesso via Bluetooth: collega il cavo USB per attivare il feedback.",
+                                        "Controller connesso via Bluetooth: attiva l'opzione Bluetooth qui sotto (o collega via USB).",
                                     )
                                     .color(egui::Color32::from_rgb(235, 180, 95)),
                                 );
                             } else {
                                 ui.small(
                                     egui::RichText::new(
-                                        "Collega il DualSense via cavo USB per vibrazione, Lightbar e grilletti adattivi.",
+                                        "Collega il DualSense via USB o Bluetooth per vibrazione e Lightbar RGB.",
                                     )
                                     .color(egui::Color32::from_rgb(175, 185, 200)),
                                 );
@@ -836,9 +853,16 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                             ui.checkbox(
                                 &mut state.haptics_options.enabled,
-                                "Feedback DualSense USB (On/Off)",
+                                "Feedback DualSense (On/Off)",
                             );
                             ui.add_enabled_ui(state.haptics_options.enabled, |ui| {
+                                ui.checkbox(
+                                    &mut state.haptics_options.bluetooth_enabled,
+                                    "Feedback anche via Bluetooth (On/Off)",
+                                )
+                                .on_hover_text(
+                                    "Abilita l'invio degli Output Report DualSense (vibrazione e LED) anche su connessione Bluetooth.",
+                                );
                                 ui.add(
                                     egui::Slider::new(
                                         &mut state.haptics_options.intensity_pct,
@@ -878,12 +902,8 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                     "Lightbar RGB + Player LEDs",
                                 );
                                 ui.checkbox(
-                                    &mut state.haptics_options.triggers_enabled,
-                                    "Grilletti adattivi (L2 / R2)",
-                                );
-                                ui.checkbox(
                                     &mut state.haptics_options.r2_fire_enabled,
-                                    "Sparo anche con R2 (grilletto arma)",
+                                    "Sparo anche con R2",
                                 )
                                 .on_hover_text(
                                     "R1 resta sempre attivo. Con R2 dedicato allo sparo, usa D-Pad Su/Giù, L2 o rotellina per lo zoom.",
@@ -892,9 +912,8 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                             ui.separator();
                             ui.horizontal_wrapped(|ui| {
-                                ui.label("Test USB:");
-                                let can_test =
-                                    state.pad_usb_connected && state.haptics_options.enabled;
+                                ui.label("Test:");
+                                let can_test = feedback_ready && state.haptics_options.enabled;
                                 ui.add_enabled_ui(can_test, |ui| {
                                     if ui.small_button("Leggera").clicked() {
                                         actions.test_haptics = Some(HapticsTestAction::RumbleLight);
@@ -909,10 +928,6 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                     if ui.small_button("Lightbar").clicked() {
                                         actions.test_haptics =
                                             Some(HapticsTestAction::LightbarFlash);
-                                    }
-                                    if ui.small_button("Grilletti (3s)").clicked() {
-                                        actions.test_haptics =
-                                            Some(HapticsTestAction::AdaptiveTriggers);
                                     }
                                 });
                             });
@@ -955,6 +970,10 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 });
                 ui.horizontal(|ui| {
                     ui.checkbox(state.show_universe, "Sfera universo");
+                    ui.add_enabled(
+                        *state.show_universe,
+                        egui::Checkbox::new(state.universe_twinkle, "Baluginio"),
+                    );
                     if ui.button("Cambio universo").clicked() {
                         actions.change_universe_clicked = true;
                     }
@@ -1042,7 +1061,20 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         .suffix("%")
                         .step_by(1.0),
                 );
-                ui.checkbox(state.use_turret_mesh, "Torretta e cannoni: mesh 3D");
+                let turret_label = if *state.turret_mesh_mh {
+                    "Torretta e cannoni: mesh 3D (_MH)"
+                } else {
+                    "Torretta e cannoni: mesh 3D"
+                };
+                ui.checkbox(state.use_turret_mesh, turret_label);
+                ui.add_enabled_ui(*state.use_turret_mesh, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.label("Dettaglio:");
+                        ui.selectable_value(state.turret_mesh_mh, false, "Basso");
+                        ui.selectable_value(state.turret_mesh_mh, true, "Medio-Alto (MH)");
+                    });
+                });
                 ui.add(
                     egui::Slider::new(state.turret_scale, 1.0..=10.0)
                         .text("Torretta e cannone")
@@ -1141,7 +1173,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         ui.label("• Mouse: DX premuto + movimento = rotazione/alzo diretto | SX = sparo continuo.");
                         ui.label("• Tastiera: A/D o ←/→ = rotazione | W/S, ↑/↓, Q/E = alzo | Spazio / F = sparo continuo.");
                         ui.label("• DualSense (Joystick 1): Stick DX = rotazione + alzo (invertibile) | R1 / R2 = sparo | X = salto.");
-                        ui.label("• Feedback DualSense (solo USB): vibrazione doppio motore, Lightbar RGB/LED e grilletti adattivi L2/R2 configurabili dal pannello dedicato.");
+                        ui.label("• Feedback DualSense (USB e Bluetooth opzionale): vibrazione doppio motore e Lightbar RGB/LED configurabili dal pannello dedicato.");
                         ui.add_space(6.0);
 
                         ui.heading("Vista Mondo & Scorciatoie");

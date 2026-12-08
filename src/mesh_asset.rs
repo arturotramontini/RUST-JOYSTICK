@@ -248,6 +248,97 @@ pub fn load_cannone_rinculo_asset() -> TexturedMeshData {
     )
 }
 
+/// Carica l'oggetto Medio-Alto `sonda_aliena_MH` (cercando prima in `RUST-TEXTURE/objects/sonda_aliena_MH`,
+/// poi in `assets/objects/sonda_aliena_MH`, infine dalla copia embedded nel binario).
+pub fn load_sonda_aliena_mh_asset() -> TexturedMeshData {
+    const EMBED_OBJ: &str = include_str!("../assets/objects/sonda_aliena_MH/mesh.obj");
+    const EMBED_PNG: &[u8] = include_bytes!("../assets/objects/sonda_aliena_MH/texture.png");
+    const EMBED_JSON: &str = include_str!("../assets/objects/sonda_aliena_MH/object.json");
+
+    load_object_with_fallback(
+        "sonda_aliena_MH",
+        EMBED_OBJ,
+        EMBED_PNG,
+        Some(EMBED_JSON),
+        true,
+    )
+}
+
+/// Carica l'oggetto Medio-Alto `caccia_alieno_MH`.
+pub fn load_caccia_alieno_mh_asset() -> TexturedMeshData {
+    const EMBED_OBJ: &str = include_str!("../assets/objects/caccia_alieno_MH/mesh.obj");
+    const EMBED_PNG: &[u8] = include_bytes!("../assets/objects/caccia_alieno_MH/texture.png");
+    const EMBED_JSON: &str = include_str!("../assets/objects/caccia_alieno_MH/object.json");
+
+    load_object_with_fallback(
+        "caccia_alieno_MH",
+        EMBED_OBJ,
+        EMBED_PNG,
+        Some(EMBED_JSON),
+        true,
+    )
+}
+
+/// Carica l'oggetto Medio-Alto `corazzato_alieno_MH`.
+pub fn load_corazzato_alieno_mh_asset() -> TexturedMeshData {
+    const EMBED_OBJ: &str = include_str!("../assets/objects/corazzato_alieno_MH/mesh.obj");
+    const EMBED_PNG: &[u8] = include_bytes!("../assets/objects/corazzato_alieno_MH/texture.png");
+    const EMBED_JSON: &str = include_str!("../assets/objects/corazzato_alieno_MH/object.json");
+
+    load_object_with_fallback(
+        "corazzato_alieno_MH",
+        EMBED_OBJ,
+        EMBED_PNG,
+        Some(EMBED_JSON),
+        true,
+    )
+}
+
+/// Carica l'oggetto Medio-Alto `torretta_MH`.
+pub fn load_torretta_mh_asset() -> TexturedMeshData {
+    const EMBED_OBJ: &str = include_str!("../assets/objects/torretta_MH/mesh.obj");
+    const EMBED_PNG: &[u8] = include_bytes!("../assets/objects/torretta_MH/texture.png");
+    const EMBED_JSON: &str = include_str!("../assets/objects/torretta_MH/object.json");
+
+    load_object_with_fallback(
+        "torretta_MH",
+        EMBED_OBJ,
+        EMBED_PNG,
+        Some(EMBED_JSON),
+        true,
+    )
+}
+
+/// Carica l'oggetto Medio-Alto `cannone_MH`.
+pub fn load_cannone_mh_asset() -> TexturedMeshData {
+    const EMBED_OBJ: &str = include_str!("../assets/objects/cannone_MH/mesh.obj");
+    const EMBED_PNG: &[u8] = include_bytes!("../assets/objects/cannone_MH/texture.png");
+    const EMBED_JSON: &str = include_str!("../assets/objects/cannone_MH/object.json");
+
+    load_object_with_fallback(
+        "cannone_MH",
+        EMBED_OBJ,
+        EMBED_PNG,
+        Some(EMBED_JSON),
+        true,
+    )
+}
+
+/// Carica l'oggetto Medio-Alto `cannone_rinculo_MH`.
+pub fn load_cannone_rinculo_mh_asset() -> TexturedMeshData {
+    const EMBED_OBJ: &str = include_str!("../assets/objects/cannone_rinculo_MH/mesh.obj");
+    const EMBED_PNG: &[u8] = include_bytes!("../assets/objects/cannone_rinculo_MH/texture.png");
+    const EMBED_JSON: &str = include_str!("../assets/objects/cannone_rinculo_MH/object.json");
+
+    load_object_with_fallback(
+        "cannone_rinculo_MH",
+        EMBED_OBJ,
+        EMBED_PNG,
+        Some(EMBED_JSON),
+        true,
+    )
+}
+
 /// Carica un pacchetto oggetto esportato da `RUST-TEXTURE` (`mesh.obj` + `texture.png` + `object.json`),
 /// ruotandolo di 180° attorno a Y quando `align_forward_neg_z` è attivo e il manifest indica `+Z`
 /// (in modo che il muso/direzione di sparo punti verso `-Z`, convenzione di `RUST-JOYSTICK`).
@@ -787,7 +878,11 @@ mod tests {
                         array_stride: std::mem::size_of::<crate::geometry::StarInstance>()
                             as wgpu::BufferAddress,
                         step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &wgpu::vertex_attr_array![1 => Float32x4, 2 => Float32x4],
+                        attributes: &wgpu::vertex_attr_array![
+                            1 => Float32x4,
+                            2 => Float32x4,
+                            3 => Float32x4
+                        ],
                     },
                 ],
                 compilation_options: Default::default(),
@@ -831,6 +926,8 @@ mod tests {
         assert_eq!(stars.len(), crate::state::UNIVERSE_STAR_COUNT);
         let mut north_count = 0usize;
         let mut south_count = 0usize;
+        let mut dot_count = 0usize;
+        let mut sparkle_count = 0usize;
         for s in &stars {
             let d = Vec3::from(s.dir);
             assert!((d.length() - 1.0).abs() < 1e-3, "direzione stella non unitaria");
@@ -839,8 +936,15 @@ mod tests {
             } else {
                 south_count += 1;
             }
+            if s.is_star_shape {
+                sparkle_count += 1;
+            } else {
+                dot_count += 1;
+            }
+            assert!(s.twinkle_speed > 0.5);
         }
         assert!(north_count > 50 && south_count > 50, "distribuzione stelle sbilanciata");
+        assert!(dot_count > 80 && sparkle_count > 60, "mix pallini/stelline sbilanciato");
 
         let mut saved = crate::state::SavedState::first_launch_default();
         saved.universe_stars = stars.clone();
@@ -895,5 +999,31 @@ mod tests {
         assert_eq!(EnemyKind::Scout.max_hp(), 1);
         assert_eq!(EnemyKind::Striker.max_hp(), 2);
         assert_eq!(EnemyKind::Heavy.max_hp(), 4);
+    }
+
+    #[test]
+    fn mh_assets_load_with_higher_detail_and_hd_textures() {
+        let pairs = [
+            (load_sonda_aliena_asset(), load_sonda_aliena_mh_asset(), "sonda_aliena"),
+            (load_caccia_alieno_asset(), load_caccia_alieno_mh_asset(), "caccia_alieno"),
+            (load_corazzato_alieno_asset(), load_corazzato_alieno_mh_asset(), "corazzato_alieno"),
+            (load_torretta_asset(), load_torretta_mh_asset(), "torretta"),
+            (load_cannone_asset(), load_cannone_mh_asset(), "cannone"),
+            (load_cannone_rinculo_asset(), load_cannone_rinculo_mh_asset(), "cannone_rinculo"),
+        ];
+        for (low, mh, label) in pairs {
+            assert!(
+                mh.indices.len() > low.indices.len(),
+                "{label}_MH dovrebbe avere piu triangoli della versione base ({} vs {})",
+                mh.indices.len() / 3,
+                low.indices.len() / 3
+            );
+            assert!(
+                mh.tex_width >= 1024 && mh.tex_height >= 1024,
+                "{label}_MH dovrebbe avere texture HD 1024x1024 (trovata {}x{})",
+                mh.tex_width,
+                mh.tex_height
+            );
+        }
     }
 }

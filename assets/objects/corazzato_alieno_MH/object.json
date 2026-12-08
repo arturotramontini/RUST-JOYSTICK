@@ -1,0 +1,79 @@
+{
+  "format_version": 1,
+  "name": "corazzato_alieno_MH",
+  "generator": "rust-texture v1.0.2",
+  "mesh_file": "mesh.obj",
+  "material_file": "material.mtl",
+  "texture_file": "texture.png",
+  "mesh_kind": "AlienCruiserMH",
+  "segments": 12,
+  "mapping_mode": "UvAtlas",
+  "uv_origin": "bottom_left_obj",
+  "uv_scale": 1.0,
+  "uv_offset": [
+    0.0,
+    0.0
+  ],
+  "filter_mode": "Linear",
+  "wrap_mode": "Repeat",
+  "coordinate_system": {
+    "handedness": "right_handed",
+    "up": "+Y",
+    "forward": "+Z",
+    "unit": "meter"
+  },
+  "vertex_count": 6672,
+  "triangle_count": 3268,
+  "bounds": {
+    "min": [
+      -0.70000005,
+      -0.772,
+      -2.32
+    ],
+    "max": [
+      0.70000005,
+      1.1999999,
+      2.29
+    ],
+    "size": [
+      1.4000001,
+      1.9719999,
+      4.6099997
+    ]
+  },
+  "anchors": {
+    "pivot": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "muzzle": [
+      0.0,
+      0.0,
+      2.16
+    ],
+    "aim_dir": [
+      0.0,
+      0.0,
+      1.0
+    ]
+  },
+  "parts": [
+    {
+      "id": 0,
+      "name": "Scafo Blu-Acciaio MH (Alto-SX)"
+    },
+    {
+      "id": 1,
+      "name": "Trincee & Luci MH (Alto-DX)"
+    },
+    {
+      "id": 2,
+      "name": "Torrette & Casematte (Basso-SX)"
+    },
+    {
+      "id": 3,
+      "name": "6 Ugelli Multi-Anello (Basso-DX)"
+    }
+  ]
+}

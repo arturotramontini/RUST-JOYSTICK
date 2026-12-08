@@ -659,6 +659,8 @@ pub struct SavedState {
     #[serde(default = "default_use_turret_mesh")]
     pub use_turret_mesh: bool,
     #[serde(default)]
+    pub turret_mesh_mh: bool,
+    #[serde(default)]
     pub gyro_aim: bool,
     #[serde(default)]
     pub game_window_rect: Option<WindowRect>,
@@ -676,6 +678,8 @@ pub struct SavedState {
     pub haptics_options: HapticsOptions,
     #[serde(default = "default_true")]
     pub show_universe: bool,
+    #[serde(default = "default_true")]
+    pub universe_twinkle: bool,
     #[serde(default)]
     pub universe_stars: Vec<UniverseStar>,
 }
@@ -686,10 +690,10 @@ impl SavedState {
     pub fn first_launch_default() -> Self {
         Self {
             player_pos: [0.0, PLAYER_HALF_HEIGHT * 10.0, 0.0],
-            player_facing_yaw: -6.86993,
-            player2_facing_yaw: 0.22282268,
-            camera_yaw: -0.84317416,
-            camera_pitch: 0.64209145,
+            player_facing_yaw: -4.3903685,
+            player2_facing_yaw: -3.013791,
+            camera_yaw: 1.6363887,
+            camera_pitch: 0.76582247,
             camera_distance: 33.73425,
             first_person: false,
             swap_sticks: false,
@@ -707,7 +711,7 @@ impl SavedState {
             p1_sniffer: false,
             p2_sniffer: false,
             p1_auto_elevation: false,
-            p2_auto_elevation: false,
+            p2_auto_elevation: true,
             sight_laser_on: true,
             p2_sight_laser_on: true,
             p1_device: ControlDevice::Mouse,
@@ -750,6 +754,7 @@ impl SavedState {
             nose_alpha_pct: 100.0,
             turret_scale: 10.0,
             use_turret_mesh: true,
+            turret_mesh_mh: false,
             gyro_aim: false,
             game_window_rect: None,
             hud_window_rect: None,
@@ -761,14 +766,18 @@ impl SavedState {
                 toxic_trails_enabled: false,
                 toxic_trails_max_emitters: 3,
                 use_scout_mesh: true,
+                scout_mesh_mh: false,
                 scout_mesh_scale: 3.0,
                 use_striker_mesh: true,
+                striker_mesh_mh: false,
                 striker_mesh_scale: 3.0,
                 use_heavy_mesh: true,
+                heavy_mesh_mh: false,
                 heavy_mesh_scale: 3.0,
             },
             haptics_options: HapticsOptions::default(),
             show_universe: true,
+            universe_twinkle: true,
             universe_stars: Vec::new(),
         }
     }
@@ -778,7 +787,8 @@ fn default_star_brightness() -> f32 {
     0.85
 }
 
-/// Stella puntiforme ancorata alla sfera universo in coordinate mondo (Nord = -Z, Est = +X, Alto = +Y).
+/// Stella ancorata alla sfera universo in coordinate mondo (Nord = -Z, Est = +X, Alto = +Y).
+/// `is_star_shape`: `false` = pallino, `true` = stellina a 4 punte.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct UniverseStar {
     pub dir: [f32; 3],
@@ -786,10 +796,19 @@ pub struct UniverseStar {
     pub size: f32,
     #[serde(default = "default_star_brightness")]
     pub brightness: f32,
+    #[serde(default)]
+    pub is_star_shape: bool,
+    #[serde(default)]
+    pub twinkle_phase: f32,
+    #[serde(default)]
+    pub twinkle_speed: f32,
+    #[serde(default)]
+    pub spike_angle: f32,
 }
 
 /// Genera un insieme rado e uniforme di stelle sull'intera sfera universo (bianche, gialle,
-/// arancioni, rosse, azzurro scuro) con orientamento coerente col Nord (-Z) del piano.
+/// arancioni, rosse, azzurro scuro), mescolando pallini (~58%) e stelline a 4 punte (~42%),
+/// con orientamento coerente col Nord (-Z) del piano.
 pub fn generate_universe_stars(rng: &mut SimpleRng, count: usize) -> Vec<UniverseStar> {
     let n = count.min(MAX_UNIVERSE_STARS);
     let mut stars = Vec::with_capacity(n);
@@ -826,14 +845,26 @@ pub fn generate_universe_stars(rng: &mut SimpleRng, count: usize) -> Vec<Univers
             [rng.range_f32(0.03, 0.07), rng.range_f32(0.13, 0.22), rng.range_f32(0.65, 0.86)]
         };
 
-        // Puntini molto piccoli in raggio angolare (radianti) + lieve variazione di magnitudine
-        let size = rng.range_f32(0.0012, 0.0025);
-        let brightness = rng.range_f32(0.60, 1.0);
+        // Mix pallino (~58%) e stellina a 4 punte (~42%) + parametri di baluginio dolce
+        let is_star_shape = rng.next_f32() < 0.42;
+        let size = if is_star_shape {
+            rng.range_f32(0.0014, 0.0028)
+        } else {
+            rng.range_f32(0.0012, 0.0024)
+        };
+        let brightness = rng.range_f32(0.62, 1.0);
+        let twinkle_phase = rng.range_f32(0.0, std::f32::consts::TAU);
+        let twinkle_speed = rng.range_f32(1.1, 3.6);
+        let spike_angle = rng.range_f32(0.0, std::f32::consts::FRAC_PI_2);
         stars.push(UniverseStar {
             dir: dir_arr,
             color,
             size,
             brightness,
+            is_star_shape,
+            twinkle_phase,
+            twinkle_speed,
+            spike_angle,
         });
     }
     stars

@@ -1,0 +1,91 @@
+{
+  "format_version": 1,
+  "name": "torretta_MH",
+  "generator": "rust-texture v1.0.2",
+  "mesh_file": "mesh.obj",
+  "material_file": "material.mtl",
+  "texture_file": "texture.png",
+  "mesh_kind": "TurretBaseMH",
+  "segments": 16,
+  "mapping_mode": "UvAtlas",
+  "uv_origin": "bottom_left_obj",
+  "uv_scale": 1.0,
+  "uv_offset": [
+    0.0,
+    0.0
+  ],
+  "filter_mode": "Linear",
+  "wrap_mode": "Repeat",
+  "coordinate_system": {
+    "handedness": "right_handed",
+    "up": "+Y",
+    "forward": "+Z",
+    "unit": "meter"
+  },
+  "vertex_count": 3468,
+  "triangle_count": 1712,
+  "bounds": {
+    "min": [
+      -1.3,
+      0.0,
+      -1.3
+    ],
+    "max": [
+      1.3,
+      4.37,
+      1.3
+    ],
+    "size": [
+      2.6,
+      4.37,
+      2.6
+    ]
+  },
+  "anchors": {
+    "pivot": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "muzzle": [
+      0.0,
+      4.35,
+      0.0
+    ],
+    "aim_dir": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "mounts": [
+      [
+        0.0,
+        1.65,
+        0.0
+      ],
+      [
+        0.0,
+        4.35,
+        0.0
+      ]
+    ]
+  },
+  "parts": [
+    {
+      "id": 0,
+      "name": "Corazza Base MH (Alto-SX)"
+    },
+    {
+      "id": 1,
+      "name": "Colonna Alta Nervata (Alto-DX)"
+    },
+    {
+      "id": 2,
+      "name": "Zoccolo & Steli (Basso-SX)"
+    },
+    {
+      "id": 3,
+      "name": "Griglie, Collari & 4 Pistoni (Basso-DX)"
+    }
+  ]
+}

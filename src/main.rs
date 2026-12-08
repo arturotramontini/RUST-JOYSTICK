@@ -263,6 +263,8 @@ struct App {
     show_outer_dome: bool,
     show_barrier_dome: bool,
     show_universe: bool,
+    universe_twinkle: bool,
+    universe_time: f32,
     universe_stars: Vec<UniverseStar>,
     universe_gpu_dirty: bool,
     last_universe_radius: f32,
@@ -299,6 +301,7 @@ struct App {
     nose_alpha_pct: f32,
     turret_scale: f32,
     use_turret_mesh: bool,
+    turret_mesh_mh: bool,
     game_window_rect: Option<WindowRect>,
     hud_window_rect: Option<WindowRect>,
     last_save_status: String,
@@ -424,6 +427,8 @@ impl App {
             show_outer_dome: false,
             show_barrier_dome: false,
             show_universe: true,
+            universe_twinkle: true,
+            universe_time: 0.0,
             universe_stars: Vec::new(),
             universe_gpu_dirty: true,
             last_universe_radius: 0.0,
@@ -460,6 +465,7 @@ impl App {
             nose_alpha_pct: default_sphere_alpha_pct(),
             turret_scale: default_turret_scale(),
             use_turret_mesh: default_use_turret_mesh(),
+            turret_mesh_mh: false,
             game_window_rect: None,
             hud_window_rect: None,
             last_save_status,
@@ -494,6 +500,7 @@ impl App {
     fn apply_saved_state(&mut self, saved: SavedState, apply_window_rects: bool) {
         self.turret_scale = saved.turret_scale.clamp(1.0, 10.0);
         self.use_turret_mesh = saved.use_turret_mesh;
+        self.turret_mesh_mh = saved.turret_mesh_mh;
         self.player = PlayerState::default();
         self.player.scale = self.turret_scale;
         self.player.use_turret_mesh = self.use_turret_mesh;
@@ -542,6 +549,7 @@ impl App {
         self.show_outer_dome = saved.show_outer_dome;
         self.show_barrier_dome = saved.show_barrier_dome;
         self.show_universe = saved.show_universe;
+        self.universe_twinkle = saved.universe_twinkle;
         if saved.universe_stars.is_empty() {
             self.universe_stars = generate_universe_stars(&mut self.rng, UNIVERSE_STAR_COUNT);
         } else {
@@ -549,7 +557,8 @@ impl App {
                 .universe_stars
                 .into_iter()
                 .take(MAX_UNIVERSE_STARS)
-                .map(|mut s| {
+                .enumerate()
+                .map(|(i, mut s)| {
                     let d = Vec3::from(s.dir).normalize_or_zero();
                     s.dir = if d.length_squared() > 0.5 {
                         d.to_array()
@@ -558,6 +567,15 @@ impl App {
                     };
                     s.size = s.size.clamp(0.0006, 0.008);
                     s.brightness = s.brightness.clamp(0.15, 1.0);
+                    // Retrocompatibilità con JSON salvati prima di pallini/stelline/baluginio
+                    if s.twinkle_speed <= 0.01 {
+                        let h = ((i as u32).wrapping_mul(2654435761) ^ 0x9E37_79B9) as f32
+                            / (u32::MAX as f32);
+                        s.is_star_shape = h < 0.42;
+                        s.twinkle_phase = (h * 61.3) % std::f32::consts::TAU;
+                        s.twinkle_speed = 1.1 + ((h * 17.7) % 1.0) * 2.5;
+                        s.spike_angle = ((h * 37.1) % 1.0) * std::f32::consts::FRAC_PI_2;
+                    }
                     s
                 })
                 .collect();
@@ -842,6 +860,7 @@ impl App {
             nose_alpha_pct: self.nose_alpha_pct,
             turret_scale: self.turret_scale,
             use_turret_mesh: self.use_turret_mesh,
+            turret_mesh_mh: self.turret_mesh_mh,
             gyro_aim: self.gyro_aim,
             game_window_rect: self.game_window_rect,
             hud_window_rect: self.hud_window_rect,
@@ -862,6 +881,7 @@ impl App {
                 ho
             },
             show_universe: self.show_universe,
+            universe_twinkle: self.universe_twinkle,
             universe_stars: self.universe_stars.clone(),
         };
         match serde_json::to_string_pretty(&saved) {
@@ -2243,6 +2263,9 @@ impl App {
         let raw_dt = (now - self.last_frame).as_secs_f64();
         self.last_frame = now;
         let dt = (raw_dt as f32).min(0.1);
+        if self.show_universe && self.universe_twinkle {
+            self.universe_time = (self.universe_time + dt) % 10_000.0;
+        }
 
         let calc_start = Instant::now();
 
@@ -2300,6 +2323,12 @@ impl App {
                 eye.z,
                 if self.depth_lighting_fog { 1.0 } else { 0.0 },
             ],
+            sky_params: [
+                self.universe_time,
+                if self.universe_twinkle { 1.0 } else { 0.0 },
+                0.0,
+                0.0,
+            ],
         };
         gpu.queue
             .write_buffer(&gpu.camera_buffer, 0, bytemuck::cast_slice(&[cam_uniform]));
@@ -2325,6 +2354,12 @@ impl App {
                 .map(|s| StarInstance {
                     pos_and_size: [s.dir[0] * star_r, s.dir[1] * star_r, s.dir[2] * star_r, s.size],
                     color: [s.color[0], s.color[1], s.color[2], s.brightness],
+                    style: [
+                        if s.is_star_shape { 1.0 } else { 0.0 },
+                        s.twinkle_phase,
+                        s.twinkle_speed,
+                        s.spike_angle,
+                    ],
                 })
                 .collect();
             if !star_instances.is_empty() {
@@ -2482,23 +2517,27 @@ impl App {
                 );
             }
         }
+        let draw_turret_mh = self.turret_mesh_mh;
+        let active_turret_mesh = gpu.active_turret_mesh(draw_turret_mh);
+        let active_cannon_mesh = gpu.active_cannon_mesh(draw_turret_mh);
+        let active_cannon_recoil_mesh = gpu.active_cannon_recoil_mesh(draw_turret_mh);
         if !turret_mesh_instances.is_empty() {
             gpu.queue.write_buffer(
-                &gpu.turret_mesh.instance_buffer,
+                &active_turret_mesh.instance_buffer,
                 0,
                 bytemuck::cast_slice(&turret_mesh_instances),
             );
         }
         if !cannon_mesh_instances.is_empty() {
             gpu.queue.write_buffer(
-                &gpu.cannon_mesh.instance_buffer,
+                &active_cannon_mesh.instance_buffer,
                 0,
                 bytemuck::cast_slice(&cannon_mesh_instances),
             );
         }
         if !cannon_recoil_mesh_instances.is_empty() {
             gpu.queue.write_buffer(
-                &gpu.cannon_recoil_mesh.instance_buffer,
+                &active_cannon_recoil_mesh.instance_buffer,
                 0,
                 bytemuck::cast_slice(&cannon_recoil_mesh_instances),
             );
@@ -3253,23 +3292,29 @@ impl App {
                 bytemuck::cast_slice(&hex_fill_verts),
             );
         }
+        let draw_scout_mh = self.enemy_options.scout_mesh_mh;
+        let draw_striker_mh = self.enemy_options.striker_mesh_mh;
+        let draw_heavy_mh = self.enemy_options.heavy_mesh_mh;
+        let active_scout_mesh = gpu.active_scout_mesh(draw_scout_mh);
+        let active_striker_mesh = gpu.active_striker_mesh(draw_striker_mh);
+        let active_heavy_mesh = gpu.active_heavy_mesh(draw_heavy_mh);
         if !scout_mesh_instances.is_empty() {
             gpu.queue.write_buffer(
-                &gpu.scout_mesh.instance_buffer,
+                &active_scout_mesh.instance_buffer,
                 0,
                 bytemuck::cast_slice(&scout_mesh_instances),
             );
         }
         if !striker_mesh_instances.is_empty() {
             gpu.queue.write_buffer(
-                &gpu.striker_mesh.instance_buffer,
+                &active_striker_mesh.instance_buffer,
                 0,
                 bytemuck::cast_slice(&striker_mesh_instances),
             );
         }
         if !heavy_mesh_instances.is_empty() {
             gpu.queue.write_buffer(
-                &gpu.heavy_mesh.instance_buffer,
+                &active_heavy_mesh.instance_buffer,
                 0,
                 bytemuck::cast_slice(&heavy_mesh_instances),
             );
@@ -3461,6 +3506,7 @@ impl App {
                 budget_ms,
                 pad_connected,
                 pad_usb_connected: self.pad.is_usb_connected(),
+                pad_bt_connected: self.pad.is_bluetooth_connected(),
                 pad_output_io_return: self.pad.last_output_io_return(),
                 pad_output_sent_count: self.pad.output_sent_count(),
                 raw_pad_state: &raw_pad_state,
@@ -3506,6 +3552,7 @@ impl App {
                 show_outer_dome: &mut self.show_outer_dome,
                 show_barrier_dome: &mut self.show_barrier_dome,
                 show_universe: &mut self.show_universe,
+                universe_twinkle: &mut self.universe_twinkle,
                 show_outer_wire: &mut self.show_outer_wire,
                 show_barrier_wire: &mut self.show_barrier_wire,
                 cull_outer_wire_back: &mut self.cull_outer_wire_back,
@@ -3539,6 +3586,7 @@ impl App {
                 nose_alpha_pct: &mut self.nose_alpha_pct,
                 turret_scale: &mut self.turret_scale,
                 use_turret_mesh: &mut self.use_turret_mesh,
+                turret_mesh_mh: &mut self.turret_mesh_mh,
                 last_save_status: &self.last_save_status,
             };
             let prev_continuous = *ui_state.continuous_mode;
@@ -3795,51 +3843,37 @@ impl App {
                 }
             }
 
-            // 3b. Torretta e cannoni 3D texturizzati (RUST-TEXTURE)
+            // 3b. Torretta e cannoni 3D texturizzati (RUST-TEXTURE, Basso o Medio-Alto _MH)
             if !turret_mesh_instances.is_empty() {
+                let m = gpu.active_turret_mesh(draw_turret_mh);
                 pass.set_pipeline(&gpu.textured_mesh_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &gpu.turret_mesh.texture_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.turret_mesh.vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, gpu.turret_mesh.instance_buffer.slice(..));
-                pass.set_index_buffer(
-                    gpu.turret_mesh.index_buffer.slice(..),
-                    wgpu::IndexFormat::Uint32,
-                );
-                pass.draw_indexed(
-                    0..gpu.turret_mesh.index_count,
-                    0,
-                    0..turret_mesh_instances.len() as u32,
-                );
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..turret_mesh_instances.len() as u32);
             }
             if !cannon_mesh_instances.is_empty() {
+                let m = gpu.active_cannon_mesh(draw_turret_mh);
                 pass.set_pipeline(&gpu.textured_mesh_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &gpu.cannon_mesh.texture_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.cannon_mesh.vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, gpu.cannon_mesh.instance_buffer.slice(..));
-                pass.set_index_buffer(
-                    gpu.cannon_mesh.index_buffer.slice(..),
-                    wgpu::IndexFormat::Uint32,
-                );
-                pass.draw_indexed(
-                    0..gpu.cannon_mesh.index_count,
-                    0,
-                    0..cannon_mesh_instances.len() as u32,
-                );
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..cannon_mesh_instances.len() as u32);
             }
             if !cannon_recoil_mesh_instances.is_empty() {
+                let m = gpu.active_cannon_recoil_mesh(draw_turret_mh);
                 pass.set_pipeline(&gpu.textured_mesh_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &gpu.cannon_recoil_mesh.texture_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.cannon_recoil_mesh.vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, gpu.cannon_recoil_mesh.instance_buffer.slice(..));
-                pass.set_index_buffer(
-                    gpu.cannon_recoil_mesh.index_buffer.slice(..),
-                    wgpu::IndexFormat::Uint32,
-                );
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(
-                    0..gpu.cannon_recoil_mesh.index_count,
+                    0..m.index_count,
                     0,
                     0..cannon_recoil_mesh_instances.len() as u32,
                 );
@@ -3914,52 +3948,34 @@ impl App {
                 pass.draw_indexed(0..gpu.dot_index_count, 0, 0..dot_instances.len() as u32);
             }
             if !scout_mesh_instances.is_empty() {
+                let m = gpu.active_scout_mesh(draw_scout_mh);
                 pass.set_pipeline(&gpu.textured_mesh_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &gpu.scout_mesh.texture_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.scout_mesh.vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, gpu.scout_mesh.instance_buffer.slice(..));
-                pass.set_index_buffer(
-                    gpu.scout_mesh.index_buffer.slice(..),
-                    wgpu::IndexFormat::Uint32,
-                );
-                pass.draw_indexed(
-                    0..gpu.scout_mesh.index_count,
-                    0,
-                    0..scout_mesh_instances.len() as u32,
-                );
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..scout_mesh_instances.len() as u32);
             }
             if !striker_mesh_instances.is_empty() {
+                let m = gpu.active_striker_mesh(draw_striker_mh);
                 pass.set_pipeline(&gpu.textured_mesh_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &gpu.striker_mesh.texture_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.striker_mesh.vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, gpu.striker_mesh.instance_buffer.slice(..));
-                pass.set_index_buffer(
-                    gpu.striker_mesh.index_buffer.slice(..),
-                    wgpu::IndexFormat::Uint32,
-                );
-                pass.draw_indexed(
-                    0..gpu.striker_mesh.index_count,
-                    0,
-                    0..striker_mesh_instances.len() as u32,
-                );
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..striker_mesh_instances.len() as u32);
             }
             if !heavy_mesh_instances.is_empty() {
+                let m = gpu.active_heavy_mesh(draw_heavy_mh);
                 pass.set_pipeline(&gpu.textured_mesh_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &gpu.heavy_mesh.texture_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.heavy_mesh.vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, gpu.heavy_mesh.instance_buffer.slice(..));
-                pass.set_index_buffer(
-                    gpu.heavy_mesh.index_buffer.slice(..),
-                    wgpu::IndexFormat::Uint32,
-                );
-                pass.draw_indexed(
-                    0..gpu.heavy_mesh.index_count,
-                    0,
-                    0..heavy_mesh_instances.len() as u32,
-                );
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..heavy_mesh_instances.len() as u32);
             }
             if !enemy_frustum_instances.is_empty() {
                 pass.set_pipeline(&gpu.sphere_pipeline);
@@ -4233,16 +4249,11 @@ impl App {
             self.should_exit = true;
         }
 
-        // Aggiorna e trasmette lo stato di feedback DualSense (solo USB)
+        // Aggiorna e trasmette lo stato di feedback DualSense (USB e Bluetooth opzionale)
         let joy_slot = (0..2).find(|&s| {
             self.player_enabled[s] && self.player_devices[s] == ControlDevice::Joystick1
         });
         let joy_locked = joy_slot.is_some_and(|s| self.locked_enemy_id[s].is_some());
-        let joy_firing = joy_slot
-            .is_some_and(|s| self.prev_fire_requested[s] || self.cannon_recoil_timer[s] > 0.0);
-        let joy_shot_sound = joy_slot
-            .map(|s| self.player_shot_sound[s])
-            .unwrap_or(ShotSound::MachineGun);
         let haptics_ctx = HapticsFrameContext {
             options: &self.haptics_options,
             paused: self.paused,
@@ -4251,10 +4262,6 @@ impl App {
             prealarm_threat: self.prealarm_threat_present,
             joy_slot,
             joy_locked,
-            joy_firing,
-            joy_shot_sound,
-            first_person: self.camera.first_person,
-            camera_distance: self.camera.distance,
         };
         self.haptics.update_and_send(dt, &self.pad, &haptics_ctx);
     }

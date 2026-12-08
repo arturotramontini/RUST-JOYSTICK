@@ -1,7 +1,7 @@
 use dualsense_mac::{DualSenseOutput, DualSenseReader, TriggerEffect};
 use serde::{Deserialize, Serialize};
 
-use crate::state::{EnemyKind, MatchPhase, ShotSound, MAX_ZOOM_DIST, MIN_ZOOM_DIST};
+use crate::state::{EnemyKind, MatchPhase, ShotSound};
 
 fn default_true() -> bool {
     true
@@ -11,11 +11,13 @@ fn default_haptics_intensity_pct() -> f32 {
     75.0
 }
 
-/// Opzioni persistenti per il feedback hardware del DualSense via USB.
+/// Opzioni persistenti per il feedback hardware del DualSense (USB e Bluetooth).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HapticsOptions {
     #[serde(default = "default_true")]
     pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub bluetooth_enabled: bool,
     #[serde(default = "default_haptics_intensity_pct")]
     pub intensity_pct: f32,
     #[serde(default = "default_true")]
@@ -31,8 +33,6 @@ pub struct HapticsOptions {
     #[serde(default = "default_true")]
     pub lightbar_enabled: bool,
     #[serde(default = "default_true")]
-    pub triggers_enabled: bool,
-    #[serde(default = "default_true")]
     pub r2_fire_enabled: bool,
 }
 
@@ -40,6 +40,7 @@ impl Default for HapticsOptions {
     fn default() -> Self {
         Self {
             enabled: true,
+            bluetooth_enabled: true,
             intensity_pct: default_haptics_intensity_pct(),
             rumble_enabled: true,
             rumble_laser: true,
@@ -47,7 +48,6 @@ impl Default for HapticsOptions {
             rumble_barrier: true,
             rumble_lock: true,
             lightbar_enabled: true,
-            triggers_enabled: true,
             r2_fire_enabled: true,
         }
     }
@@ -60,10 +60,9 @@ pub enum HapticsTestAction {
     RumbleHeavy,
     RumbleBarrier,
     LightbarFlash,
-    AdaptiveTriggers,
 }
 
-/// Contesto per-frame usato per calcolare lightbar, LED giocatore e grilletti adattivi.
+/// Contesto per-frame usato per calcolare lightbar e LED giocatore.
 pub struct HapticsFrameContext<'a> {
     pub options: &'a HapticsOptions,
     pub paused: bool,
@@ -72,10 +71,6 @@ pub struct HapticsFrameContext<'a> {
     pub prealarm_threat: bool,
     pub joy_slot: Option<usize>,
     pub joy_locked: bool,
-    pub joy_firing: bool,
-    pub joy_shot_sound: ShotSound,
-    pub first_person: bool,
-    pub camera_distance: f32,
 }
 
 struct RumblePulse {
@@ -91,15 +86,17 @@ struct LightbarFlash {
     duration: f32,
 }
 
-/// Gestore runtime del feedback DualSense via USB (rumble temporizzato, lightbar RGB, LED e grilletti adattivi).
+/// Gestore runtime del feedback DualSense (USB e Bluetooth opzionale):
+/// rumble temporizzato, lightbar RGB e Player LEDs (nessun feedback meccanico sui grilletti L2/R2).
 pub struct HapticsEngine {
     pulses: Vec<RumblePulse>,
     flash: Option<LightbarFlash>,
-    test_triggers_timer: f32,
     test_color_idx: usize,
     pulse_phase: f32,
     last_sent: Option<DualSenseOutput>,
     heartbeat_timer: f32,
+    prev_bt_active: bool,
+    bt_reset_frames: u8,
 }
 
 impl Default for HapticsEngine {
@@ -113,11 +110,12 @@ impl HapticsEngine {
         Self {
             pulses: Vec::with_capacity(16),
             flash: None,
-            test_triggers_timer: 0.0,
             test_color_idx: 0,
             pulse_phase: 0.0,
             last_sent: None,
             heartbeat_timer: 0.0,
+            prev_bt_active: false,
+            bt_reset_frames: 0,
         }
     }
 
@@ -243,23 +241,19 @@ impl HapticsEngine {
                 self.test_color_idx = self.test_color_idx.wrapping_add(1);
                 self.set_flash(col, 1.1);
             }
-            HapticsTestAction::AdaptiveTriggers => {
-                self.test_triggers_timer = 3.0;
-            }
         }
     }
 
-    /// Ferma immediatamente gli effetti attivi e azzera il pad.
+    /// Ferma immediatamente gli effetti attivi e azzera il pad (USB e, se attivo, Bluetooth).
     pub fn stop_all(&mut self, pad: &DualSenseReader) {
         self.pulses.clear();
         self.flash = None;
-        self.test_triggers_timer = 0.0;
         let reset = DualSenseOutput::reset();
         self.last_sent = Some(reset);
         pad.set_output(reset);
     }
 
-    /// Aggiorna i timer e invia l'Output Report USB al DualSense solo se necessario.
+    /// Aggiorna i timer e invia l'Output Report al DualSense (USB e, se abilitato, Bluetooth).
     pub fn update_and_send(
         &mut self,
         dt: f32,
@@ -283,22 +277,51 @@ impl HapticsEngine {
             }
         }
 
-        if self.test_triggers_timer > 0.0 {
-            self.test_triggers_timer = (self.test_triggers_timer - dt).max(0.0);
+        let opts = ctx.options;
+        let has_usb = pad.is_usb_connected();
+        let has_bt = pad.is_bluetooth_connected();
+        let bt_active = has_bt && opts.enabled && opts.bluetooth_enabled;
+
+        // Se l'utente disattiva il feedback Bluetooth mentre era attivo, invia un pacchetto di
+        // azzeramento pulito prima di chiudere il canale BT.
+        if !bt_active && self.prev_bt_active && has_bt {
+            self.bt_reset_frames = 2;
+        }
+        self.prev_bt_active = bt_active;
+
+        if self.bt_reset_frames > 0 {
+            pad.set_bluetooth_output_enabled(true);
+            let reset = DualSenseOutput::reset();
+            if self.last_sent != Some(reset) {
+                pad.set_output(reset);
+                self.last_sent = Some(reset);
+            }
+            self.bt_reset_frames -= 1;
+            if self.bt_reset_frames == 0 && !bt_active {
+                pad.set_bluetooth_output_enabled(false);
+                if !has_usb {
+                    self.last_sent = None;
+                }
+            }
+            if !has_usb {
+                return;
+            }
+        } else {
+            pad.set_bluetooth_output_enabled(opts.bluetooth_enabled);
         }
 
-        if !pad.is_usb_connected() {
+        let any_output_transport = has_usb || bt_active;
+        if !any_output_transport {
             self.last_sent = None;
             return;
         }
 
-        let opts = ctx.options;
         let desired = if !opts.enabled {
             DualSenseOutput::reset()
         } else {
             let scale = (opts.intensity_pct / 100.0).clamp(0.0, 1.0);
 
-            // 1. Vibrazione: somma/max degli impulsi attivi con decadimento morbido
+            // 1. Vibrazione: max degli impulsi attivi con decadimento morbido
             let (rumble_left, rumble_right) = if opts.rumble_enabled {
                 let mut l = 0.0f32;
                 let mut r = 0.0f32;
@@ -320,7 +343,7 @@ impl HapticsEngine {
                 (0, 0)
             };
 
-            // 2. Lightbar RGB + Player LEDs
+            // 2. Lightbar RGB + Player LEDs + Mute LED
             let (lightbar, player_leds, mute_led) = if opts.lightbar_enabled {
                 let lb = if let Some(fl) = &self.flash {
                     let k = (fl.remaining / fl.duration).clamp(0.25, 1.0);
@@ -376,85 +399,15 @@ impl HapticsEngine {
                 (Some([0, 0, 0]), Some(0), Some(0))
             };
 
-            // 3. Grilletti adattivi L2 / R2
-            let (left_trigger, right_trigger) = if opts.triggers_enabled {
-                if self.test_triggers_timer > 0.0 {
-                    // Demo immediata: L2 resistenza ferma continua, R2 scatto arma netto
-                    let f_l = (210.0 * scale.max(0.35)).round().clamp(30.0, 255.0) as u8;
-                    let f_r = (245.0 * scale.max(0.35)).round().clamp(40.0, 255.0) as u8;
-                    (
-                        Some(TriggerEffect::Continuous {
-                            start: 28,
-                            force: f_l,
-                        }),
-                        Some(TriggerEffect::Section {
-                            start: 44,
-                            end: 118,
-                            force: f_r,
-                        }),
-                    )
-                } else if ctx.paused {
-                    (Some(TriggerEffect::Off), Some(TriggerEffect::Off))
-                } else {
-                    let zoom_t = ((ctx.camera_distance - MIN_ZOOM_DIST)
-                        / (MAX_ZOOM_DIST - MIN_ZOOM_DIST))
-                        .clamp(0.0, 1.0);
-
-                    // L2: smorzamento elastico per zoom out in terza persona
-                    let lt = if ctx.first_person || scale < 0.05 {
-                        TriggerEffect::Off
-                    } else {
-                        let force = ((35.0 + 135.0 * zoom_t) * scale).round().clamp(15.0, 220.0) as u8;
-                        TriggerEffect::Continuous { start: 32, force }
-                    };
-
-                    // R2: se sparo R2 attivo -> scatto arma / vibrazione in raffica; altrimenti zoom in elastico
-                    let rt = if scale < 0.05 {
-                        TriggerEffect::Off
-                    } else if opts.r2_fire_enabled {
-                        if ctx.joy_firing {
-                            let (freq, amp) = match ctx.joy_shot_sound {
-                                ShotSound::MachineGun => (28, 52),
-                                ShotSound::Rifle => (18, 56),
-                                ShotSound::Plasma => (14, 48),
-                                _ => (22, 42),
-                            };
-                            TriggerEffect::Vibration {
-                                frequency: freq,
-                                amplitude: ((amp as f32) * scale).round().clamp(8.0, 63.0) as u8,
-                                position: 28,
-                            }
-                        } else {
-                            let force = (230.0 * scale).round().clamp(40.0, 255.0) as u8;
-                            TriggerEffect::Section {
-                                start: 42,
-                                end: 112,
-                                force,
-                            }
-                        }
-                    } else if ctx.first_person {
-                        TriggerEffect::Off
-                    } else {
-                        let near_min = 1.0 - zoom_t;
-                        let force =
-                            ((35.0 + 135.0 * near_min) * scale).round().clamp(15.0, 220.0) as u8;
-                        TriggerEffect::Continuous { start: 32, force }
-                    };
-
-                    (Some(lt), Some(rt))
-                }
-            } else {
-                (Some(TriggerEffect::Off), Some(TriggerEffect::Off))
-            };
-
+            // 3. Nessun feedback meccanico sui grilletti L2 / R2 (sempre liberi)
             DualSenseOutput {
                 rumble_left,
                 rumble_right,
                 lightbar,
                 player_leds,
                 mute_led,
-                left_trigger,
-                right_trigger,
+                left_trigger: Some(TriggerEffect::Off),
+                right_trigger: Some(TriggerEffect::Off),
             }
         };
 

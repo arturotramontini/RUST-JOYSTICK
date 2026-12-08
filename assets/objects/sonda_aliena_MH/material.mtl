@@ -1,0 +1,9 @@
+# Materiale generato da RUST-TEXTURE v1.0.2
+newmtl main
+Ka 0.250000 0.250000 0.250000
+Kd 1.000000 1.000000 1.000000
+Ks 0.220000 0.220000 0.220000
+Ns 28.000000
+d 1.000000
+illum 2
+map_Kd texture.png

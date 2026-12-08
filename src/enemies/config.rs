@@ -43,18 +43,27 @@ pub struct EnemyOptions {
     /// Usa la mesh 3D texturizzata `sonda_aliena` al posto del tronco di piramide per le Sonde.
     #[serde(default = "default_use_scout_mesh")]
     pub use_scout_mesh: bool,
+    /// Usa la variante Medio-Alto (`sonda_aliena_MH`) al posto di `sonda_aliena`.
+    #[serde(default)]
+    pub scout_mesh_mh: bool,
     /// Fattore di scala visiva applicato alla mesh 3D `sonda_aliena` (rispetto al raggio della Sonda).
     #[serde(default = "default_scout_mesh_scale")]
     pub scout_mesh_scale: f32,
     /// Usa la mesh 3D texturizzata `caccia_alieno` al posto dell'ottaedro per i Caccia.
     #[serde(default = "default_use_striker_mesh")]
     pub use_striker_mesh: bool,
+    /// Usa la variante Medio-Alto (`caccia_alieno_MH`) al posto di `caccia_alieno`.
+    #[serde(default)]
+    pub striker_mesh_mh: bool,
     /// Fattore di scala visiva applicato alla mesh 3D `caccia_alieno` (rispetto al raggio del Caccia).
     #[serde(default = "default_striker_mesh_scale")]
     pub striker_mesh_scale: f32,
     /// Usa la mesh 3D texturizzata `corazzato_alieno` al posto del cubo per i Corazzati.
     #[serde(default = "default_use_heavy_mesh")]
     pub use_heavy_mesh: bool,
+    /// Usa la variante Medio-Alto (`corazzato_alieno_MH`) al posto di `corazzato_alieno`.
+    #[serde(default)]
+    pub heavy_mesh_mh: bool,
     /// Fattore di scala visiva applicato alla mesh 3D `corazzato_alieno` (rispetto al raggio del Corazzato).
     #[serde(default = "default_heavy_mesh_scale")]
     pub heavy_mesh_scale: f32,
@@ -67,10 +76,13 @@ impl Default for EnemyOptions {
             toxic_trails_enabled: false,
             toxic_trails_max_emitters: default_toxic_trails_max_emitters(),
             use_scout_mesh: default_use_scout_mesh(),
+            scout_mesh_mh: false,
             scout_mesh_scale: default_scout_mesh_scale(),
             use_striker_mesh: default_use_striker_mesh(),
+            striker_mesh_mh: false,
             striker_mesh_scale: default_striker_mesh_scale(),
             use_heavy_mesh: default_use_heavy_mesh(),
+            heavy_mesh_mh: false,
             heavy_mesh_scale: default_heavy_mesh_scale(),
         }
     }

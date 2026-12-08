@@ -1,0 +1,75 @@
+{
+  "format_version": 1,
+  "name": "cannone_MH",
+  "generator": "rust-texture v1.0.2",
+  "mesh_file": "mesh.obj",
+  "material_file": "material.mtl",
+  "texture_file": "texture.png",
+  "mesh_kind": "LaserCannonMH",
+  "segments": 12,
+  "mapping_mode": "UvAtlas",
+  "uv_origin": "bottom_left_obj",
+  "uv_scale": 1.0,
+  "uv_offset": [
+    0.0,
+    0.0
+  ],
+  "filter_mode": "Linear",
+  "wrap_mode": "Repeat",
+  "coordinate_system": {
+    "handedness": "right_handed",
+    "up": "+Y",
+    "forward": "+Z",
+    "unit": "meter"
+  },
+  "vertex_count": 2415,
+  "triangle_count": 1592,
+  "bounds": {
+    "min": [
+      -0.403,
+      -0.306,
+      -0.77
+    ],
+    "max": [
+      0.403,
+      0.361,
+      2.06
+    ],
+    "size": [
+      0.806,
+      0.667,
+      2.83
+    ]
+  },
+  "anchors": {
+    "pivot": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "muzzle": [
+      0.0,
+      0.0,
+      2.06
+    ],
+    "aim_dir": [
+      0.0,
+      0.0,
+      1.0
+    ]
+  },
+  "parts": [
+    {
+      "id": 0,
+      "name": "Culatta & Canna MH (Alto-SX)"
+    },
+    {
+      "id": 1,
+      "name": "Slitta & Cavi 3D (Alto-DX)"
+    },
+    {
+      "id": 2,
+      "name": "Sfera 20x14 & Volata MH (Basso-SX)"
+    }
+  ]
+}

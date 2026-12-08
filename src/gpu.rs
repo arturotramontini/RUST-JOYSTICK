@@ -15,8 +15,10 @@ use crate::geometry::{
     StarInstance, StarVertex,
 };
 use crate::mesh_asset::{
-    load_caccia_alieno_asset, load_cannone_asset, load_cannone_rinculo_asset,
-    load_corazzato_alieno_asset, load_sonda_aliena_asset, load_torretta_asset, GpuTexturedMesh,
+    load_caccia_alieno_asset, load_caccia_alieno_mh_asset, load_cannone_asset,
+    load_cannone_mh_asset, load_cannone_rinculo_asset, load_cannone_rinculo_mh_asset,
+    load_corazzato_alieno_asset, load_corazzato_alieno_mh_asset, load_sonda_aliena_asset,
+    load_sonda_aliena_mh_asset, load_torretta_asset, load_torretta_mh_asset, GpuTexturedMesh,
     TexturedMeshVertex,
 };
 use crate::state::{
@@ -106,11 +108,17 @@ pub struct GpuState {
     pub enemy_frustum_index_count: u32,
     pub enemy_frustum_instance_buffer: wgpu::Buffer,
     pub scout_mesh: GpuTexturedMesh,
+    pub scout_mesh_mh: GpuTexturedMesh,
     pub striker_mesh: GpuTexturedMesh,
+    pub striker_mesh_mh: GpuTexturedMesh,
     pub heavy_mesh: GpuTexturedMesh,
+    pub heavy_mesh_mh: GpuTexturedMesh,
     pub turret_mesh: GpuTexturedMesh,
+    pub turret_mesh_mh: GpuTexturedMesh,
     pub cannon_mesh: GpuTexturedMesh,
+    pub cannon_mesh_mh: GpuTexturedMesh,
     pub cannon_recoil_mesh: GpuTexturedMesh,
+    pub cannon_recoil_mesh_mh: GpuTexturedMesh,
     pub enemy_octa_vertex_buffer: wgpu::Buffer,
     pub enemy_octa_index_buffer: wgpu::Buffer,
     pub enemy_octa_index_count: u32,
@@ -213,6 +221,7 @@ impl GpuState {
         let camera_uniform = CameraUniform {
             view_proj: Mat4::IDENTITY.to_cols_array_2d(),
             camera_pos: [0.0, 2.0, 5.0, 1.0],
+            sky_params: [0.0, 1.0, 0.0, 0.0],
         };
         let camera_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("camera_buffer"),
@@ -648,7 +657,11 @@ impl GpuState {
                             array_stride: std::mem::size_of::<StarInstance>()
                                 as wgpu::BufferAddress,
                             step_mode: wgpu::VertexStepMode::Instance,
-                            attributes: &wgpu::vertex_attr_array![1 => Float32x4, 2 => Float32x4],
+                            attributes: &wgpu::vertex_attr_array![
+                                1 => Float32x4,
+                                2 => Float32x4,
+                                3 => Float32x4
+                            ],
                         },
                     ],
                     compilation_options: Default::default(),
@@ -1136,6 +1149,15 @@ impl GpuState {
             &scout_asset,
             MAX_ENEMY_INSTANCES,
         );
+        let scout_mh_asset = load_sonda_aliena_mh_asset();
+        let scout_mesh_mh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "sonda_aliena_MH",
+            &scout_mh_asset,
+            MAX_ENEMY_INSTANCES,
+        );
 
         let striker_asset = load_caccia_alieno_asset();
         let striker_mesh = GpuTexturedMesh::from_asset(
@@ -1144,6 +1166,15 @@ impl GpuState {
             &ground_bind_group_layout,
             "caccia_alieno",
             &striker_asset,
+            MAX_ENEMY_INSTANCES,
+        );
+        let striker_mh_asset = load_caccia_alieno_mh_asset();
+        let striker_mesh_mh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "caccia_alieno_MH",
+            &striker_mh_asset,
             MAX_ENEMY_INSTANCES,
         );
 
@@ -1156,6 +1187,15 @@ impl GpuState {
             &heavy_asset,
             MAX_ENEMY_INSTANCES,
         );
+        let heavy_mh_asset = load_corazzato_alieno_mh_asset();
+        let heavy_mesh_mh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "corazzato_alieno_MH",
+            &heavy_mh_asset,
+            MAX_ENEMY_INSTANCES,
+        );
 
         let turret_asset = load_torretta_asset();
         let turret_mesh = GpuTexturedMesh::from_asset(
@@ -1164,6 +1204,15 @@ impl GpuState {
             &ground_bind_group_layout,
             "torretta",
             &turret_asset,
+            2,
+        );
+        let turret_mh_asset = load_torretta_mh_asset();
+        let turret_mesh_mh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "torretta_MH",
+            &turret_mh_asset,
             2,
         );
 
@@ -1176,6 +1225,15 @@ impl GpuState {
             &cannon_asset,
             4,
         );
+        let cannon_mh_asset = load_cannone_mh_asset();
+        let cannon_mesh_mh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "cannone_MH",
+            &cannon_mh_asset,
+            4,
+        );
 
         let cannon_recoil_asset = load_cannone_rinculo_asset();
         let cannon_recoil_mesh = GpuTexturedMesh::from_asset(
@@ -1184,6 +1242,15 @@ impl GpuState {
             &ground_bind_group_layout,
             "cannone_rinculo",
             &cannon_recoil_asset,
+            4,
+        );
+        let cannon_recoil_mh_asset = load_cannone_rinculo_mh_asset();
+        let cannon_recoil_mesh_mh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "cannone_rinculo_MH",
+            &cannon_recoil_mh_asset,
             4,
         );
 
@@ -1325,11 +1392,17 @@ impl GpuState {
             enemy_frustum_index_count,
             enemy_frustum_instance_buffer,
             scout_mesh,
+            scout_mesh_mh,
             striker_mesh,
+            striker_mesh_mh,
             heavy_mesh,
+            heavy_mesh_mh,
             turret_mesh,
+            turret_mesh_mh,
             cannon_mesh,
+            cannon_mesh_mh,
             cannon_recoil_mesh,
+            cannon_recoil_mesh_mh,
             enemy_octa_vertex_buffer,
             enemy_octa_index_buffer,
             enemy_octa_index_count,
@@ -1487,5 +1560,29 @@ impl GpuState {
         self.hud_config.width = width;
         self.hud_config.height = height;
         self.hud_surface.configure(&self.device, &self.hud_config);
+    }
+
+    pub fn active_scout_mesh(&self, use_mh: bool) -> &GpuTexturedMesh {
+        if use_mh { &self.scout_mesh_mh } else { &self.scout_mesh }
+    }
+
+    pub fn active_striker_mesh(&self, use_mh: bool) -> &GpuTexturedMesh {
+        if use_mh { &self.striker_mesh_mh } else { &self.striker_mesh }
+    }
+
+    pub fn active_heavy_mesh(&self, use_mh: bool) -> &GpuTexturedMesh {
+        if use_mh { &self.heavy_mesh_mh } else { &self.heavy_mesh }
+    }
+
+    pub fn active_turret_mesh(&self, use_mh: bool) -> &GpuTexturedMesh {
+        if use_mh { &self.turret_mesh_mh } else { &self.turret_mesh }
+    }
+
+    pub fn active_cannon_mesh(&self, use_mh: bool) -> &GpuTexturedMesh {
+        if use_mh { &self.cannon_mesh_mh } else { &self.cannon_mesh }
+    }
+
+    pub fn active_cannon_recoil_mesh(&self, use_mh: bool) -> &GpuTexturedMesh {
+        if use_mh { &self.cannon_recoil_mesh_mh } else { &self.cannon_recoil_mesh }
     }
 }

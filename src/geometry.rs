@@ -11,6 +11,8 @@ use crate::state::{
 pub struct CameraUniform {
     pub view_proj: [[f32; 4]; 4],
     pub camera_pos: [f32; 4],
+    /// x = tempo universo (s), y = baluginio stelle on/off (1.0 / 0.0), z/w = riservati
+    pub sky_params: [f32; 4],
 }
 
 #[repr(C)]
@@ -61,6 +63,8 @@ pub struct StarVertex {
 pub struct StarInstance {
     pub pos_and_size: [f32; 4],
     pub color: [f32; 4],
+    /// x = forma (0.0 pallino, 1.0 stellina 4 punte), y = fase baluginio, z = velocità baluginio, w = angolo punte
+    pub style: [f32; 4],
 }
 
 pub fn build_star_quad() -> ([StarVertex; 4], [u16; 6]) {

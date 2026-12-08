@@ -25,11 +25,19 @@ pub fn draw_enemies_panel(
                     "Linea avversario → torretta (#80808080)",
                 );
                 ui.separator();
-                ui.checkbox(
-                    &mut opts.use_scout_mesh,
-                    "Sonda: mesh 3D (sonda_aliena)",
-                );
+                let scout_label = if opts.scout_mesh_mh {
+                    "Sonda: mesh 3D (sonda_aliena_MH)"
+                } else {
+                    "Sonda: mesh 3D (sonda_aliena)"
+                };
+                ui.checkbox(&mut opts.use_scout_mesh, scout_label);
                 ui.add_enabled_ui(opts.use_scout_mesh, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.label("Dettaglio:");
+                        ui.selectable_value(&mut opts.scout_mesh_mh, false, "Basso");
+                        ui.selectable_value(&mut opts.scout_mesh_mh, true, "Medio-Alto (MH)");
+                    });
                     ui.horizontal(|ui| {
                         ui.add_space(12.0);
                         ui.label("Scala Sonda:");
@@ -40,11 +48,20 @@ pub fn draw_enemies_panel(
                         );
                     });
                 });
-                ui.checkbox(
-                    &mut opts.use_striker_mesh,
-                    "Caccia: mesh 3D (caccia_alieno)",
-                );
+
+                let striker_label = if opts.striker_mesh_mh {
+                    "Caccia: mesh 3D (caccia_alieno_MH)"
+                } else {
+                    "Caccia: mesh 3D (caccia_alieno)"
+                };
+                ui.checkbox(&mut opts.use_striker_mesh, striker_label);
                 ui.add_enabled_ui(opts.use_striker_mesh, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.label("Dettaglio:");
+                        ui.selectable_value(&mut opts.striker_mesh_mh, false, "Basso");
+                        ui.selectable_value(&mut opts.striker_mesh_mh, true, "Medio-Alto (MH)");
+                    });
                     ui.horizontal(|ui| {
                         ui.add_space(12.0);
                         ui.label("Scala Caccia:");
@@ -55,11 +72,20 @@ pub fn draw_enemies_panel(
                         );
                     });
                 });
-                ui.checkbox(
-                    &mut opts.use_heavy_mesh,
-                    "Corazzato: mesh 3D (corazzato_alieno)",
-                );
+
+                let heavy_label = if opts.heavy_mesh_mh {
+                    "Corazzato: mesh 3D (corazzato_alieno_MH)"
+                } else {
+                    "Corazzato: mesh 3D (corazzato_alieno)"
+                };
+                ui.checkbox(&mut opts.use_heavy_mesh, heavy_label);
                 ui.add_enabled_ui(opts.use_heavy_mesh, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.label("Dettaglio:");
+                        ui.selectable_value(&mut opts.heavy_mesh_mh, false, "Basso");
+                        ui.selectable_value(&mut opts.heavy_mesh_mh, true, "Medio-Alto (MH)");
+                    });
                     ui.horizontal(|ui| {
                         ui.add_space(12.0);
                         ui.label("Scala Corazzato:");
