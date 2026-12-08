@@ -674,7 +674,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                             }
                                         });
                                         ui.horizontal(|ui| {
-                                            ui.label("Multisparo:");
+                                            ui.label("Multi-bersaglio (zona):");
                                             ui.add(
                                                 egui::DragValue::new(my_multishot)
                                                     .range(0..=100)

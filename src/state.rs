@@ -3726,3 +3726,39 @@ pub fn spawn_disintegration_burst(
     }
     out
 }
+
+#[derive(Clone, Debug)]
+pub struct DomeBreach {
+    pub pos: Vec3,
+    pub normal: Vec3,
+    pub max_radius: f32,
+    pub age: f32,
+    pub duration: f32,
+    pub seed: u32,
+    pub spark_accum: f32,
+}
+
+/// Proietta una posizione 3D sulla superficie dell'ellissoide della cupola esterna
+/// restituendo `(punto_sulla_cupola, normale_esterna)`.
+pub fn project_pos_onto_dome(pos: Vec3) -> (Vec3, Vec3) {
+    let sx = pos.x / DOME_RADIUS_XZ;
+    let sy = pos.y.max(0.0) / DOME_HEIGHT_Y;
+    let sz = pos.z / DOME_RADIUS_XZ;
+    let norm = (sx * sx + sy * sy + sz * sz).sqrt();
+    let hit = if norm > 1e-5 {
+        Vec3::new(
+            (sx / norm) * DOME_RADIUS_XZ,
+            ((sy / norm) * DOME_HEIGHT_Y).max(0.4),
+            (sz / norm) * DOME_RADIUS_XZ,
+        )
+    } else {
+        Vec3::new(DOME_RADIUS_XZ, 0.4, 0.0)
+    };
+    let normal = Vec3::new(
+        hit.x / (DOME_RADIUS_XZ * DOME_RADIUS_XZ),
+        hit.y / (DOME_HEIGHT_Y * DOME_HEIGHT_Y),
+        hit.z / (DOME_RADIUS_XZ * DOME_RADIUS_XZ),
+    )
+    .normalize_or_zero();
+    (hit, if normal.length_squared() > 0.0 { normal } else { Vec3::Y })
+}

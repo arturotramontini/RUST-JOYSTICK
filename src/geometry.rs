@@ -1670,3 +1670,82 @@ pub fn append_enemy_dropline(
         });
     }
 }
+
+/// Disegna uno squarcio frastagliato sulla cupola esterna che si apre rapidamente e poi si autoripara.
+pub fn append_dome_breach_crack(
+    breach: &crate::state::DomeBreach,
+    fill_verts: &mut Vec<LineVertex>,
+    outline_verts: &mut Vec<LineVertex>,
+) {
+    let open_t = (breach.age / 0.14).clamp(0.0, 1.0);
+    let heal_t = ((breach.age - 0.14) / (breach.duration - 0.14).max(0.1)).clamp(0.0, 1.0);
+    let scale = open_t * (1.0 - heal_t * heal_t);
+    if scale <= 0.01 {
+        return;
+    }
+
+    let n = breach.normal.normalize_or_zero();
+    let up_ref = if n.y.abs() < 0.92 { Vec3::Y } else { Vec3::X };
+    let tangent = up_ref.cross(n).normalize_or_zero();
+    let bitangent = n.cross(tangent).normalize_or_zero();
+
+    let project = |offset: Vec3| -> [f32; 3] {
+        let (p, pn) = crate::state::project_pos_onto_dome(breach.pos + offset);
+        (p + pn * 0.10).to_array()
+    };
+
+    // Colore: arancio caldo all'impatto, poi ciano energetico durante l'autoriparazione
+    let glow_mix = (heal_t * 1.4).clamp(0.0, 1.0);
+    let edge_col = [
+        1.0 * (1.0 - glow_mix) + 0.25 * glow_mix,
+        0.58 * (1.0 - glow_mix) + 0.92 * glow_mix,
+        0.14 * (1.0 - glow_mix) + 1.0 * glow_mix,
+        (0.95 * (1.0 - heal_t * 0.85)).clamp(0.0, 1.0),
+    ];
+    let core_col = [0.02, 0.03, 0.07, (0.72 * (1.0 - heal_t)).clamp(0.0, 1.0)];
+
+    const RAYS: usize = 7;
+    let center_wp = project(Vec3::ZERO);
+    let mut ring_pts = Vec::with_capacity(RAYS);
+
+    for i in 0..RAYS {
+        let h = breach
+            .seed
+            .wrapping_add((i as u32).wrapping_mul(747796405))
+            .wrapping_mul(2891336453);
+        let jitter_a = ((h & 0xff) as f32 / 255.0 - 0.5) * 0.42;
+        let jitter_r = 0.65 + (((h >> 8) & 0xff) as f32 / 255.0) * 0.55;
+        let angle = (i as f32 / RAYS as f32) * std::f32::consts::TAU + jitter_a;
+        let dir = tangent * angle.cos() + bitangent * angle.sin();
+
+        let inner_r = breach.max_radius * 0.42 * scale * jitter_r;
+        let outer_r = breach.max_radius * scale * (0.9 + 0.35 * jitter_r);
+
+        let mid_jitter = (((h >> 16) & 0xff) as f32 / 255.0 - 0.5) * 0.35 * breach.max_radius * scale;
+        let perp = -tangent * angle.sin() + bitangent * angle.cos();
+
+        let p_inner = project(dir * inner_r);
+        let p_mid = project(dir * (inner_r + (outer_r - inner_r) * 0.52) + perp * mid_jitter);
+        let p_tip = project(dir * outer_r);
+
+        ring_pts.push(p_inner);
+
+        // Crepa radiale spezzata in 2 segmenti
+        outline_verts.push(LineVertex { world_pos: p_inner, color: edge_col });
+        outline_verts.push(LineVertex { world_pos: p_mid, color: edge_col });
+        outline_verts.push(LineVertex { world_pos: p_mid, color: edge_col });
+        outline_verts.push(LineVertex { world_pos: p_tip, color: edge_col });
+    }
+
+    // Nucleo dello squarcio + bordo frastagliato
+    for i in 0..RAYS {
+        let p0 = ring_pts[i];
+        let p1 = ring_pts[(i + 1) % RAYS];
+        fill_verts.push(LineVertex { world_pos: center_wp, color: core_col });
+        fill_verts.push(LineVertex { world_pos: p0, color: core_col });
+        fill_verts.push(LineVertex { world_pos: p1, color: core_col });
+
+        outline_verts.push(LineVertex { world_pos: p0, color: edge_col });
+        outline_verts.push(LineVertex { world_pos: p1, color: edge_col });
+    }
+}

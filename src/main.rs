@@ -234,6 +234,7 @@ struct App {
     enemy_spawn_timer: f32,
     radar_angle: f32,
     particles: Vec<BurstParticle>,
+    dome_breaches: Vec<crate::state::DomeBreach>,
     enemies_shot_down: u32,
     enemies_barrier_destroyed: u32,
     enemies_retreated: u32,
@@ -415,6 +416,7 @@ impl App {
             enemy_spawn_timer: 0.6,
             radar_angle: 0.0,
             particles: Vec::new(),
+            dome_breaches: Vec::new(),
             enemies_shot_down: 0,
             enemies_barrier_destroyed: 0,
             enemies_retreated: 0,
@@ -786,6 +788,7 @@ impl App {
         self.lasers.clear();
         self.dome_hits.clear();
         self.particles.clear();
+        self.dome_breaches.clear();
         self.striker_trails.clear();
         self.heavy_trails.clear();
         self.toxic_trails.clear();
@@ -1075,6 +1078,7 @@ impl App {
         self.lasers.clear();
         self.dome_hits.clear();
         self.particles.clear();
+        self.dome_breaches.clear();
         self.striker_trails.clear();
         self.heavy_trails.clear();
         self.toxic_trails.clear();
@@ -2424,6 +2428,14 @@ impl App {
                     );
                     self.particles.extend(burst);
                 }
+                let owner_slot = (laser.owner as usize).min(1);
+                if self.burst_remaining[owner_slot] > 0 {
+                    self.burst_remaining[owner_slot] = 0;
+                    if self.multishot_remaining[owner_slot] == 0 {
+                        self.multishot_target_id[owner_slot] = None;
+                        self.multishot_shot_ids[owner_slot].clear();
+                    }
+                }
                 continue;
             }
 
@@ -2473,6 +2485,7 @@ impl App {
         for mut enemy in self.enemies.drain(..) {
             enemy.hit_flash = (enemy.hit_flash - dt).max(0.0);
             let held_before = heavy_holds_dome_slot(&enemy);
+            let was_inside_dome = enemy.is_inside_dome();
             let allow_heavy_entry = held_before || heavies_holding_slot < MAX_HEAVIES_IN_DOME;
             let front_extent = self
                 .enemy_options
@@ -2519,6 +2532,30 @@ impl App {
                     continue;
                 }
                 EnemyStepOutcome::Active => {
+                    if !was_inside_dome && enemy.is_inside_dome() {
+                        let (hit_pos, normal) = crate::state::project_pos_onto_dome(enemy.pos);
+                        let max_radius = match enemy.kind {
+                            EnemyKind::Heavy => 6.2,
+                            EnemyKind::Striker => 4.2,
+                            EnemyKind::Scout => 3.2,
+                        };
+                        self.dome_breaches.push(crate::state::DomeBreach {
+                            pos: hit_pos,
+                            normal,
+                            max_radius,
+                            age: 0.0,
+                            duration: 3.4,
+                            seed: (enemy.id as u32).wrapping_mul(2654435761) ^ 0x9e37_79b9,
+                            spark_accum: 0.0,
+                        });
+                        let burst = spawn_disintegration_burst(
+                            &mut self.rng,
+                            hit_pos,
+                            [1.0, 0.72, 0.24],
+                            16,
+                        );
+                        self.particles.extend(burst);
+                    }
                     let held_after = heavy_holds_dome_slot(&enemy);
                     if !held_before && held_after {
                         heavies_holding_slot += 1;
@@ -2576,6 +2613,24 @@ impl App {
         }
 
         // Avanzamento particelle di esplosione / disintegrazione
+        for breach in &mut self.dome_breaches {
+            breach.age += dt;
+            if breach.age < breach.duration * 0.85 {
+                breach.spark_accum += dt;
+                if breach.spark_accum >= 0.11 {
+                    breach.spark_accum -= 0.11;
+                    let spark_col = if breach.age < 0.45 {
+                        [1.0, 0.78, 0.28]
+                    } else {
+                        [0.35, 0.92, 1.0]
+                    };
+                    let sparks = spawn_disintegration_burst(&mut self.rng, breach.pos, spark_col, 2);
+                    self.particles.extend(sparks);
+                }
+            }
+        }
+        self.dome_breaches.retain(|b| b.age < b.duration);
+
         for p in &mut self.particles {
             p.pos += p.vel * dt;
             p.vel *= (1.0 - 2.2 * dt).max(0.0);
@@ -3703,6 +3758,14 @@ impl App {
                 }
             }
         }
+        for breach in &self.dome_breaches {
+            crate::geometry::append_dome_breach_crack(
+                breach,
+                &mut hex_fill_verts,
+                &mut outline_verts,
+            );
+        }
+
         outline_verts.truncate(MAX_OUTLINE_VERTICES);
         if !outline_verts.is_empty() {
             gpu.queue.write_buffer(
