@@ -31,6 +31,63 @@ fn fs_line(in: LineVertexOutput) -> @location(0) vec4<f32> {
     return in.color;
 }
 
+// --- Contorno organico tondo-irregolare con bordo sfumato condiviso da terreno e griglia ---
+fn ground_hash21(p: vec2<f32>) -> f32 {
+    let h = dot(p, vec2<f32>(127.1, 311.7));
+    return fract(sin(h) * 43758.5453123);
+}
+
+fn ground_noise2(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = ground_hash21(i);
+    let b = ground_hash21(i + vec2<f32>(1.0, 0.0));
+    let c = ground_hash21(i + vec2<f32>(0.0, 1.0));
+    let d = ground_hash21(i + vec2<f32>(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+fn ground_edge_alpha(xz: vec2<f32>) -> f32 {
+    let r = length(xz);
+    let a = atan2(xz.y, xz.x);
+    // Profilo tondo irregolare organico (la cupola esterna r=45 m resta sempre su terreno pieno)
+    let wobble = 2.6 * sin(a * 2.0 + 0.55)
+        + 2.1 * cos(a * 3.0 - 1.10)
+        + 1.5 * sin(a * 5.0 + 2.30)
+        + 0.9 * cos(a * 7.0 - 0.40)
+        + 0.55 * sin(a * 11.0 + 1.70);
+    let n_edge = (ground_noise2(xz * 0.095 + vec2<f32>(3.1, 7.4)) - 0.5) * 3.2;
+    let outer_r = 55.0 + wobble * 0.68 + n_edge;
+    let fade_w = 8.0 + 1.4 * sin(a * 4.0 + 0.8);
+    let inner_r = max(45.5, outer_r - fade_w);
+    return 1.0 - smoothstep(inner_r, outer_r, r);
+}
+
+struct GridVertexOutput {
+    @builtin(position) clip_position: vec4<f32>,
+    @location(0) color: vec4<f32>,
+    @location(1) world_pos: vec3<f32>,
+};
+
+@vertex
+fn vs_grid(in: LineVertexInput) -> GridVertexOutput {
+    var out: GridVertexOutput;
+    out.clip_position = camera.view_proj * vec4<f32>(in.world_pos, 1.0);
+    out.color = in.color;
+    out.world_pos = in.world_pos;
+    return out;
+}
+
+@fragment
+fn fs_grid(in: GridVertexOutput) -> @location(0) vec4<f32> {
+    let edge_a = ground_edge_alpha(in.world_pos.xz);
+    if (edge_a < 0.004) {
+        discard;
+    }
+    return vec4<f32>(in.color.rgb, in.color.a * edge_a);
+}
+
 // --- Pipeline 2: Sfere 3D istanziate (pallino giocatore, marker) ---
 struct MeshVertexInput {
     @location(0) local_pos: vec3<f32>,
@@ -188,8 +245,10 @@ fn fs_sphere(in: MeshVertexOutput) -> @location(0) vec4<f32> {
                 base_shade = 0.68 + 0.26 * key + 0.06 * fill;
             }
             let depth_lum = 0.30 + 1.08 * near_k;
-            let lit_rgb = sc.albedo * (base_shade * depth_lum) + sc.ember;
-            let fog_strength = select(0.50, 0.28, in.fixed_color > 1.5);
+            let deep_space_t = clamp((dist - 105.0) / 160.0, 0.0, 1.0);
+            let eff_lum = mix(depth_lum, 0.82, deep_space_t);
+            let lit_rgb = sc.albedo * (base_shade * eff_lum) + sc.ember;
+            let fog_strength = select(0.50, 0.28, in.fixed_color > 1.5) * (1.0 - deep_space_t * 0.78);
             return vec4<f32>(mix(lit_rgb, fog_col, depth_t * fog_strength), in.color.a);
         }
 
@@ -349,6 +408,11 @@ fn vs_ground(in: GroundVertexInput) -> GroundVertexOutput {
 
 @fragment
 fn fs_ground(in: GroundVertexOutput) -> @location(0) vec4<f32> {
+    let edge_a = ground_edge_alpha(in.world_pos.xz);
+    if (edge_a < 0.004) {
+        discard;
+    }
+
     // Doppia scala per evitare ripetizioni visibili anche da lontano
     let tex_detail = textureSample(albedo_tex, albedo_sampler, in.uv).rgb;
     let tex_macro = textureSample(
@@ -358,9 +422,9 @@ fn fs_ground(in: GroundVertexOutput) -> @location(0) vec4<f32> {
     ).rgb;
     var col = mix(tex_detail, tex_macro, 0.32);
 
-    // Leggera vignettatura morbida fuori dal perimetro della cupola (r > 45 m)
+    // Leggera vignettatura morbida lungo il perimetro sfumato esterno alla cupola (r > 44 m)
     let r_xz = length(in.world_pos.xz);
-    let edge_shade = 1.0 - clamp((r_xz - 44.0) / 16.0, 0.0, 0.28);
+    let edge_shade = 1.0 - clamp((r_xz - 44.0) / 18.0, 0.0, 0.30);
     col = col * edge_shade;
 
     if (camera.camera_pos.w > 0.5) {
@@ -372,10 +436,10 @@ fn fs_ground(in: GroundVertexOutput) -> @location(0) vec4<f32> {
         let lit = col * shade;
         let fog_t = depth_t * 0.72;
         let fog_col = vec3<f32>(0.045, 0.095, 0.135);
-        return vec4<f32>(mix(lit, fog_col, fog_t), 1.0);
+        return vec4<f32>(mix(lit, fog_col, fog_t), edge_a);
     }
 
-    return vec4<f32>(col * 0.78, 1.0);
+    return vec4<f32>(col * 0.78, edge_a);
 }
 
 // --- Pipeline 5: Mesh 3D texturizzate istanziate (oggetti esportati da RUST-TEXTURE) ---
@@ -490,11 +554,13 @@ fn fs_textured_mesh(in: TexturedMeshVertexOutput) -> @location(0) vec4<f32> {
             base_shade = 0.52 + 0.50 * key + 0.18 * fill;
         }
         let depth_lum = 0.42 + 0.96 * near_k;
-        let lit_rgb = albedo * (base_shade * depth_lum)
+        let deep_space_t = clamp((dist - 105.0) / 160.0, 0.0, 1.0);
+        let eff_lum = mix(depth_lum, 0.88, deep_space_t);
+        let lit_rgb = albedo * (base_shade * eff_lum)
             + vec3<f32>(1.0, 0.97, 0.92) * (spec * (0.35 + 0.85 * near_k))
             + rim_col * (rim * (0.35 + 0.65 * near_k))
             + sc.ember;
-        let fog_strength = select(0.42, 0.22, in.fixed_color > 1.5);
+        let fog_strength = select(0.42, 0.22, in.fixed_color > 1.5) * (1.0 - deep_space_t * 0.82);
         return vec4<f32>(mix(lit_rgb, fog_col, depth_t * fog_strength), alpha);
     }
 
@@ -511,10 +577,164 @@ fn fs_textured_mesh(in: TexturedMeshVertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(lit_rgb, alpha);
 }
 
-// --- Pipeline 6: Sfera universo nera (unlit, vista dall'interno) ---
+// --- Pipeline 6: Sfera universo (spazio profondo + tenue fascia galattica procedurale) ---
 @fragment
 fn fs_unlit_sky(in: MeshVertexOutput) -> @location(0) vec4<f32> {
-    return in.color;
+    let dir = normalize(in.local_pos);
+    let seed = camera.sky_params.z;
+    // Piano galattico inclinato rispetto all'orizzonte (varia con il seme del cielo)
+    let tilt_a = 0.68 + fract(seed * 0.173) * 0.55;
+    let rot_a = fract(seed * 0.317) * 6.283185;
+    let gp_normal = normalize(vec3<f32>(
+        sin(tilt_a) * cos(rot_a),
+        cos(tilt_a),
+        sin(tilt_a) * sin(rot_a),
+    ));
+    let band_dist = abs(dot(dir, gp_normal));
+    let band = exp(-band_dist * band_dist * 11.0);
+
+    // Tenue velatura granulare stile Via Lattea (molto scura per preservare il contrasto coi bersagli)
+    let p = dir * 3.8 + vec3<f32>(seed * 0.37, -seed * 0.23, seed * 0.19);
+    let g1 = 0.5 + 0.5 * dot(sin(p), cos(p.yzx)) * 0.55;
+    let g2 = 0.5 + 0.5 * dot(sin(p * 2.15 + 1.7), cos(p.zxy * 2.05 - 0.9)) * 0.55;
+    let dust = clamp(g1 * 0.62 + g2 * 0.38, 0.0, 1.0);
+    let mw_col = mix(
+        vec3<f32>(0.008, 0.011, 0.024),
+        vec3<f32>(0.022, 0.020, 0.038),
+        dust,
+    );
+    let bg = in.color.rgb + mw_col * (band * (0.45 + 0.85 * dust));
+    return vec4<f32>(bg, 1.0);
+}
+
+// --- Pipeline 6b: Oggetti del cielo profondo (galassie a spirale/ellittiche e nebulose) ---
+struct DeepSkyInstanceInput {
+    @location(1) pos_and_size: vec4<f32>,
+    @location(2) color_core: vec4<f32>,
+    @location(3) color_outer_and_kind: vec4<f32>,
+    @location(4) params: vec4<f32>,
+};
+
+struct DeepSkyVertexOutput {
+    @builtin(position) clip_position: vec4<f32>,
+    @location(0) quad_uv: vec2<f32>,
+    @location(1) color_core: vec4<f32>,
+    @location(2) color_outer_and_kind: vec4<f32>,
+    @location(3) params: vec4<f32>,
+};
+
+fn sky_fbm2(p_in: vec2<f32>) -> f32 {
+    var p = p_in;
+    var acc = 0.0;
+    var amp = 0.52;
+    for (var i = 0; i < 4; i = i + 1) {
+        acc = acc + amp * ground_noise2(p);
+        p = vec2<f32>(p.x * 1.62 - p.y * 1.18, p.x * 1.18 + p.y * 1.62) + vec2<f32>(7.3, 13.7);
+        amp = amp * 0.5;
+    }
+    return acc;
+}
+
+@vertex
+fn vs_deepsky(v: StarVertexInput, inst: DeepSkyInstanceInput) -> DeepSkyVertexOutput {
+    let obj_pos = inst.pos_and_size.xyz;
+    let ang_size = inst.pos_and_size.w;
+    let to_cam = camera.camera_pos.xyz - obj_pos;
+    let dist = max(length(to_cam), 0.1);
+    let fwd = to_cam / dist;
+
+    var up_ref = vec3<f32>(0.0, 1.0, 0.0);
+    if (abs(fwd.y) > 0.95) {
+        up_ref = vec3<f32>(0.0, 0.0, 1.0);
+    }
+    let right = normalize(cross(up_ref, fwd));
+    let up = cross(fwd, right);
+
+    let half_w = dist * ang_size;
+    let world_pos = obj_pos + (right * v.quad_uv.x + up * v.quad_uv.y) * half_w;
+
+    var out: DeepSkyVertexOutput;
+    out.clip_position = camera.view_proj * vec4<f32>(world_pos, 1.0);
+    out.quad_uv = v.quad_uv;
+    out.color_core = inst.color_core;
+    out.color_outer_and_kind = inst.color_outer_and_kind;
+    out.params = inst.params;
+    return out;
+}
+
+@fragment
+fn fs_deepsky(in: DeepSkyVertexOutput) -> @location(0) vec4<f32> {
+    let roll = in.params.x;
+    let aspect = max(in.params.y, 0.25);
+    let seed = in.params.z;
+    let kind = in.color_outer_and_kind.w;
+    let opacity = in.color_core.a;
+    let col_core = in.color_core.rgb;
+    let col_outer = in.color_outer_and_kind.rgb;
+
+    let ca = cos(roll);
+    let sa = sin(roll);
+    let rot_uv = vec2<f32>(
+        in.quad_uv.x * ca - in.quad_uv.y * sa,
+        in.quad_uv.x * sa + in.quad_uv.y * ca,
+    );
+    let p = vec2<f32>(rot_uv.x, rot_uv.y / aspect);
+    let r = length(p);
+    if (r > 1.0) {
+        discard;
+    }
+
+    if (kind < 0.5) {
+        // Galassia a spirale inclinata: nucleo caldo + bracci logaritmici con addensamenti stellari
+        let theta = atan2(p.y, p.x);
+        let core = exp(-r * r * 28.0) * 1.15 + exp(-r * 6.8) * 0.36;
+        let disk = exp(-r * 3.0) * smoothstep(1.0, 0.20, r);
+        let arm_phase = 2.0 * theta - seed * log(max(r, 0.045));
+        let arms = pow(0.5 + 0.5 * cos(arm_phase), 2.35);
+        let sub_arms = pow(0.5 + 0.5 * cos(arm_phase * 2.0 + 1.35), 3.0) * 0.26;
+        let clump = 0.70 + 0.30 * sky_fbm2(p * 6.5 + vec2<f32>(seed, -seed));
+        let spiral = (arms + sub_arms) * clump * smoothstep(0.05, 0.24, r) * smoothstep(1.0, 0.16, r);
+
+        let edge_fade = smoothstep(1.0, 0.62, r);
+        let core_w = clamp(core * 1.15, 0.0, 1.0);
+        let rgb = mix(col_outer, col_core, core_w) * (disk * 0.34 + spiral * 0.95) + col_core * (core * 0.92);
+        let alpha = clamp((core * 0.92 + disk * 0.34 + spiral * 0.72) * opacity * edge_fade, 0.0, 0.95);
+        if (alpha < 0.004) {
+            discard;
+        }
+        return vec4<f32>(rgb, alpha);
+    }
+
+    if (kind < 1.5) {
+        // Galassia ellittica / lenticolare
+        let core = exp(-r * r * 24.0);
+        let halo = exp(-r * 3.6) * smoothstep(1.0, 0.12, r);
+        let edge_fade = smoothstep(1.0, 0.56, r);
+        let rgb = mix(col_outer, col_core, clamp(core * 1.25 + 0.18, 0.0, 1.0)) * (halo * 0.80 + core * 1.10);
+        let alpha = clamp((core * 0.90 + halo * 0.62) * opacity * edge_fade, 0.0, 0.90);
+        if (alpha < 0.004) {
+            discard;
+        }
+        return vec4<f32>(rgb, alpha);
+    }
+
+    // Nebulosa morbida con filamenti e domain-warping
+    let s_off = vec2<f32>(seed * 0.71, -seed * 0.43);
+    let warp = vec2<f32>(
+        sky_fbm2(p * 2.3 + s_off),
+        sky_fbm2(p * 2.3 - s_off.yx + vec2<f32>(4.1, 2.7)),
+    ) - vec2<f32>(0.5, 0.5);
+    let q = p + warp * 0.42;
+    let cloud = sky_fbm2(q * 2.9 + s_off * 0.6);
+    let fil = smoothstep(0.28, 0.86, cloud);
+    let envelope = smoothstep(1.0, 0.14, r) * smoothstep(1.0, 0.38, r);
+    let core_glow = smoothstep(0.75, 0.05, r) * smoothstep(0.32, 0.82, cloud);
+    let rgb = mix(col_outer, col_core, clamp(core_glow * 1.15, 0.0, 1.0)) * (0.72 + 0.65 * core_glow);
+    let alpha = clamp(fil * envelope * opacity * 1.55, 0.0, 0.58);
+    if (alpha < 0.004) {
+        discard;
+    }
+    return vec4<f32>(rgb, alpha);
 }
 
 // --- Pipeline 7: Stelle (pallini + stelline a 4 punte, con baluginio opzionale su GPU) ---

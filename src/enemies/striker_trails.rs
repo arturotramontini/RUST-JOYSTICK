@@ -30,16 +30,20 @@ pub fn striker_visual_length(opts: &EnemyOptions) -> f32 {
     }
 }
 
-/// Posizione nello spazio mondo dell'ugello posteriore del Caccia (rivolto con il muso verso la torretta).
-fn striker_tail_pos(enemy: &Enemy, turret_center: Vec3, opts: &EnemyOptions) -> Vec3 {
-    let to_turret = (turret_center - enemy.pos).normalize_or_zero();
-    let tail_offset = if opts.use_striker_mesh {
+/// Posizione nello spazio mondo dell'ugello posteriore del Caccia (allineato alla traiettoria `enemy.heading`).
+fn striker_tail_pos(enemy: &Enemy, _turret_center: Vec3, opts: &EnemyOptions) -> Vec3 {
+    let (_right, up, forward) = enemy.local_basis();
+    if opts.use_striker_mesh {
         let scale = enemy.radius * opts.striker_mesh_scale.clamp(0.25, 3.0);
-        STRIKER_MESH_TAIL_OFFSET * scale
+        let z_off = if opts.striker_mesh_mh {
+            STRIKER_MESH_TAIL_OFFSET + 0.14
+        } else {
+            STRIKER_MESH_TAIL_OFFSET
+        };
+        enemy.pos + (up * 0.08 - forward * z_off) * scale
     } else {
-        enemy.radius * 0.85
-    };
-    enemy.pos - to_turret * tail_offset
+        enemy.pos - forward * (enemy.radius * 0.85)
+    }
 }
 
 /// Taglia la coda della polilinea alla lunghezza d'arco esatta `max_len`,
@@ -369,7 +373,8 @@ mod tests {
             id,
             kind,
             pos,
-            vel: Vec3::ZERO,
+            vel: Vec3::Z,
+            heading: Vec3::Z,
             radius: kind.radius(),
             speed: kind.speed(),
             value: kind.value(),
@@ -385,6 +390,23 @@ mod tests {
             weave_amp_v: 0.0,
             radar_blip_alpha: 0.0,
             radar_blip_pos: pos,
+            thruster_on: false,
+            thruster_timer: 1.0,
+            thruster_intensity: 0.0,
+            thruster_phase: 0.0,
+            flight_phase: crate::state::EnemyFlightPhase::InsideDome,
+            approach_style: crate::state::ApproachStyle::Direct,
+            approach_progress: 1.0,
+            approach_duration: 8.0,
+            approach_start: pos,
+            approach_entry: pos,
+            approach_ctrl1: pos,
+            approach_ctrl2: pos,
+            approach_spiral_turns: 0.0,
+            approach_spiral_radius: 0.0,
+            retreat_plan: crate::state::RetreatPlan::None,
+            retreat_dir: Vec3::new(0.0, 0.5, -0.866),
+            retreat_time: 0.0,
         }
     }
 

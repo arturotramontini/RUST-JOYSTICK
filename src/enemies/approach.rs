@@ -1,7 +1,8 @@
 use glam::Vec3;
 
 use crate::state::{
-    cannon_aim_basis, Enemy, EnemyKind, BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ,
+    cannon_aim_basis, ApproachStyle, Enemy, EnemyFlightPhase, EnemyKind, RetreatPlan, SimpleRng,
+    BARRIER_RADIUS, DEEP_DESPAWN_DIST, DOME_HEIGHT_Y, DOME_RADIUS_XZ,
 };
 
 /// Polinomio quintico `smootherstep`: `f(0)=0`, `f(1)=1`, `f'(0)=f'(1)=0`, `f''(0)=f''(1)=0`.
@@ -552,6 +553,179 @@ pub fn compute_enemy_approach_velocity(
     vel_unit * (enemy.speed * enemy_speed_mult)
 }
 
+/// Esito dell'avanzamento di un singolo frame di volo per un avversario.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EnemyStepOutcome {
+    /// L'avversario continua il proprio volo attivo.
+    Active,
+    /// L'avversario ha raggiunto la barriera protettiva interna.
+    ReachedBarrier,
+    /// L'avversario si è disimpegnato volontariamente ed è scomparso nello spazio profondo.
+    RetreatedOut,
+}
+
+/// Legge oraria C∞ monotona in `[0, 1]` con forte accelerazione centrale nello spazio profondo
+/// e decelerazione dolce fino a raccordarsi alla velocità normale sulla cupola esterna (`s'(1) ≈ 0.035`).
+#[inline]
+pub fn deep_approach_ease(u: f32) -> f32 {
+    let u = u.clamp(0.0, 1.0);
+    0.035 * u + 0.14 * (2.0 * u - u * u) + 0.825 * smootherstep(u)
+}
+
+/// Valuta la posizione 3D lungo la traiettoria di avvicinamento dallo spazio profondo (`s` in `[0, 1]`).
+pub fn eval_deep_approach_pos(enemy: &Enemy, s: f32) -> Vec3 {
+    let s = s.clamp(0.0, 1.0);
+    let p0 = enemy.approach_start;
+    let p3 = enemy.approach_entry;
+
+    let mut pos = match enemy.approach_style {
+        ApproachStyle::Direct | ApproachStyle::Spline => {
+            let p1 = enemy.approach_ctrl1;
+            let p2 = enemy.approach_ctrl2;
+            let oms = 1.0 - s;
+            let oms2 = oms * oms;
+            let s2 = s * s;
+            p0 * (oms2 * oms)
+                + p1 * (3.0 * oms2 * s)
+                + p2 * (3.0 * oms * s2)
+                + p3 * (s2 * s)
+        }
+        ApproachStyle::Spiral => {
+            let base = p0.lerp(p3, s);
+            let axis = (p3 - p0).normalize_or_zero();
+            let up_ref = if axis.y.abs() > 0.92 { Vec3::Z } else { Vec3::Y };
+            let right_ax = axis.cross(up_ref).normalize_or_zero();
+            let up_ax = right_ax.cross(axis).normalize_or_zero();
+
+            // Inviluppo a campana asimmetrica: parte a 0, si apre a elica ampia e si stringe dolcemente
+            // fino a 0 esatto sul punto di ingresso della cupola esterna
+            let env = (std::f32::consts::PI * s).sin().max(0.0).powf(1.15) * (1.0 - 0.55 * s);
+            let rad = enemy.approach_spiral_radius * env;
+            let angle = enemy.weave_phase_h + std::f32::consts::TAU * enemy.approach_spiral_turns * s;
+            base + (right_ax * angle.cos() + up_ax * angle.sin()) * rad
+        }
+    };
+
+    let min_y = enemy.radius + 1.4;
+    if pos.y < min_y {
+        pos.y = min_y;
+    }
+    pos
+}
+
+/// Avanza di `dt` secondi il volo completo di un avversario (arrivo da lontano, combattimento in cupola
+/// oppure disimpegno e fuga verso lo spazio profondo).
+pub fn step_enemy_flight(
+    enemy: &mut Enemy,
+    player_center: Vec3,
+    enemy_speed_mult: f32,
+    dt: f32,
+    rng: &mut SimpleRng,
+) -> EnemyStepOutcome {
+    let dt = dt.clamp(1e-4, 0.1);
+    match enemy.flight_phase {
+        EnemyFlightPhase::DeepApproach => {
+            let prev_pos = enemy.pos;
+            let pace = 0.70 + 0.30 * enemy_speed_mult.clamp(0.25, 4.0);
+            let du = (dt * pace) / enemy.approach_duration.max(2.0);
+            enemy.approach_progress = (enemy.approach_progress + du).min(1.0);
+
+            let s = deep_approach_ease(enemy.approach_progress);
+            let next_pos = eval_deep_approach_pos(enemy, s);
+            let delta = next_pos - prev_pos;
+            if delta.length_squared() > 1e-8 {
+                enemy.vel = delta / dt;
+            }
+            enemy.pos = next_pos;
+
+            match enemy.retreat_plan {
+                RetreatPlan::FarApproach(trig) | RetreatPlan::NearDome(trig)
+                    if enemy.approach_progress >= trig =>
+                {
+                    enemy.begin_retreat(player_center, rng);
+                    return EnemyStepOutcome::Active;
+                }
+                _ => {}
+            }
+
+            if enemy.approach_progress >= 1.0 {
+                enemy.flight_phase = EnemyFlightPhase::InsideDome;
+                enemy.weave_time = 0.0;
+            }
+            EnemyStepOutcome::Active
+        }
+        EnemyFlightPhase::InsideDome => {
+            let dist = (player_center - enemy.pos).length();
+            if dist <= BARRIER_RADIUS {
+                return EnemyStepOutcome::ReachedBarrier;
+            }
+            if let RetreatPlan::InsideDome(trig_dist) = enemy.retreat_plan {
+                if dist <= trig_dist {
+                    enemy.begin_retreat(player_center, rng);
+                    return EnemyStepOutcome::Active;
+                }
+            }
+
+            enemy.weave_time += dt * enemy_speed_mult;
+            enemy.vel = compute_enemy_approach_velocity(enemy, player_center, enemy_speed_mult);
+            enemy.pos += enemy.vel * dt;
+            if enemy.pos.y < enemy.radius + 0.45 {
+                enemy.pos.y = enemy.radius + 0.45;
+            }
+            if (player_center - enemy.pos).length() <= BARRIER_RADIUS {
+                return EnemyStepOutcome::ReachedBarrier;
+            }
+            EnemyStepOutcome::Active
+        }
+        EnemyFlightPhase::Retreating => {
+            enemy.retreat_time += dt;
+            let cur_dir = if enemy.vel.length_squared() > 1e-4 {
+                enemy.vel.normalize()
+            } else if enemy.heading.length_squared() > 1e-4 {
+                enemy.heading.normalize()
+            } else {
+                enemy.retreat_dir
+            };
+
+            let mut target_dir = enemy.retreat_dir.normalize_or_zero();
+            if target_dir.length_squared() < 1e-4 {
+                target_dir = Vec3::new(0.0, 0.5, -0.866);
+            }
+            // Se molto basso vicino al terreno, impenna leggermente verso l'alto durante la virata
+            if enemy.pos.y < enemy.radius + 4.0 && target_dir.y < 0.35 {
+                target_dir = (target_dir + Vec3::Y * 0.45).normalize();
+            }
+
+            let turn_blend = 1.0 - (-2.1 * dt).exp();
+            let mut next_dir = cur_dir.lerp(target_dir, turn_blend);
+            if next_dir.length_squared() < 1e-4 {
+                // Evita cancellazione su virata quasi a 180°
+                let side = cur_dir.cross(Vec3::Y).normalize_or_zero();
+                let side = if side.length_squared() > 1e-4 { side } else { Vec3::X };
+                next_dir = (cur_dir + side * 0.45 + Vec3::Y * 0.25).normalize();
+            } else {
+                next_dir = next_dir.normalize();
+            }
+
+            let cur_speed = enemy.vel.length().max(enemy.speed * enemy_speed_mult);
+            let target_speed =
+                (enemy.speed * enemy_speed_mult).max(2.0) + 108.0 * smootherstep(enemy.retreat_time / 4.2);
+            let speed_blend = 1.0 - (-2.2 * dt).exp();
+            let next_speed = cur_speed + (target_speed - cur_speed) * speed_blend;
+
+            enemy.vel = next_dir * next_speed;
+            enemy.pos += enemy.vel * dt;
+            if enemy.pos.y < enemy.radius + 0.65 {
+                enemy.pos.y = enemy.radius + 0.65;
+            }
+            if (enemy.pos - player_center).length() >= DEEP_DESPAWN_DIST {
+                return EnemyStepOutcome::RetreatedOut;
+            }
+            EnemyStepOutcome::Active
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -818,5 +992,128 @@ mod tests {
                 "{kind:?}: deve alternare scatti intensi e fasi più calme con durate irregolari"
             );
         }
+    }
+
+    #[test]
+    fn deep_approach_accelerates_then_decelerates_into_dome_for_all_styles() {
+        use crate::state::{spawn_enemy_deep_space, DEEP_SPAWN_MAX_DIST, DEEP_SPAWN_MIN_DIST};
+
+        let mut rng = SimpleRng::from_time();
+        let center = Vec3::new(0.0, 0.15, 0.0);
+
+        for style in [ApproachStyle::Spiral, ApproachStyle::Spline, ApproachStyle::Direct] {
+            let mut enemy = spawn_enemy_deep_space(&mut rng, center, 100);
+            enemy.approach_style = style;
+            enemy.retreat_plan = RetreatPlan::None;
+            if style == ApproachStyle::Spiral && enemy.approach_spiral_radius < 1.0 {
+                enemy.approach_spiral_turns = 1.6;
+                enemy.approach_spiral_radius = 85.0;
+            }
+
+            let start_dist = enemy.pos.length();
+            assert!(
+                start_dist >= DEEP_SPAWN_MIN_DIST * 0.95 && start_dist <= DEEP_SPAWN_MAX_DIST * 1.05,
+                "Spawn lontano atteso in [{DEEP_SPAWN_MIN_DIST}, {DEEP_SPAWN_MAX_DIST}], ottenuto {start_dist}"
+            );
+            assert!(!enemy.is_inside_dome(), "Non deve nascere dentro la cupola");
+
+            let dt = 0.04_f32;
+            let mut mid_peak_speed = 0.0_f32;
+            let mut end_speed = 0.0_f32;
+            let mut entered = false;
+
+            for _ in 0..800 {
+                let outcome = step_enemy_flight(&mut enemy, center, 1.0, dt, &mut rng);
+                assert_eq!(outcome, EnemyStepOutcome::Active);
+                if enemy.flight_phase == EnemyFlightPhase::DeepApproach {
+                    let sp = enemy.vel.length();
+                    if enemy.approach_progress > 0.25 && enemy.approach_progress < 0.70 {
+                        mid_peak_speed = mid_peak_speed.max(sp);
+                    }
+                    if enemy.approach_progress > 0.96 {
+                        end_speed = sp;
+                    }
+                } else if enemy.flight_phase == EnemyFlightPhase::InsideDome {
+                    entered = true;
+                    break;
+                }
+            }
+            assert!(entered, "{style:?}: deve raggiungere la cupola esterna");
+            assert!(enemy.is_inside_dome(), "{style:?}: all'ingresso deve risultare dentro la cupola");
+            assert!(
+                mid_peak_speed > end_speed * 2.5,
+                "{style:?}: deve accelerare al centro ({mid_peak_speed:.1} m/s) e decelerare vicino alla cupola ({end_speed:.1} m/s)"
+            );
+        }
+    }
+
+    #[test]
+    fn enemies_retreat_and_despawn_from_far_near_and_inside_dome() {
+        use crate::state::spawn_enemy_deep_space;
+
+        let mut rng = SimpleRng::from_time();
+        let center = Vec3::new(0.0, 0.15, 0.0);
+        let plans = [
+            RetreatPlan::FarApproach(0.45),
+            RetreatPlan::NearDome(0.85),
+            RetreatPlan::InsideDome(26.0),
+        ];
+
+        for (i, plan) in plans.into_iter().enumerate() {
+            let mut enemy = spawn_enemy_deep_space(&mut rng, center, 200 + i as u64);
+            enemy.retreat_plan = plan;
+            let mut retreated_out = false;
+            let mut saw_retreating = false;
+
+            for _ in 0..4000 {
+                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, &mut rng);
+                if enemy.flight_phase == EnemyFlightPhase::Retreating {
+                    saw_retreating = true;
+                }
+                if out == EnemyStepOutcome::RetreatedOut {
+                    retreated_out = true;
+                    break;
+                }
+                assert_ne!(
+                    out,
+                    EnemyStepOutcome::ReachedBarrier,
+                    "Piano {plan:?} non doveva raggiungere la barriera"
+                );
+            }
+            assert!(saw_retreating, "Piano {plan:?}: deve entrare in fase Retreating");
+            assert!(retreated_out, "Piano {plan:?}: deve allontanarsi fino a sparire");
+        }
+    }
+
+    #[test]
+    fn targeting_and_lock_only_engage_enemies_inside_outer_dome() {
+        use crate::state::{
+            enemy_lock_score, find_enemy_on_meridian, find_locked_enemy_with_score,
+            find_nearest_ahead_enemy, spawn_enemy_deep_space,
+        };
+
+        let mut rng = SimpleRng::from_time();
+        let origin = Vec3::new(0.0, 2.0, 0.0);
+        let dir = Vec3::new(0.0, 0.25, -1.0).normalize();
+
+        let mut far_enemy = spawn_enemy_deep_space(&mut rng, Vec3::ZERO, 301);
+        far_enemy.pos = origin + dir * 320.0;
+        assert!(!far_enemy.is_inside_dome());
+        assert!(enemy_lock_score(origin, dir, &far_enemy, 2.0).is_none());
+        assert!(find_locked_enemy_with_score(origin, dir, &[far_enemy], 2.0, None).is_none());
+
+        let mut far_enemy2 = spawn_enemy_deep_space(&mut rng, Vec3::ZERO, 302);
+        far_enemy2.pos = origin + dir * 240.0;
+        let mut inside_enemy = make_enemy_of_kind(EnemyKind::Scout, 303);
+        inside_enemy.pos = origin + dir * 22.0;
+        assert!(inside_enemy.is_inside_dome());
+
+        let list = [far_enemy2, inside_enemy];
+        assert_eq!(
+            find_locked_enemy_with_score(origin, dir, &list, 2.0, None).map(|(i, _)| i),
+            Some(1)
+        );
+        assert_eq!(find_nearest_ahead_enemy(origin, dir, &list), Some(1));
+        assert_eq!(find_enemy_on_meridian(origin, 0.0, 1.4, &list, 2.0, None), Some(1));
     }
 }

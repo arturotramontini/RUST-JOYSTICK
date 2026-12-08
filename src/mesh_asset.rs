@@ -969,6 +969,7 @@ mod tests {
             kind: EnemyKind::Scout,
             pos,
             vel: Vec3::ZERO,
+            heading: Vec3::NEG_Z,
             radius: 0.4,
             speed: 1.0,
             value: 150,
@@ -984,6 +985,23 @@ mod tests {
             weave_amp_v: 0.0,
             radar_blip_alpha: 0.0,
             radar_blip_pos: pos,
+            thruster_on: false,
+            thruster_timer: 1.0,
+            thruster_intensity: 0.0,
+            thruster_phase: 0.0,
+            flight_phase: crate::state::EnemyFlightPhase::InsideDome,
+            approach_style: crate::state::ApproachStyle::Direct,
+            approach_progress: 1.0,
+            approach_duration: 8.0,
+            approach_start: pos,
+            approach_entry: pos,
+            approach_ctrl1: pos,
+            approach_ctrl2: pos,
+            approach_spiral_turns: 0.0,
+            approach_spiral_radius: 0.0,
+            retreat_plan: crate::state::RetreatPlan::None,
+            retreat_dir: Vec3::new(0.0, 0.5, -0.866),
+            retreat_time: 0.0,
         };
 
         let base = Vec3::new(0.0, 2.0, 0.0);
@@ -1080,5 +1098,232 @@ mod tests {
                 mh.tex_height
             );
         }
+    }
+
+    #[test]
+    fn enemy_heading_tracks_velocity_and_local_basis_is_orthonormal() {
+        use crate::state::{spawn_enemy_on_dome, EnemyKind, SimpleRng};
+
+        let mut rng = SimpleRng::from_time();
+        let mut enemy = spawn_enemy_on_dome(&mut rng, Vec3::ZERO, 99);
+        enemy.kind = EnemyKind::Heavy;
+        enemy.heading = Vec3::NEG_Z;
+        let target_dir = Vec3::new(0.6, 0.25, -0.75).normalize();
+        enemy.vel = target_dir * 2.0;
+
+        for _ in 0..80 {
+            enemy.update_heading(0.04);
+        }
+        assert!(
+            enemy.heading.dot(target_dir) > 0.995,
+            "heading {:?} non allineato alla traiettoria {:?}",
+            enemy.heading,
+            target_dir
+        );
+        let (right, up, forward) = enemy.local_basis();
+        assert!((forward.dot(enemy.heading) - 1.0).abs() < 1e-4);
+        assert!(right.dot(up).abs() < 1e-4);
+        assert!(right.dot(forward).abs() < 1e-4);
+        assert!(up.dot(forward).abs() < 1e-4);
+        assert!((right.length() - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn striker_thrusters_ignite_and_emit_geometry_only_for_strikers() {
+        use crate::enemies::{append_striker_thrusters, EnemyOptions};
+        use crate::state::{spawn_enemy_on_dome, EnemyKind, SimpleRng};
+
+        let mut rng = SimpleRng::from_time();
+        let mut striker = spawn_enemy_on_dome(&mut rng, Vec3::ZERO, 10);
+        striker.kind = EnemyKind::Striker;
+        striker.thruster_on = false;
+        striker.thruster_timer = 0.05;
+        striker.thruster_intensity = 0.0;
+
+        let mut heavy = spawn_enemy_on_dome(&mut rng, Vec3::ZERO, 11);
+        heavy.kind = EnemyKind::Heavy;
+        heavy.thruster_on = true;
+        heavy.thruster_intensity = 1.0;
+
+        let mut saw_on = false;
+        for _ in 0..40 {
+            striker.update_thruster(0.04, 1.0, &mut rng);
+            heavy.update_thruster(0.04, 1.0, &mut rng);
+            if striker.thruster_intensity > 0.5 {
+                saw_on = true;
+            }
+        }
+        assert!(saw_on, "Il Caccia dovrebbe accendere i reattori posteriori");
+        assert_eq!(heavy.thruster_intensity, 0.0, "Il Corazzato non deve accendere i reattori Caccia");
+
+        let opts = EnemyOptions::default();
+        let mut verts = Vec::new();
+        append_striker_thrusters(&[striker, heavy], &opts, &mut verts);
+        assert!(!verts.is_empty(), "Le fiamme dei reattori del Caccia devono produrre geometria");
+    }
+
+    #[test]
+    fn universe_deepsky_generates_galaxies_and_nebulae_and_persists() {
+        use crate::state::{
+            generate_universe_deepsky, DeepSkyKind, SavedState, SimpleRng,
+            UNIVERSE_GALAXY_COUNT, UNIVERSE_NEBULA_COUNT,
+        };
+
+        let mut rng = SimpleRng::from_time();
+        let items = generate_universe_deepsky(&mut rng, UNIVERSE_GALAXY_COUNT, UNIVERSE_NEBULA_COUNT);
+        assert_eq!(items.len(), UNIVERSE_GALAXY_COUNT + UNIVERSE_NEBULA_COUNT);
+        let n_gal = items
+            .iter()
+            .filter(|o| matches!(o.kind, DeepSkyKind::SpiralGalaxy | DeepSkyKind::EllipticalGalaxy))
+            .count();
+        let n_neb = items.iter().filter(|o| o.kind == DeepSkyKind::Nebula).count();
+        assert_eq!(n_gal, UNIVERSE_GALAXY_COUNT);
+        assert_eq!(n_neb, UNIVERSE_NEBULA_COUNT);
+
+        let mut saved = SavedState::first_launch_default();
+        saved.universe_deepsky = items;
+        saved.universe_seed = 42.5;
+        let json = serde_json::to_string(&saved).expect("serializzazione SavedState fallita");
+        let parsed: SavedState =
+            serde_json::from_str(&json).expect("deserializzazione SavedState fallita");
+        assert_eq!(parsed.universe_deepsky.len(), UNIVERSE_GALAXY_COUNT + UNIVERSE_NEBULA_COUNT);
+        assert!((parsed.universe_seed - 42.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn grid_and_deepsky_pipelines_validate_in_wgpu() {
+        use crate::geometry::{DeepSkyInstance, LineVertex, StarVertex};
+
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::all(),
+            ..Default::default()
+        });
+        let Some(adapter) = pollster::block_on(instance.request_adapter(
+            &wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+            },
+        )) else {
+            return;
+        };
+        let (device, _queue) = pollster::block_on(adapter.request_device(
+            &wgpu::DeviceDescriptor::default(),
+            None,
+        ))
+        .expect("device wgpu non disponibile");
+
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("test_shader_new_pipelines"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
+        });
+        let cam_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[&cam_bgl],
+            push_constant_ranges: &[],
+        });
+
+        let _grid_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("test_grid_pipeline"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_grid"),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<LineVertex>() as wgpu::BufferAddress,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
+                }],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_grid"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Bgra8UnormSrgb,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::LineList,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
+        let _deepsky_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("test_deepsky_pipeline"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_deepsky"),
+                buffers: &[
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<StarVertex>() as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x2],
+                    },
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<DeepSkyInstance>() as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &wgpu::vertex_attr_array![
+                            1 => Float32x4,
+                            2 => Float32x4,
+                            3 => Float32x4,
+                            4 => Float32x4
+                        ],
+                    },
+                ],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_deepsky"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Bgra8UnormSrgb,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+    }
+
+    #[test]
+    fn named_save_sanitizes_and_builds_expected_path() {
+        use crate::state::{named_state_json_path, sanitize_save_name};
+
+        assert_eq!(sanitize_save_name("  Difesa Notturna #1!  "), "Difesa_Notturna_1");
+        assert_eq!(sanitize_save_name("../evil/path"), "evilpath");
+        assert_eq!(sanitize_save_name("   ---   "), "");
+        assert!(named_state_json_path("   ").is_none());
+        let p = named_state_json_path("partita-test 2").expect("path atteso");
+        assert_eq!(
+            p.file_name().and_then(|s| s.to_str()),
+            Some("rust_joystick_state_partita-test_2.json")
+        );
     }
 }

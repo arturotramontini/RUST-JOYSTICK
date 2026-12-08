@@ -5,7 +5,7 @@ pub mod toxic_trails;
 pub mod ui;
 pub mod visuals;
 
-pub use approach::compute_enemy_approach_velocity;
+pub use approach::{step_enemy_flight, EnemyStepOutcome};
 pub use config::EnemyOptions;
 pub use striker_trails::StrikerTrailsState;
 pub use toxic_trails::{
@@ -14,4 +14,7 @@ pub use toxic_trails::{
     TOXIC_CARRIER_MINIMAP_RGB, TOXIC_CARRIER_PRIMARY_COLOR,
 };
 pub use ui::draw_enemies_panel;
-pub use visuals::{append_enemy_turret_lines, MAX_ENEMY_LINE_VERTICES};
+pub use visuals::{
+    append_distant_enemy_glints, append_enemy_turret_lines, append_striker_thrusters,
+    MAX_ENEMY_LINE_VERTICES,
+};

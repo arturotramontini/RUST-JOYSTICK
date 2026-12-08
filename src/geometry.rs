@@ -67,6 +67,19 @@ pub struct StarInstance {
     pub style: [f32; 4],
 }
 
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct DeepSkyInstance {
+    /// xyz = posizione sulla sfera universo, w = semi-ampiezza angolare (rad)
+    pub pos_and_size: [f32; 4],
+    /// rgb = colore nucleo/emissione principale, a = opacità
+    pub color_core: [f32; 4],
+    /// rgb = colore bracci/alone esterno, a = tipo (0 spirale, 1 ellittica, 2 nebulosa)
+    pub color_outer_and_kind: [f32; 4],
+    /// x = roll nel piano tangente, y = aspect/inclinazione, z = seed/avvolgimento, w = riservato
+    pub params: [f32; 4],
+}
+
 pub fn build_star_quad() -> ([StarVertex; 4], [u16; 6]) {
     let verts = [
         StarVertex { quad_uv: [-1.0, -1.0] },

@@ -58,10 +58,19 @@ pub const ENEMY_HIT_RADIUS: f32 = 0.95;
 pub const DOME_RADIUS_XZ: f32 = 50.0 * 0.90;
 pub const DOME_HEIGHT_Y: f32 = DOME_RADIUS_XZ * 0.65;
 
-// Sfera universo esterna: diametro base 200 m (doppio del piano quadrato 100×100 m -> raggio base 100 m)
-pub const UNIVERSE_BASE_RADIUS: f32 = 100.0;
+// Sfera universo esterna: raggio base 1600 m per contenere comodamente l'avvicinamento/fuga
+// degli avversari dallo spazio profondo (~10× il piano = 500..920 m, despawn ~1050 m)
+pub const UNIVERSE_BASE_RADIUS: f32 = 1600.0;
 pub const UNIVERSE_STAR_COUNT: usize = 280;
 pub const MAX_UNIVERSE_STARS: usize = 512;
+pub const UNIVERSE_GALAXY_COUNT: usize = 6;
+pub const UNIVERSE_NEBULA_COUNT: usize = 5;
+pub const MAX_UNIVERSE_DEEPSKY: usize = 32;
+
+// Avvicinamento dallo spazio profondo (~10× il raggio del piano) e distanza di uscita/scomparsa
+pub const DEEP_SPAWN_MIN_DIST: f32 = 500.0;
+pub const DEEP_SPAWN_MAX_DIST: f32 = 920.0;
+pub const DEEP_DESPAWN_DIST: f32 = 1050.0;
 
 pub const MIN_PITCH_RAD: f32 = -15.0 * std::f32::consts::PI / 180.0;
 pub const MAX_PITCH_RAD: f32 = 90.0 * std::f32::consts::PI / 180.0;
@@ -105,11 +114,77 @@ impl ControlDevice {
     }
 }
 
-pub fn state_json_path() -> PathBuf {
+pub const NAMED_STATE_PREFIX: &str = "rust_joystick_state_";
+
+pub fn state_json_dir() -> PathBuf {
     std::env::var("HOME")
         .map(|h| PathBuf::from(h).join("Downloads"))
         .unwrap_or_else(|_| PathBuf::from("."))
-        .join("rust_joystick_state.json")
+}
+
+pub fn state_json_path() -> PathBuf {
+    state_json_dir().join("rust_joystick_state.json")
+}
+
+/// Ripulisce il nome partita per usarlo in sicurezza in un nome file JSON.
+pub fn sanitize_save_name(raw: &str) -> String {
+    let mut out = String::new();
+    let mut prev_sep = true;
+    for ch in raw.trim().chars() {
+        if out.len() >= 48 {
+            break;
+        }
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch);
+            prev_sep = false;
+        } else if (ch == ' ' || ch == '_' || ch == '-') && !prev_sep {
+            out.push(if ch == '-' { '-' } else { '_' });
+            prev_sep = true;
+        }
+    }
+    while out.ends_with('_') || out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
+/// Percorso completo `~/Downloads/rust_joystick_state_<nome>.json` per una partita con nome.
+pub fn named_state_json_path(raw_name: &str) -> Option<PathBuf> {
+    let clean = sanitize_save_name(raw_name);
+    if clean.is_empty() {
+        None
+    } else {
+        Some(state_json_dir().join(format!("{NAMED_STATE_PREFIX}{clean}.json")))
+    }
+}
+
+/// Elenca i nomi delle partite salvate (`rust_joystick_state_<nome>.json`) in `~/Downloads`,
+/// ordinate dalla più recente alla meno recente.
+pub fn list_saved_match_names() -> Vec<String> {
+    let dir = state_json_dir();
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(std::time::SystemTime, String)> = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(file_name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if let Some(rest) = file_name
+            .strip_prefix(NAMED_STATE_PREFIX)
+            .and_then(|s| s.strip_suffix(".json"))
+        {
+            if !rest.is_empty() {
+                let mtime = entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .unwrap_or(std::time::UNIX_EPOCH);
+                found.push((mtime, rest.to_string()));
+            }
+        }
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    found.into_iter().map(|(_, name)| name).collect()
 }
 
 //--------------------------------------
@@ -682,6 +757,10 @@ pub struct SavedState {
     pub universe_twinkle: bool,
     #[serde(default)]
     pub universe_stars: Vec<UniverseStar>,
+    #[serde(default)]
+    pub universe_deepsky: Vec<UniverseDeepSky>,
+    #[serde(default)]
+    pub universe_seed: f32,
 }
 
 impl SavedState {
@@ -781,6 +860,8 @@ impl SavedState {
             show_universe: true,
             universe_twinkle: true,
             universe_stars: Vec::new(),
+            universe_deepsky: Vec::new(),
+            universe_seed: 0.0,
         }
     }
 }
@@ -872,6 +953,221 @@ pub fn generate_universe_stars(rng: &mut SimpleRng, count: usize) -> Vec<Univers
     stars
 }
 
+/// Tipo di oggetto del cielo profondo (galassia o nebulosa) ancorato alla sfera universo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DeepSkyKind {
+    /// Galassia a spirale inclinata con nucleo caldo e bracci sfumati.
+    SpiralGalaxy,
+    /// Galassia ellittica / lenticolare soffusa.
+    EllipticalGalaxy,
+    /// Nebulosa a emissione / riflessione con filamenti morbidi.
+    Nebula,
+}
+
+impl DeepSkyKind {
+    pub fn shader_code(self) -> f32 {
+        match self {
+            DeepSkyKind::SpiralGalaxy => 0.0,
+            DeepSkyKind::EllipticalGalaxy => 1.0,
+            DeepSkyKind::Nebula => 2.0,
+        }
+    }
+}
+
+/// Galassia o nebulosa ancorata alla sfera universo in coordinate mondo.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UniverseDeepSky {
+    pub kind: DeepSkyKind,
+    pub dir: [f32; 3],
+    pub color_core: [f32; 3],
+    pub color_outer: [f32; 3],
+    /// Semi-ampiezza angolare del billboard sulla sfera celeste (rad).
+    pub size: f32,
+    /// Opacità / intensità complessiva (tenue per non disturbare i bersagli).
+    pub opacity: f32,
+    /// Rotazione nel piano tangente (rad).
+    pub roll: f32,
+    /// Schiacciamento prospettico (0.28 = molto di taglio, 1.0 = di fronte).
+    pub aspect: f32,
+    /// Seme/avvolgimento per bracci a spirale o forma dei filamenti nebulari.
+    pub seed: f32,
+}
+
+/// Genera galassie (a spirale ed ellittiche) e nebulose distribuite bene sulla sfera celeste
+/// evitando sovrapposizioni ravvicinate e preferendo posizioni visibili sopra l'orizzonte
+/// (con qualcuna anche nell'emisfero inferiore per quando si inclina la camera dal basso).
+pub fn generate_universe_deepsky(
+    rng: &mut SimpleRng,
+    galaxies: usize,
+    nebulae: usize,
+) -> Vec<UniverseDeepSky> {
+    let total = (galaxies + nebulae).min(MAX_UNIVERSE_DEEPSKY);
+    let mut items: Vec<UniverseDeepSky> = Vec::with_capacity(total);
+    let mut dirs: Vec<Vec3> = Vec::with_capacity(total);
+
+    let mut pick_dir = |rng: &mut SimpleRng, prefer_upper: bool, min_sep_cos: f32| -> Vec3 {
+        let mut best = Vec3::Y;
+        let mut best_max_dot = f32::INFINITY;
+        for _ in 0..24 {
+            let y = if prefer_upper && rng.next_f32() < 0.78 {
+                rng.range_f32(0.10, 0.94)
+            } else {
+                rng.range_f32(-0.85, 0.94)
+            };
+            let theta = rng.range_f32(0.0, std::f32::consts::TAU);
+            let r_xz = (1.0 - y * y).max(0.0).sqrt();
+            let cand = Vec3::new(r_xz * theta.cos(), y, r_xz * theta.sin()).normalize_or_zero();
+            let max_dot = dirs
+                .iter()
+                .map(|d| d.dot(cand))
+                .fold(-1.0_f32, f32::max);
+            if max_dot < min_sep_cos {
+                dirs.push(cand);
+                return cand;
+            }
+            if max_dot < best_max_dot {
+                best_max_dot = max_dot;
+                best = cand;
+            }
+        }
+        dirs.push(best);
+        best
+    };
+
+    // 1. Nebulose (disegnate prima, più ampie e morbide)
+    let nebula_palettes: [([f32; 3], [f32; 3]); 5] = [
+        // Viola-magenta / blu profondo (stile Orione / Laguna)
+        ([0.78, 0.24, 0.62], [0.16, 0.30, 0.78]),
+        // Ciano-turchese / indaco (riflessione)
+        ([0.22, 0.74, 0.88], [0.14, 0.22, 0.62]),
+        // Rosso-ambra caldo / magenta scuro (emissione H-alpha)
+        ([0.86, 0.30, 0.20], [0.46, 0.12, 0.42]),
+        // Blu elettrico / lavanda
+        ([0.42, 0.56, 0.96], [0.34, 0.14, 0.58]),
+        // Verde-acqua tenue / oro caldo (stile Carina / Velo)
+        ([0.24, 0.68, 0.64], [0.70, 0.36, 0.22]),
+    ];
+
+    for i in 0..nebulae.min(MAX_UNIVERSE_DEEPSKY) {
+        let dir = pick_dir(rng, true, 0.74);
+        let (core, outer) = nebula_palettes[(i + (rng.next_u64() as usize % 3)) % nebula_palettes.len()];
+        items.push(UniverseDeepSky {
+            kind: DeepSkyKind::Nebula,
+            dir: dir.to_array(),
+            color_core: core,
+            color_outer: outer,
+            size: rng.range_f32(0.18, 0.34),
+            opacity: rng.range_f32(0.18, 0.29),
+            roll: rng.range_f32(0.0, std::f32::consts::TAU),
+            aspect: rng.range_f32(0.55, 0.95),
+            seed: rng.range_f32(1.0, 99.0),
+        });
+    }
+
+    // 2. Galassie (4..5 a spirale + 1..2 ellittiche)
+    for i in 0..galaxies {
+        if items.len() >= MAX_UNIVERSE_DEEPSKY {
+            break;
+        }
+        let dir = pick_dir(rng, true, 0.86);
+        let is_spiral = i == 0 || rng.next_f32() < 0.76;
+        let kind = if is_spiral {
+            DeepSkyKind::SpiralGalaxy
+        } else {
+            DeepSkyKind::EllipticalGalaxy
+        };
+        let (color_core, color_outer, size, aspect, opacity) = if is_spiral {
+            let cool_arms = match (rng.next_u64() % 3) as u8 {
+                0 => [0.42, 0.64, 1.00], // bracci azzurro-bianco (stile Andromeda/Whirlpool)
+                1 => [0.68, 0.54, 0.96], // bracci lavanda-indaco
+                _ => [0.56, 0.78, 0.96], // bracci ciano-ghiaccio
+            };
+            let warm_core = [1.0, rng.range_f32(0.84, 0.94), rng.range_f32(0.62, 0.78)];
+            (
+                warm_core,
+                cool_arms,
+                rng.range_f32(0.055, 0.115),
+                rng.range_f32(0.30, 0.78),
+                rng.range_f32(0.42, 0.64),
+            )
+        } else {
+            let warm_core = [1.0, rng.range_f32(0.86, 0.95), rng.range_f32(0.68, 0.82)];
+            let halo = [0.85, 0.70, 0.52];
+            (
+                warm_core,
+                halo,
+                rng.range_f32(0.040, 0.080),
+                rng.range_f32(0.45, 0.82),
+                rng.range_f32(0.36, 0.54),
+            )
+        };
+        let handed = if rng.next_u64() & 1 == 0 { 1.0 } else { -1.0 };
+        items.push(UniverseDeepSky {
+            kind,
+            dir: dir.to_array(),
+            color_core,
+            color_outer,
+            size,
+            opacity,
+            roll: rng.range_f32(0.0, std::f32::consts::TAU),
+            aspect,
+            seed: handed * rng.range_f32(2.4, 4.2),
+        });
+    }
+
+    items
+}
+
+/// Tipo di traiettoria casuale scelta per l'avvicinamento dallo spazio profondo fino alla cupola esterna.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum ApproachStyle {
+    /// Elica 3D che si stringe dolcemente verso il punto d'ingresso sulla cupola esterna.
+    Spiral,
+    /// Ampia curva spline 3D nello spazio profondo con deviazioni casuali.
+    Spline,
+    /// Avvicinamento teso / leggermente arcuato in forte accelerazione.
+    #[default]
+    Direct,
+}
+
+/// Fase di volo corrente di un avversario.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum EnemyFlightPhase {
+    /// Arrivo dallo spazio profondo (~500..920 m) verso la cupola esterna in accelerazione e poi decelerazione.
+    DeepApproach,
+    /// Combattimento dentro la cupola esterna (ingaggiabile da mirini, armi e radar).
+    #[default]
+    InsideDome,
+    /// Disimpegno casuale: virata morbida verso lo spazio aperto, accelerazione e scomparsa.
+    Retreating,
+}
+
+/// Eventuale momento pianificato in cui l'avversario decide casualmente di allontanarsi e sparire.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
+pub enum RetreatPlan {
+    #[default]
+    None,
+    /// Si disimpegna mentre è ancora lontano (`approach_progress >= trigger`).
+    FarApproach(f32),
+    /// Si disimpegna nei pressi della cupola esterna (`approach_progress >= trigger`).
+    NearDome(f32),
+    /// Si disimpegna dopo essere entrato dentro la cupola (sotto `dist <= trigger`).
+    InsideDome(f32),
+}
+
+/// Norma ellissoidale rispetto alla cupola esterna (`<= 1.0` dentro, `> 1.0` fuori).
+#[inline]
+pub fn dome_ellipsoid_norm(pos: Vec3) -> f32 {
+    ((pos.x / DOME_RADIUS_XZ).powi(2)
+        + (pos.y.max(0.0) / DOME_HEIGHT_Y).powi(2)
+        + (pos.z / DOME_RADIUS_XZ).powi(2))
+    .sqrt()
+}
+
+fn default_approach_duration() -> f32 {
+    8.0
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SavedEnemy {
     pub id: u64,
@@ -891,6 +1187,32 @@ pub struct SavedEnemy {
     pub weave_amp_v: f32,
     #[serde(default)]
     pub hp: u8,
+    #[serde(default)]
+    pub flight_phase: EnemyFlightPhase,
+    #[serde(default)]
+    pub approach_style: ApproachStyle,
+    #[serde(default)]
+    pub approach_progress: f32,
+    #[serde(default = "default_approach_duration")]
+    pub approach_duration: f32,
+    #[serde(default)]
+    pub approach_start: [f32; 3],
+    #[serde(default)]
+    pub approach_entry: [f32; 3],
+    #[serde(default)]
+    pub approach_ctrl1: [f32; 3],
+    #[serde(default)]
+    pub approach_ctrl2: [f32; 3],
+    #[serde(default)]
+    pub approach_spiral_turns: f32,
+    #[serde(default)]
+    pub approach_spiral_radius: f32,
+    #[serde(default)]
+    pub retreat_plan: RetreatPlan,
+    #[serde(default)]
+    pub retreat_dir: [f32; 3],
+    #[serde(default)]
+    pub retreat_time: f32,
 }
 
 impl SavedEnemy {
@@ -912,6 +1234,19 @@ impl SavedEnemy {
             weave_amp_h: e.weave_amp_h,
             weave_amp_v: e.weave_amp_v,
             hp: e.hp,
+            flight_phase: e.flight_phase,
+            approach_style: e.approach_style,
+            approach_progress: e.approach_progress,
+            approach_duration: e.approach_duration,
+            approach_start: e.approach_start.to_array(),
+            approach_entry: e.approach_entry.to_array(),
+            approach_ctrl1: e.approach_ctrl1.to_array(),
+            approach_ctrl2: e.approach_ctrl2.to_array(),
+            approach_spiral_turns: e.approach_spiral_turns,
+            approach_spiral_radius: e.approach_spiral_radius,
+            retreat_plan: e.retreat_plan,
+            retreat_dir: e.retreat_dir.to_array(),
+            retreat_time: e.retreat_time,
         }
     }
 
@@ -923,11 +1258,29 @@ impl SavedEnemy {
         } else {
             self.hp.min(max_hp)
         };
+        let vel = Vec3::from_array(self.vel);
+        let heading = if vel.length_squared() > 1e-6 {
+            vel.normalize()
+        } else {
+            (-pos).normalize_or_zero().max(Vec3::NEG_INFINITY)
+        };
+        let heading = if heading.length_squared() > 1e-4 {
+            heading
+        } else {
+            Vec3::NEG_Z
+        };
+        let retreat_dir_raw = Vec3::from_array(self.retreat_dir);
+        let retreat_dir = if retreat_dir_raw.length_squared() > 1e-4 {
+            retreat_dir_raw.normalize()
+        } else {
+            Vec3::new(0.0, 0.5, -0.866)
+        };
         Enemy {
             id: self.id,
             kind: self.kind,
             pos,
-            vel: Vec3::from_array(self.vel),
+            vel,
+            heading,
             radius: self.radius,
             speed: self.speed,
             value: self.value,
@@ -943,6 +1296,23 @@ impl SavedEnemy {
             weave_amp_v: self.weave_amp_v,
             radar_blip_alpha: 0.0,
             radar_blip_pos: pos,
+            thruster_on: false,
+            thruster_timer: 1.2 + ((self.id % 7) as f32) * 0.35,
+            thruster_intensity: 0.0,
+            thruster_phase: ((self.id % 31) as f32) * 0.21,
+            flight_phase: self.flight_phase,
+            approach_style: self.approach_style,
+            approach_progress: self.approach_progress.clamp(0.0, 1.0),
+            approach_duration: self.approach_duration.max(2.0),
+            approach_start: Vec3::from_array(self.approach_start),
+            approach_entry: Vec3::from_array(self.approach_entry),
+            approach_ctrl1: Vec3::from_array(self.approach_ctrl1),
+            approach_ctrl2: Vec3::from_array(self.approach_ctrl2),
+            approach_spiral_turns: self.approach_spiral_turns,
+            approach_spiral_radius: self.approach_spiral_radius,
+            retreat_plan: self.retreat_plan,
+            retreat_dir,
+            retreat_time: self.retreat_time.max(0.0),
         }
     }
 }
@@ -1944,6 +2314,8 @@ pub struct Enemy {
     pub kind: EnemyKind,
     pub pos: Vec3,
     pub vel: Vec3,
+    /// Direzione longitudinale (muso) smussata allineata alla traiettoria di volo.
+    pub heading: Vec3,
     pub radius: f32,
     pub speed: f32,
     pub value: u32,
@@ -1959,9 +2331,71 @@ pub struct Enemy {
     pub weave_amp_v: f32,
     pub radar_blip_alpha: f32,
     pub radar_blip_pos: Vec3,
+    /// Stato dei reattori posteriori (usato solo dai Caccia / `EnemyKind::Striker`).
+    pub thruster_on: bool,
+    pub thruster_timer: f32,
+    pub thruster_intensity: f32,
+    pub thruster_phase: f32,
+    /// Fase di volo (arrivo da lontano, combattimento in cupola, fuga/disimpegno).
+    pub flight_phase: EnemyFlightPhase,
+    pub approach_style: ApproachStyle,
+    /// Progresso normalizzato `[0, 1]` lungo la traiettoria di avvicinamento da lontano.
+    pub approach_progress: f32,
+    /// Durata complessiva (s) della tratta dallo spazio profondo alla cupola esterna.
+    pub approach_duration: f32,
+    pub approach_start: Vec3,
+    pub approach_entry: Vec3,
+    pub approach_ctrl1: Vec3,
+    pub approach_ctrl2: Vec3,
+    pub approach_spiral_turns: f32,
+    pub approach_spiral_radius: f32,
+    /// Eventuale decisione casuale di disimpegno (lontano, vicino o dentro cupola).
+    pub retreat_plan: RetreatPlan,
+    /// Direzione di fuga verso lo spazio aperto quando `flight_phase == Retreating`.
+    pub retreat_dir: Vec3,
+    /// Tempo trascorso in fase di fuga (per accelerazione progressiva).
+    pub retreat_time: f32,
 }
 
 impl Enemy {
+    /// Restituisce `true` se l'avversario si trova fisicamente all'interno della cupola esterna
+    /// (con una piccola tolleranza di bordo `1.03` per aggancio e radar coerenti all'ingresso).
+    #[inline]
+    pub fn is_inside_dome(&self) -> bool {
+        self.pos.y >= -0.5 && dome_ellipsoid_norm(self.pos) <= 1.03
+    }
+
+    /// Avvia una virata fluida di disimpegno verso lo spazio aperto sopra l'orizzonte.
+    pub fn begin_retreat(&mut self, turret_center: Vec3, rng: &mut SimpleRng) {
+        let out_raw = self.pos - turret_center;
+        let out_horiz = Vec3::new(out_raw.x, 0.0, out_raw.z).normalize_or_zero();
+        let vel_horiz = Vec3::new(self.vel.x, 0.0, self.vel.z).normalize_or_zero();
+        let base_horiz = if out_horiz.length_squared() > 1e-4 {
+            out_horiz
+        } else if vel_horiz.length_squared() > 1e-4 {
+            vel_horiz
+        } else {
+            Vec3::NEG_Z
+        };
+        let side = Vec3::new(-base_horiz.z, 0.0, base_horiz.x);
+        let sign = if rng.next_u64() & 1 == 0 { 1.0 } else { -1.0 };
+        let yaw_offset = sign * rng.range_f32(25.0_f32.to_radians(), 78.0_f32.to_radians());
+        let horiz = (base_horiz * yaw_offset.cos() + side * yaw_offset.sin()).normalize_or_zero();
+        let climb = rng.range_f32(0.24, 0.68);
+        let dir = (horiz * (1.0 - climb * climb).max(0.1).sqrt() + Vec3::Y * climb).normalize_or_zero();
+        self.retreat_dir = if dir.length_squared() > 1e-4 {
+            dir
+        } else {
+            Vec3::new(0.0, 0.5, -0.866)
+        };
+        self.flight_phase = EnemyFlightPhase::Retreating;
+        self.retreat_plan = RetreatPlan::None;
+        self.retreat_time = 0.0;
+        if self.kind == EnemyKind::Striker {
+            self.thruster_on = true;
+            self.thruster_timer = 4.0;
+        }
+    }
     /// Grado di "bruciacchiatura" (`0.0..=1.0`) proporzionale ai colpi già incassati:
     /// 0 colpi -> `0.0`, 1/4 -> `~0.34`, 1/2 o 2/4 -> `~0.63`, 3/4 -> `~0.93`.
     pub fn scorch_factor(&self) -> f32 {
@@ -1972,6 +2406,102 @@ impl Enemy {
         } else {
             let frac = hits_taken as f32 / max_hp as f32;
             (frac * 1.18 + 0.04).clamp(0.0, 0.95)
+        }
+    }
+
+    /// Aggiorna dolcemente l'asse longitudinale (`heading`) per seguire la traiettoria `self.vel`.
+    pub fn update_heading(&mut self, dt: f32) {
+        let desired = self.vel.normalize_or_zero();
+        if desired.length_squared() < 1e-4 {
+            return;
+        }
+        if self.heading.length_squared() < 1e-4 {
+            self.heading = desired;
+            return;
+        }
+        let turn_rate = match self.kind {
+            EnemyKind::Scout => 9.5,
+            EnemyKind::Striker => 8.0,
+            EnemyKind::Heavy => 5.5,
+        };
+        let t = 1.0 - (-turn_rate * dt.max(0.0)).exp();
+        let blended = self.heading.lerp(desired, t);
+        if blended.length_squared() > 1e-6 {
+            self.heading = blended.normalize();
+        } else {
+            // Caso limite di inversione quasi a 180°: ruota passando per un asse laterale
+            let side = self
+                .heading
+                .cross(Vec3::Y)
+                .normalize_or_zero();
+            let fallback = if side.length_squared() > 1e-4 { side } else { Vec3::X };
+            self.heading = (self.heading + fallback * 0.25).normalize();
+        }
+    }
+
+    /// Restituisce `(yaw, pitch)` coerenti con la convenzione shader (`-Z` = prua, pitch su X poi yaw su Y).
+    pub fn yaw_pitch(&self) -> (f32, f32) {
+        let dir = if self.heading.length_squared() > 1e-4 {
+            self.heading.normalize()
+        } else if self.vel.length_squared() > 1e-4 {
+            self.vel.normalize()
+        } else {
+            Vec3::NEG_Z
+        };
+        let yaw = dir.x.atan2(-dir.z);
+        let pitch = dir.y.clamp(-1.0, 1.0).asin();
+        (yaw, pitch)
+    }
+
+    /// Base locale `(right, up, forward)` in coordinate mondo coerente con `vs_textured_mesh`.
+    pub fn local_basis(&self) -> (Vec3, Vec3, Vec3) {
+        let (yaw, pitch) = self.yaw_pitch();
+        let (c, s) = (yaw.cos(), yaw.sin());
+        let (cp, sp) = (pitch.cos(), pitch.sin());
+        let right = Vec3::new(c, 0.0, s);
+        let up = Vec3::new(-sp * s, cp, sp * c);
+        let forward = Vec3::new(cp * s, sp, -cp * c);
+        (right, up, forward)
+    }
+
+    /// Aggiorna l'accensione intermittente dei reattori posteriori (solo per i Caccia).
+    pub fn update_thruster(&mut self, dt: f32, enemy_speed_mult: f32, rng: &mut SimpleRng) {
+        if self.kind != EnemyKind::Striker {
+            self.thruster_on = false;
+            self.thruster_intensity = 0.0;
+            return;
+        }
+        let dt = dt.clamp(0.0, 0.1);
+        self.thruster_phase = (self.thruster_phase + dt * 34.0) % std::f32::consts::TAU;
+        self.thruster_timer -= dt;
+        if self.thruster_timer <= 0.0 {
+            self.thruster_on = !self.thruster_on;
+            self.thruster_timer = if self.thruster_on {
+                rng.range_f32(0.85, 2.35)
+            } else {
+                rng.range_f32(1.60, 4.40)
+            };
+        }
+        // Durante uno scatto evasivo rapido (`Dart`), l'accelerazione dallo spazio profondo o la fuga
+        // i reattori posteriori del Caccia si accendono con piena spinta
+        let base_speed = (self.speed * enemy_speed_mult).max(0.05);
+        let speed_ratio = self.vel.length() / base_speed;
+        let dash_boost = ((speed_ratio - 2.45) / 1.25).clamp(0.0, 1.0);
+        let deep_burn = match self.flight_phase {
+            EnemyFlightPhase::DeepApproach => ((self.vel.length() - 16.0) / 38.0).clamp(0.0, 1.0),
+            EnemyFlightPhase::Retreating => (0.55 + self.retreat_time * 0.25).clamp(0.55, 1.0),
+            EnemyFlightPhase::InsideDome => 0.0,
+        };
+        let target = if self.thruster_on {
+            (0.82 + 0.18 * dash_boost.max(deep_burn)).clamp(0.0, 1.0)
+        } else {
+            (dash_boost * 0.85).max(deep_burn * 0.92)
+        };
+        let rate = if target > self.thruster_intensity { 9.5 } else { 5.2 };
+        let k = 1.0 - (-rate * dt).exp();
+        self.thruster_intensity += (target - self.thruster_intensity) * k;
+        if self.thruster_intensity < 0.01 && target <= 0.01 {
+            self.thruster_intensity = 0.0;
         }
     }
 }
@@ -2117,11 +2647,19 @@ pub fn spawn_enemy_on_dome(rng: &mut SimpleRng, target_pos: Vec3, id: u64) -> En
     let weave_amp_v = weave_amp_h * rng.range_f32(0.35, 0.55);
     let weave_freq_v = weave_freq_h * rng.range_f32(0.72, 1.28);
     let dir = (target_pos - pos).normalize_or_zero();
+    let heading = if dir.length_squared() > 1e-4 { dir } else { Vec3::NEG_Z };
+    let thruster_on = kind == EnemyKind::Striker && rng.next_f32() < 0.35;
+    let thruster_timer = if thruster_on {
+        rng.range_f32(0.8, 2.0)
+    } else {
+        rng.range_f32(1.0, 3.6)
+    };
     Enemy {
         id,
         kind,
         pos,
         vel: dir * speed,
+        heading,
         radius: kind.radius(),
         speed,
         value: kind.value(),
@@ -2137,7 +2675,151 @@ pub fn spawn_enemy_on_dome(rng: &mut SimpleRng, target_pos: Vec3, id: u64) -> En
         weave_amp_v,
         radar_blip_alpha: 0.0,
         radar_blip_pos: pos,
+        thruster_on,
+        thruster_timer,
+        thruster_intensity: if thruster_on { 0.8 } else { 0.0 },
+        thruster_phase: rng.range_f32(0.0, std::f32::consts::TAU),
+        flight_phase: EnemyFlightPhase::InsideDome,
+        approach_style: ApproachStyle::Direct,
+        approach_progress: 1.0,
+        approach_duration: 8.0,
+        approach_start: pos,
+        approach_entry: pos,
+        approach_ctrl1: pos,
+        approach_ctrl2: pos,
+        approach_spiral_turns: 0.0,
+        approach_spiral_radius: 0.0,
+        retreat_plan: RetreatPlan::None,
+        retreat_dir: Vec3::new(0.0, 0.5, -0.866),
+        retreat_time: 0.0,
     }
+}
+
+/// Genera un avversario nello spazio profondo (~10× il piano = `500..920 m`) con una traiettoria
+/// di avvicinamento casuale (`Spiral`, `Spline` o `Direct`) verso un punto d'ingresso sulla cupola esterna
+/// e con eventuale decisione casuale di disimpegnarsi (da lontano, vicino o dentro la cupola).
+pub fn spawn_enemy_deep_space(rng: &mut SimpleRng, target_pos: Vec3, id: u64) -> Enemy {
+    let mut enemy = spawn_enemy_on_dome(rng, target_pos, id);
+    let entry_pos = enemy.pos;
+    let entry_dir = entry_pos.normalize_or_zero();
+
+    // Punto di nascita nello spazio profondo (~500..920 m) nello stesso quadrante celeste ±38°, sopra l'orizzonte
+    let entry_yaw = entry_dir.x.atan2(-entry_dir.z);
+    let spawn_yaw = entry_yaw + rng.range_f32(-38.0_f32.to_radians(), 38.0_f32.to_radians());
+    let spawn_elev = rng.range_f32(10.0_f32.to_radians(), 68.0_f32.to_radians());
+    let spawn_dist = rng.range_f32(DEEP_SPAWN_MIN_DIST, DEEP_SPAWN_MAX_DIST);
+    let start_pos = Vec3::new(
+        spawn_dist * spawn_elev.cos() * spawn_yaw.sin(),
+        (spawn_dist * spawn_elev.sin()).max(26.0),
+        -spawn_dist * spawn_elev.cos() * spawn_yaw.cos(),
+    );
+
+    // Scelta casuale del tipo di moto in avvicinamento: Spirale (35%), Spline (38%), Diretto (27%)
+    let style_roll = rng.next_f32();
+    let style = if style_roll < 0.35 {
+        ApproachStyle::Spiral
+    } else if style_roll < 0.73 {
+        ApproachStyle::Spline
+    } else {
+        ApproachStyle::Direct
+    };
+
+    let seg = entry_pos - start_pos;
+    let seg_len = seg.length().max(1.0);
+    let seg_dir = seg / seg_len;
+    let up_ref = if seg_dir.y.abs() > 0.92 { Vec3::Z } else { Vec3::Y };
+    let right_ax = seg_dir.cross(up_ref).normalize_or_zero();
+    let up_ax = right_ax.cross(seg_dir).normalize_or_zero();
+
+    let (ctrl1, ctrl2, spiral_turns, spiral_radius) = match style {
+        ApproachStyle::Spiral => {
+            let sign = if rng.next_u64() & 1 == 0 { 1.0 } else { -1.0 };
+            let turns = sign * rng.range_f32(1.15, 2.25);
+            let radius = rng.range_f32(55.0, 125.0);
+            (
+                start_pos.lerp(entry_pos, 0.33),
+                start_pos.lerp(entry_pos, 0.67),
+                turns,
+                radius,
+            )
+        }
+        ApproachStyle::Spline => {
+            let s1 = if rng.next_u64() & 1 == 0 { 1.0 } else { -1.0 };
+            let s2 = if rng.next_f32() < 0.68 { -s1 } else { s1 };
+            let lat1 = s1 * rng.range_f32(85.0, 210.0);
+            let vert1 = rng.range_f32(-20.0, 125.0);
+            let lat2 = s2 * rng.range_f32(55.0, 145.0);
+            let vert2 = rng.range_f32(10.0, 85.0);
+            let mut c1 = start_pos.lerp(entry_pos, 0.34) + right_ax * lat1 + up_ax * vert1;
+            let mut c2 = start_pos.lerp(entry_pos, 0.72) + right_ax * lat2 + up_ax * vert2;
+            c1.y = c1.y.max(24.0);
+            c2.y = c2.y.max(12.0);
+            (c1, c2, 0.0, 0.0)
+        }
+        ApproachStyle::Direct => {
+            let s1 = if rng.next_u64() & 1 == 0 { 1.0 } else { -1.0 };
+            let mut c1 = start_pos.lerp(entry_pos, 0.35)
+                + right_ax * (s1 * rng.range_f32(6.0, 24.0))
+                + up_ax * rng.range_f32(-6.0, 22.0);
+            let mut c2 = start_pos.lerp(entry_pos, 0.72)
+                + right_ax * (s1 * rng.range_f32(3.0, 14.0))
+                + up_ax * rng.range_f32(0.0, 14.0);
+            c1.y = c1.y.max(16.0);
+            c2.y = c2.y.max(8.0);
+            (c1, c2, 0.0, 0.0)
+        }
+    };
+
+    // Durata della tratta profonda in base alla categoria (Sonda più scattante, Corazzato più maestoso)
+    let duration = match enemy.kind {
+        EnemyKind::Scout => rng.range_f32(5.8, 8.8),
+        EnemyKind::Striker => rng.range_f32(6.8, 10.2),
+        EnemyKind::Heavy => rng.range_f32(8.5, 12.5),
+    };
+
+    // Decisione casuale se questo avversario si allontanerà per conto suo (lontano, vicino o dentro la cupola)
+    let retreat_prob = match enemy.kind {
+        EnemyKind::Scout => 0.27,
+        EnemyKind::Striker => 0.25,
+        EnemyKind::Heavy => 0.16,
+    };
+    let retreat_plan = if rng.next_f32() < retreat_prob {
+        let zone_roll = rng.next_f32();
+        if zone_roll < 0.34 {
+            RetreatPlan::FarApproach(rng.range_f32(0.32, 0.68))
+        } else if zone_roll < 0.67 {
+            RetreatPlan::NearDome(rng.range_f32(0.76, 0.95))
+        } else {
+            RetreatPlan::InsideDome(rng.range_f32(13.0, 35.0))
+        }
+    } else {
+        RetreatPlan::None
+    };
+
+    let init_dir = (ctrl1 - start_pos)
+        .normalize_or_zero();
+    let init_dir = if init_dir.length_squared() > 1e-4 {
+        init_dir
+    } else {
+        seg_dir
+    };
+
+    enemy.pos = start_pos;
+    enemy.vel = init_dir * 18.0;
+    enemy.heading = init_dir;
+    enemy.radar_blip_pos = start_pos;
+    enemy.flight_phase = EnemyFlightPhase::DeepApproach;
+    enemy.approach_style = style;
+    enemy.approach_progress = 0.0;
+    enemy.approach_duration = duration;
+    enemy.approach_start = start_pos;
+    enemy.approach_entry = entry_pos;
+    enemy.approach_ctrl1 = ctrl1;
+    enemy.approach_ctrl2 = ctrl2;
+    enemy.approach_spiral_turns = spiral_turns;
+    enemy.approach_spiral_radius = spiral_radius;
+    enemy.retreat_plan = retreat_plan;
+    enemy
 }
 
 //--------------------------------------
@@ -2231,7 +2913,7 @@ pub fn find_enemy_on_meridian(
     let mut best: Option<(usize, f32)> = None;
 
     for (idx, enemy) in enemies.iter().enumerate() {
-        if Some(idx) == exclude_idx {
+        if Some(idx) == exclude_idx || !enemy.is_inside_dome() {
             continue;
         }
         let v = enemy.pos - cannon_base;
@@ -2269,6 +2951,9 @@ pub fn enemy_lock_score(
     enemy: &Enemy,
     scan_scale: f32,
 ) -> Option<f32> {
+    if !enemy.is_inside_dome() {
+        return None;
+    }
     let (right_d, up_d) = cannon_aim_basis(dir);
     let to_enemy = enemy.pos - origin;
     let proj = to_enemy.dot(dir);
@@ -2319,7 +3004,7 @@ pub fn find_locked_enemy_with_score(
     let (right_d, up_d) = cannon_aim_basis(dir);
     let mut best: Option<(usize, f32)> = None;
     for (i, enemy) in enemies.iter().enumerate() {
-        if exclude_id == Some(enemy.id) {
+        if exclude_id == Some(enemy.id) || !enemy.is_inside_dome() {
             continue;
         }
         let to_enemy = enemy.pos - origin;
@@ -2366,6 +3051,9 @@ pub fn find_nearest_ahead_enemy(origin: Vec3, dir: Vec3, enemies: &[Enemy]) -> O
     let (right_d, up_d) = cannon_aim_basis(dir);
     let mut best: Option<(usize, f32)> = None;
     for (i, enemy) in enemies.iter().enumerate() {
+        if !enemy.is_inside_dome() {
+            continue;
+        }
         let to_enemy = enemy.pos - origin;
         let proj = to_enemy.dot(dir);
         if proj <= 0.1 {

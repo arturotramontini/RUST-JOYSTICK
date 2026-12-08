@@ -7,16 +7,28 @@ use crate::enemies::{
 };
 use crate::haptics::{HapticsOptions, HapticsTestAction};
 use crate::state::{
-    ray_hit_dome, CameraState, ControlDevice, Enemy, EnemyKind, LaserShot, MatchPhase, PlayerState,
-    ShotSound, APP_VERSION, BARRIER_RADIUS, TARGET_FPS,
+    ray_hit_dome, sanitize_save_name, CameraState, ControlDevice, Enemy, EnemyKind, LaserShot,
+    MatchPhase, PlayerState, ShotSound, APP_VERSION, BARRIER_RADIUS, NAMED_STATE_PREFIX,
+    TARGET_FPS,
 };
 
 #[derive(Default)]
 pub struct UiActions {
-    pub save_clicked: bool,
+    pub open_save_dialog_clicked: bool,
+    pub save_default_only_clicked: bool,
+    pub save_with_name_clicked: bool,
+    pub cancel_save_dialog: bool,
+    pub open_load_dialog_clicked: bool,
+    pub refresh_load_list_clicked: bool,
+    pub load_default_clicked: bool,
+    pub load_named_match: Option<String>,
+    pub delete_named_match: Option<String>,
+    pub cancel_load_dialog: bool,
     pub reset_clicked: bool,
     pub reset_view_clicked: bool,
-    pub simulate_first_launch_clicked: bool,
+    pub open_first_launch_confirm_clicked: bool,
+    pub confirm_first_launch: bool,
+    pub cancel_first_launch: bool,
     pub reset_scores_clicked: bool,
     pub start_match_clicked: bool,
     pub stop_match_clicked: bool,
@@ -71,6 +83,7 @@ pub struct UiStateMut<'a> {
     pub enemies_remaining: u32,
     pub enemies_shot_down: u32,
     pub enemies_barrier_destroyed: u32,
+    pub enemies_retreated: u32,
     pub swap_sticks: &'a mut bool,
     pub invert_cannon_y: &'a mut bool,
     pub rotate_turret_with_world: &'a mut bool,
@@ -110,6 +123,11 @@ pub struct UiStateMut<'a> {
     pub color_wheel_hex: &'a mut String,
     pub show_help: &'a mut bool,
     pub show_exit_confirm: bool,
+    pub show_first_launch_confirm: bool,
+    pub show_save_dialog: bool,
+    pub save_match_name: &'a mut String,
+    pub show_load_dialog: bool,
+    pub saved_match_names: &'a [String],
     pub move_speed_pct: &'a mut f32,
     pub rot_speed_pct: &'a mut f32,
     pub mouse_sens_pct: &'a mut f32,
@@ -210,24 +228,29 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                 state.player.cannon2_pitch.to_degrees(),
                                 state.active_lasers
                             ));
+                            let dome_enemies_count =
+                                state.enemies.iter().filter(|e| e.is_inside_dome()).count();
                             let enemy_info = if let Some(min_dist) = state
                                 .enemies
                                 .iter()
+                                .filter(|e| e.is_inside_dome())
                                 .map(|e| (e.pos - state.player.pos).length())
                                 .reduce(f32::min)
                             {
                                 if *state.continuous_mode {
                                     format!(
-                                        "Nemici: {}/{} attivi | ∞ continuo (vicino: {:.1} m)",
+                                        "Nemici: {}/{} (in cupola: {}) | ∞ continuo (vicino: {:.1} m)",
                                         state.enemies.len(),
                                         *state.max_concurrent_enemies,
+                                        dome_enemies_count,
                                         min_dist
                                     )
                                 } else {
                                     format!(
-                                        "Nemici: {}/{} attivi | rimasti {}/{} (vicino: {:.1} m)",
+                                        "Nemici: {}/{} (in cupola: {}) | rimasti {}/{} (vicino: {:.1} m)",
                                         state.enemies.len(),
                                         *state.max_concurrent_enemies,
+                                        dome_enemies_count,
                                         state.enemies_remaining,
                                         *state.match_total_enemies,
                                         min_dist
@@ -235,12 +258,14 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                 }
                             } else if *state.continuous_mode {
                                 format!(
-                                    "Nemici: 0/{} attivi | ∞ continuo",
+                                    "Nemici: {}/{} (in cupola: 0) | ∞ continuo",
+                                    state.enemies.len(),
                                     *state.max_concurrent_enemies,
                                 )
                             } else {
                                 format!(
-                                    "Nemici: 0/{} attivi | rimasti {}/{}",
+                                    "Nemici: {}/{} (in cupola: 0) | rimasti {}/{}",
+                                    state.enemies.len(),
                                     *state.max_concurrent_enemies,
                                     state.enemies_remaining,
                                     *state.match_total_enemies
@@ -256,12 +281,13 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                 0.0
                             };
                             ui.label(format!(
-                                "Colpi: {} sparati | {} abb. | {} vuoto ({:.1}%) | Cupola: {}",
+                                "Colpi: {} sparati | {} abb. | {} vuoto ({:.1}%) | Cupola: {} | Dileguati: {}",
                                 total_fired,
                                 state.enemies_shot_down,
                                 total_misses,
                                 total_eff,
-                                state.enemies_barrier_destroyed
+                                state.enemies_barrier_destroyed,
+                                state.enemies_retreated
                             ));
                             ui.add_space(4.0);
                             if ui.button("Azzera punteggi").clicked() {
@@ -1105,9 +1131,27 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Salva JSON").clicked() {
-                        actions.save_clicked = true;
+                    if ui
+                        .button("Salva JSON…")
+                        .on_hover_text(
+                            "Salva lo stato predefinito e (opzionale) una copia con nome partita.",
+                        )
+                        .clicked()
+                    {
+                        actions.open_save_dialog_clicked = true;
                     }
+                    if ui
+                        .button("Carica partita…")
+                        .on_hover_text(
+                            "Ricarica uno stato/partita JSON salvato in ~/Downloads.",
+                        )
+                        .clicked()
+                    {
+                        actions.open_load_dialog_clicked = true;
+                    }
+                });
+                ui.add_space(3.0);
+                ui.horizontal(|ui| {
                     if ui.button("Reset Pos").clicked() {
                         actions.reset_clicked = true;
                     }
@@ -1122,11 +1166,11 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                             .color(egui::Color32::from_rgb(255, 205, 115)),
                     )
                     .on_hover_text(
-                        "Elimina ~/Downloads/rust_joystick_state.json, ripristina tutti i settings di primo avvio e riparte da zero.",
+                        "Chiede conferma, poi elimina ~/Downloads/rust_joystick_state.json, ripristina tutti i settings di primo avvio e riparte da zero.",
                     )
                     .clicked()
                 {
-                    actions.simulate_first_launch_clicked = true;
+                    actions.open_first_launch_confirm_clicked = true;
                 }
                 ui.small(state.last_save_status);
 
@@ -1217,6 +1261,149 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         actions.cancel_exit = true;
                     }
                 });
+            });
+    }
+
+    if state.show_first_launch_confirm {
+        egui::Window::new("Conferma primo avvio")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.label(
+                    egui::RichText::new(
+                        "Vuoi davvero ripristinare il primo avvio e perdere il setup attuale?",
+                    )
+                    .strong()
+                    .color(egui::Color32::from_rgb(255, 210, 115)),
+                );
+                ui.small("Elimina ~/Downloads/rust_joystick_state.json e ricarica i default.");
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(
+                            egui::RichText::new("Sì [S] (Ripristina)")
+                                .color(egui::Color32::from_rgb(255, 130, 120)),
+                        )
+                        .clicked()
+                    {
+                        actions.confirm_first_launch = true;
+                    }
+                    if ui.button("No [N]").clicked() {
+                        actions.cancel_first_launch = true;
+                    }
+                    if ui.button("Cancella [Esc]").clicked() {
+                        actions.cancel_first_launch = true;
+                    }
+                });
+            });
+    }
+
+    if state.show_save_dialog {
+        egui::Window::new("Salva stato JSON")
+            .collapsible(false)
+            .resizable(false)
+            .default_width(340.0)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.label("Salva lo stato predefinito (rust_joystick_state.json).");
+                ui.add_space(6.0);
+                ui.label("Vuoi salvarlo anche con un nome partita?");
+                let resp = ui.add(
+                    egui::TextEdit::singleline(state.save_match_name)
+                        .hint_text("es. difesa_notturna")
+                        .desired_width(280.0),
+                );
+                let clean = sanitize_save_name(state.save_match_name);
+                if clean.is_empty() {
+                    ui.small("Lascia vuoto per salvare solo il file predefinito.");
+                } else {
+                    ui.small(format!(
+                        "Copia partita: ~/Downloads/{NAMED_STATE_PREFIX}{clean}.json"
+                    ));
+                }
+                if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    if clean.is_empty() {
+                        actions.save_default_only_clicked = true;
+                    } else {
+                        actions.save_with_name_clicked = true;
+                    }
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Solo default").clicked() {
+                        actions.save_default_only_clicked = true;
+                    }
+                    if ui
+                        .add_enabled(
+                            !clean.is_empty(),
+                            egui::Button::new("Salva default + partita"),
+                        )
+                        .clicked()
+                    {
+                        actions.save_with_name_clicked = true;
+                    }
+                    if ui.button("Annulla [Esc]").clicked() {
+                        actions.cancel_save_dialog = true;
+                    }
+                });
+            });
+    }
+
+    if state.show_load_dialog {
+        egui::Window::new("Carica partita salvata")
+            .collapsible(false)
+            .resizable(true)
+            .default_width(340.0)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if ui
+                        .button("Carica stato default")
+                        .on_hover_text("Ricarica ~/Downloads/rust_joystick_state.json")
+                        .clicked()
+                    {
+                        actions.load_default_clicked = true;
+                    }
+                    if ui.button("Aggiorna").clicked() {
+                        actions.refresh_load_list_clicked = true;
+                    }
+                });
+                ui.separator();
+                ui.label("Partite salvate con nome (~/Downloads):");
+                ui.add_space(4.0);
+                if state.saved_match_names.is_empty() {
+                    ui.small("Nessuna partita con nome trovata. Usa \"Salva JSON…\" per crearne una.");
+                } else {
+                    egui::ScrollArea::vertical()
+                        .max_height(220.0)
+                        .show(ui, |ui| {
+                            for name in state.saved_match_names {
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new(name).strong());
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if ui
+                                                .small_button("×")
+                                                .on_hover_text("Elimina questo salvataggio")
+                                                .clicked()
+                                            {
+                                                actions.delete_named_match = Some(name.clone());
+                                            }
+                                            if ui.button("Carica").clicked() {
+                                                actions.load_named_match = Some(name.clone());
+                                            }
+                                        },
+                                    );
+                                });
+                            }
+                        });
+                }
+                ui.add_space(8.0);
+                if ui.button("Chiudi [Esc]").clicked() {
+                    actions.cancel_load_dialog = true;
+                }
             });
     }
 
@@ -1535,6 +1722,7 @@ pub fn draw_game_scores_overlay(
     player_misses: [u32; 2],
     locked_enemy_idx: [Option<usize>; 2],
     barrier_destroyed: u32,
+    enemies_retreated: u32,
     match_phase: MatchPhase,
     continuous_mode: bool,
     match_ended_by_timeout: bool,
@@ -1754,6 +1942,12 @@ pub fn draw_game_scores_overlay(
                         .strong()
                         .size(12.5)
                         .color(egui::Color32::from_rgb(245, 165, 200)),
+                    );
+                    ui.label(
+                        egui::RichText::new(format!("Dileguati: {}", enemies_retreated))
+                            .strong()
+                            .size(12.5)
+                            .color(egui::Color32::from_rgb(165, 215, 245)),
                     );
                 });
         });
@@ -2002,8 +2196,8 @@ pub fn draw_game_scores_overlay(
                             ui.add_space(3.0);
                             ui.label(
                                 egui::RichText::new(format!(
-                                    "Schiantati su cupola interna: {}",
-                                    barrier_destroyed
+                                    "Schiantati su cupola interna: {}  |  Dileguati: {}",
+                                    barrier_destroyed, enemies_retreated
                                 ))
                                 .strong()
                                 .size(15.5)
@@ -2018,23 +2212,21 @@ pub fn draw_game_scores_overlay(
                             );
                             ui.add_space(6.0);
                             if both_enabled {
-                                ui.label(
-                                    egui::RichText::new(format!(
-                                        "G1: {} pt ({} spar., {} abb., {} vuoto · {:.1}%) — G2: {} pt ({} spar., {} abb., {} vuoto · {:.1}%)",
-                                        player_scores[0],
-                                        player_shots_fired[0],
-                                        player_kills[0],
-                                        player_misses[0],
-                                        eff_for(0),
-                                        player_scores[1],
-                                        player_shots_fired[1],
-                                        player_kills[1],
-                                        player_misses[1],
-                                        eff_for(1)
-                                    ))
-                                    .size(12.5)
-                                    .color(egui::Color32::from_rgb(200, 212, 230)),
-                                );
+                                for slot in 0..2 {
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "G{}: {} pt ({} spar., {} abb., {} vuoto · {:.1}%)",
+                                            slot + 1,
+                                            player_scores[slot],
+                                            player_shots_fired[slot],
+                                            player_kills[slot],
+                                            player_misses[slot],
+                                            eff_for(slot)
+                                        ))
+                                        .size(12.5)
+                                        .color(egui::Color32::from_rgb(200, 212, 230)),
+                                    );
+                                }
                             }
                             ui.add_space(6.0);
                             ui.label(
@@ -2353,9 +2545,9 @@ pub fn draw_minimap_square(
         p.circle_filled(p1, 2.0, laser_col);
     }
 
-    // Bersagli nemici: appaiono solo quando intercettati dalla lancetta radar e sfumano fino al giro successivo
+    // Bersagli nemici: visibili su radar/minimappa solo quando si trovano dentro la cupola esterna
     for (idx, enemy) in enemies.iter().enumerate() {
-        if enemy.radar_blip_alpha <= 0.02 {
+        if !enemy.is_inside_dome() || enemy.radar_blip_alpha <= 0.02 {
             continue;
         }
         let a = (enemy.radar_blip_alpha.clamp(0.0, 1.0) * 255.0) as u8;

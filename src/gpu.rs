@@ -11,8 +11,8 @@ use crate::geometry::{
     build_cube, build_cylinder, build_dome_mesh, build_dot_sphere, build_enemy_cube,
     build_enemy_frustum, build_ground_grid, build_ground_plane, build_octahedron,
     build_star_quad, build_terrain_textures_128,
-    CameraUniform, CylinderInstance, GroundVertex, LineVertex, MeshVertex, SphereInstance,
-    StarInstance, StarVertex,
+    CameraUniform, CylinderInstance, DeepSkyInstance, GroundVertex, LineVertex, MeshVertex,
+    SphereInstance, StarInstance, StarVertex,
 };
 use crate::mesh_asset::{
     load_caccia_alieno_asset, load_caccia_alieno_mh_asset, load_cannone_asset,
@@ -24,7 +24,7 @@ use crate::mesh_asset::{
 use crate::state::{
     BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, MAX_AIM_GUIDE_VERTICES, MAX_ARROW_VERTICES,
     MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES, MAX_ENEMY_INSTANCES, MAX_HEX_FILL_VERTICES,
-    MAX_OUTLINE_VERTICES, MAX_UNIVERSE_STARS, MSAA_SAMPLE_COUNT,
+    MAX_OUTLINE_VERTICES, MAX_UNIVERSE_DEEPSKY, MAX_UNIVERSE_STARS, MSAA_SAMPLE_COUNT,
 };
 
 pub struct GpuState {
@@ -44,6 +44,7 @@ pub struct GpuState {
     pub camera_bind_group: wgpu::BindGroup,
 
     pub line_pipeline: wgpu::RenderPipeline,
+    pub grid_pipeline: wgpu::RenderPipeline,
     pub bg_line_pipeline: wgpu::RenderPipeline,
     pub hex_fill_pipeline: wgpu::RenderPipeline,
     pub ground_pipeline: wgpu::RenderPipeline,
@@ -76,11 +77,13 @@ pub struct GpuState {
     pub dome_pipeline: wgpu::RenderPipeline,
     pub barrier_dome_pipeline: wgpu::RenderPipeline,
     pub universe_sphere_pipeline: wgpu::RenderPipeline,
+    pub universe_deepsky_pipeline: wgpu::RenderPipeline,
     pub universe_star_pipeline: wgpu::RenderPipeline,
     pub universe_sphere_vertex_buffer: wgpu::Buffer,
     pub universe_sphere_index_buffer: wgpu::Buffer,
     pub universe_sphere_index_count: u32,
     pub universe_sphere_instance_buffer: wgpu::Buffer,
+    pub universe_deepsky_instance_buffer: wgpu::Buffer,
     pub universe_star_vertex_buffer: wgpu::Buffer,
     pub universe_star_index_buffer: wgpu::Buffer,
     pub universe_star_instance_buffer: wgpu::Buffer,
@@ -320,6 +323,49 @@ impl GpuState {
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_line"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: config.format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::LineList,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: MSAA_SAMPLE_COUNT,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview: None,
+            cache: None,
+        });
+
+        let grid_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("grid_pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_grid"),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<LineVertex>() as wgpu::BufferAddress,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
+                }],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_grid"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: config.format,
                     blend: Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -640,6 +686,64 @@ impl GpuState {
                 cache: None,
             });
 
+        let universe_deepsky_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("universe_deepsky_pipeline"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_deepsky"),
+                    buffers: &[
+                        wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<StarVertex>() as wgpu::BufferAddress,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![0 => Float32x2],
+                        },
+                        wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<DeepSkyInstance>()
+                                as wgpu::BufferAddress,
+                            step_mode: wgpu::VertexStepMode::Instance,
+                            attributes: &wgpu::vertex_attr_array![
+                                1 => Float32x4,
+                                2 => Float32x4,
+                                3 => Float32x4,
+                                4 => Float32x4
+                            ],
+                        },
+                    ],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_deepsky"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: config.format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: false,
+                    depth_compare: wgpu::CompareFunction::Less,
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: MSAA_SAMPLE_COUNT,
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
+                multiview: None,
+                cache: None,
+            });
+
         let universe_star_pipeline =
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("universe_star_pipeline"),
@@ -745,7 +849,7 @@ impl GpuState {
                 entry_point: Some("fs_ground"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: config.format,
-                    blend: Some(wgpu::BlendState::REPLACE),
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: Default::default(),
@@ -822,7 +926,8 @@ impl GpuState {
                 cache: None,
             });
 
-        let ground_verts = build_ground_plane(50.0, 20.0);
+        // Esteso a ±62 m (UV scalate in proporzione) per contenere tutto il profilo tondo-irregolare sfumato
+        let ground_verts = build_ground_plane(62.0, 24.8);
         let ground_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("ground_vb"),
             contents: bytemuck::cast_slice(&ground_verts),
@@ -895,7 +1000,7 @@ impl GpuState {
             .try_into()
             .expect("Attese esattamente 3 texture terreno");
 
-        let grid_vertices = build_ground_grid(50, 1.0);
+        let grid_vertices = build_ground_grid(62, 1.0);
         let grid_vertex_count = grid_vertices.len() as u32;
         let grid_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("grid_vb"),
@@ -1112,6 +1217,12 @@ impl GpuState {
                 contents: bytemuck::cast_slice(&star_indices),
                 usage: wgpu::BufferUsages::INDEX,
             });
+        let universe_deepsky_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("universe_deepsky_instances"),
+            size: (std::mem::size_of::<DeepSkyInstance>() * MAX_UNIVERSE_DEEPSKY) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let universe_star_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("universe_star_instances"),
             size: (std::mem::size_of::<StarInstance>() * MAX_UNIVERSE_STARS) as u64,
@@ -1334,6 +1445,7 @@ impl GpuState {
             camera_buffer,
             camera_bind_group,
             line_pipeline,
+            grid_pipeline,
             bg_line_pipeline,
             hex_fill_pipeline,
             ground_pipeline,
@@ -1363,11 +1475,13 @@ impl GpuState {
             dome_pipeline,
             barrier_dome_pipeline,
             universe_sphere_pipeline,
+            universe_deepsky_pipeline,
             universe_star_pipeline,
             universe_sphere_vertex_buffer,
             universe_sphere_index_buffer,
             universe_sphere_index_count,
             universe_sphere_instance_buffer,
+            universe_deepsky_instance_buffer,
             universe_star_vertex_buffer,
             universe_star_index_buffer,
             universe_star_instance_buffer,

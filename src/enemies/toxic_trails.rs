@@ -256,6 +256,7 @@ impl ToxicTrailsState {
 
                     if trail.emit_time_left <= 0.0
                         || enemy.pos.y <= 1.0
+                        || !enemy.is_inside_dome()
                         || trail.nodes.len() >= MAX_NODES_PER_TRAIL
                     {
                         trail.emitter_id = None;
@@ -323,7 +324,7 @@ impl ToxicTrailsState {
             armed.time_until_emit -= dt;
             if armed.time_until_emit <= 0.0 {
                 if let Some(enemy) = enemies.iter().find(|e| e.id == armed.enemy_id) {
-                    if enemy.pos.y > 1.3 {
+                    if enemy.pos.y > 1.3 && enemy.is_inside_dome() {
                         let first_node = create_trail_node(enemy.pos, rng);
                         self.trails.push(ToxicTrail {
                             emitter_id: Some(enemy.id),
@@ -349,6 +350,7 @@ impl ToxicTrailsState {
                     .iter()
                     .filter(|e| {
                         e.kind == EnemyKind::Heavy
+                            && e.is_inside_dome()
                             && e.pos.y > 1.3
                             && !self.is_toxic_carrier(e.id)
                             && !self.rearm_cooldowns.contains_key(&e.id)
