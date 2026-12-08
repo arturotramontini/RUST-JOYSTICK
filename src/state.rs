@@ -518,6 +518,10 @@ pub fn default_match_duration_secs() -> u32 {
 //
 //blk
 //--------------------------------------
+pub fn default_auto_yaw_deg_per_sec() -> f32 {
+    12.0
+}
+
 pub fn default_burst_count() -> u8 {
     1
 }
@@ -672,6 +676,10 @@ pub struct SavedState {
     pub p1_device: ControlDevice,
     #[serde(default = "default_p2_device")]
     pub p2_device: ControlDevice,
+    #[serde(default)]
+    pub auto_yaw_enabled: bool,
+    #[serde(default = "default_auto_yaw_deg_per_sec")]
+    pub auto_yaw_deg_per_sec: f32,
     #[serde(default = "default_burst_count")]
     pub p1_burst_count: u8,
     #[serde(default = "default_burst_count")]
@@ -818,6 +826,8 @@ impl SavedState {
             p2_sight_laser_on: true,
             p1_device: ControlDevice::Mouse,
             p2_device: ControlDevice::Joystick1,
+            auto_yaw_enabled: false,
+            auto_yaw_deg_per_sec: default_auto_yaw_deg_per_sec(),
             p1_burst_count: 1,
             p2_burst_count: 1,
             p1_scan_scale: 1,

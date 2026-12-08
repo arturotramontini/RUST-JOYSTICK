@@ -333,6 +333,8 @@ struct App {
     show_help: bool,
     move_speed_pct: f32,
     rot_speed_pct: f32,
+    auto_yaw_enabled: bool,
+    auto_yaw_deg_per_sec: f32,
     mouse_sens_pct: f32,
     sphere_alpha_pct: f32,
     nose_alpha_pct: f32,
@@ -515,6 +517,8 @@ impl App {
             show_help: false,
             move_speed_pct: 100.0,
             rot_speed_pct: 100.0,
+            auto_yaw_enabled: false,
+            auto_yaw_deg_per_sec: crate::state::default_auto_yaw_deg_per_sec(),
             mouse_sens_pct: 100.0,
             sphere_alpha_pct: default_sphere_alpha_pct(),
             nose_alpha_pct: default_sphere_alpha_pct(),
@@ -725,6 +729,8 @@ impl App {
 
         self.move_speed_pct = saved.move_speed_pct.clamp(10.0, 150.0);
         self.rot_speed_pct = saved.rot_speed_pct.clamp(10.0, 150.0);
+        self.auto_yaw_enabled = saved.auto_yaw_enabled;
+        self.auto_yaw_deg_per_sec = saved.auto_yaw_deg_per_sec.clamp(-180.0, 180.0);
         self.mouse_sens_pct = saved.mouse_sens_pct.clamp(10.0, 200.0);
         self.sphere_alpha_pct = saved.sphere_alpha_pct.clamp(0.0, 100.0);
         self.nose_alpha_pct = saved.nose_alpha_pct.clamp(10.0, 100.0);
@@ -973,6 +979,8 @@ impl App {
             enemy_speed_mult: self.enemy_speed_mult.clamp(0.5, 3.0),
             move_speed_pct: self.move_speed_pct,
             rot_speed_pct: self.rot_speed_pct,
+            auto_yaw_enabled: self.auto_yaw_enabled,
+            auto_yaw_deg_per_sec: self.auto_yaw_deg_per_sec,
             mouse_sens_pct: self.mouse_sens_pct,
             sphere_alpha_pct: self.sphere_alpha_pct,
             nose_alpha_pct: self.nose_alpha_pct,
@@ -1388,6 +1396,10 @@ impl App {
         }
 
         let rot_mult = self.rot_speed_pct / 100.0;
+        if self.auto_yaw_enabled && self.auto_yaw_deg_per_sec.abs() > 1e-4 {
+            self.camera.yaw = (self.camera.yaw + self.auto_yaw_deg_per_sec.to_radians() * dt)
+                .rem_euclid(std::f32::consts::TAU);
+        }
         let mouse_sens = self.mouse_sens_pct / 100.0;
 
         let kb_target_x = (self.input.right as i32 - self.input.left as i32) as f32;
@@ -4080,6 +4092,8 @@ impl App {
                 saved_match_names: &self.saved_match_names,
                 move_speed_pct: &mut self.move_speed_pct,
                 rot_speed_pct: &mut self.rot_speed_pct,
+                auto_yaw_enabled: &mut self.auto_yaw_enabled,
+                auto_yaw_deg_per_sec: &mut self.auto_yaw_deg_per_sec,
                 mouse_sens_pct: &mut self.mouse_sens_pct,
                 sphere_alpha_pct: &mut self.sphere_alpha_pct,
                 nose_alpha_pct: &mut self.nose_alpha_pct,

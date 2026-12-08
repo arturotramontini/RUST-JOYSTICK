@@ -133,6 +133,8 @@ pub struct UiStateMut<'a> {
     pub saved_match_names: &'a [String],
     pub move_speed_pct: &'a mut f32,
     pub rot_speed_pct: &'a mut f32,
+    pub auto_yaw_enabled: &'a mut bool,
+    pub auto_yaw_deg_per_sec: &'a mut f32,
     pub mouse_sens_pct: &'a mut f32,
     pub sphere_alpha_pct: &'a mut f32,
     pub nose_alpha_pct: &'a mut f32,
@@ -1100,6 +1102,16 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         .suffix("%")
                         .step_by(1.0),
                 );
+                ui.horizontal(|ui| {
+                    ui.checkbox(state.auto_yaw_enabled, "Auto-rotazione azimut")
+                        .on_hover_text("Ruota continuamente mondo e torretta insieme (0..360°), sommandosi alle altre rotazioni.");
+                    ui.add(
+                        egui::DragValue::new(state.auto_yaw_deg_per_sec)
+                            .range(-180.0..=180.0)
+                            .speed(0.5)
+                            .suffix(" °/s"),
+                    );
+                });
                 ui.add(
                     egui::Slider::new(state.mouse_sens_pct, 10.0..=200.0)
                         .text("Sensibilità mouse")
