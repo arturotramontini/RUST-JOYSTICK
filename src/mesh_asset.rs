@@ -354,15 +354,17 @@ pub fn load_object_with_fallback(
         if dir.join("mesh.obj").exists() {
             match load_object_from_dir(&dir, align_forward_neg_z) {
                 Ok(data) => {
-                    eprintln!(
-                        "[mesh_asset] Caricato '{}' da {} ({} vertici, {} triangoli, {}x{} px)",
-                        folder_name,
-                        dir.display(),
-                        data.vertices.len(),
-                        data.indices.len() / 3,
-                        data.tex_width,
-                        data.tex_height,
-                    );
+                    if crate::is_verbose() {
+                        eprintln!(
+                            "[mesh_asset] Caricato '{}' da {} ({} vertici, {} triangoli, {}x{} px)",
+                            folder_name,
+                            dir.display(),
+                            data.vertices.len(),
+                            data.indices.len() / 3,
+                            data.tex_width,
+                            data.tex_height,
+                        );
+                    }
                     return data;
                 }
                 Err(err) => {
@@ -384,14 +386,16 @@ pub fn load_object_with_fallback(
     )
     .expect("Fallback embedded dell'oggetto 3D non valido");
 
-    eprintln!(
-        "[mesh_asset] Caricato '{}' dal fallback embedded ({} vertici, {} triangoli, {}x{} px)",
-        folder_name,
-        data.vertices.len(),
-        data.indices.len() / 3,
-        data.tex_width,
-        data.tex_height,
-    );
+    if crate::is_verbose() {
+        eprintln!(
+            "[mesh_asset] Caricato '{}' dal fallback embedded ({} vertici, {} triangoli, {}x{} px)",
+            folder_name,
+            data.vertices.len(),
+            data.indices.len() / 3,
+            data.tex_width,
+            data.tex_height,
+        );
+    }
     data
 }
 
@@ -999,6 +1003,57 @@ mod tests {
         assert_eq!(EnemyKind::Scout.max_hp(), 1);
         assert_eq!(EnemyKind::Striker.max_hp(), 2);
         assert_eq!(EnemyKind::Heavy.max_hp(), 4);
+
+        // Verifica progressione bruciacchiatura in funzione dei colpi incassati
+        let mut scout = make_enemy(10, Vec3::ZERO);
+        assert_eq!(scout.scorch_factor(), 0.0);
+
+        scout.kind = EnemyKind::Striker;
+        scout.hp = 2;
+        assert_eq!(scout.scorch_factor(), 0.0);
+        scout.hp = 1;
+        let striker_hit1 = scout.scorch_factor();
+        assert!(striker_hit1 > 0.5 && striker_hit1 < 0.8);
+
+        scout.kind = EnemyKind::Heavy;
+        scout.hp = 4;
+        assert_eq!(scout.scorch_factor(), 0.0);
+        scout.hp = 3;
+        let heavy_hit1 = scout.scorch_factor();
+        scout.hp = 2;
+        let heavy_hit2 = scout.scorch_factor();
+        scout.hp = 1;
+        let heavy_hit3 = scout.scorch_factor();
+        assert!(heavy_hit1 > 0.2 && heavy_hit1 < heavy_hit2);
+        assert!(heavy_hit2 < heavy_hit3 && heavy_hit3 <= 0.95);
+    }
+
+    #[test]
+    fn enemy_spawn_distribution_matches_6_3_1_ratio() {
+        use crate::state::{spawn_enemy_on_dome, EnemyKind, SimpleRng};
+
+        let mut rng = SimpleRng::from_time();
+        let target = Vec3::new(0.0, 0.15, 0.0);
+        let n = 60_000_usize;
+        let (mut scouts, mut strikers, mut heavies) = (0_usize, 0_usize, 0_usize);
+        for i in 0..n {
+            match spawn_enemy_on_dome(&mut rng, target, i as u64 + 1).kind {
+                EnemyKind::Scout => scouts += 1,
+                EnemyKind::Striker => strikers += 1,
+                EnemyKind::Heavy => heavies += 1,
+            }
+        }
+        let s_pct = scouts as f64 / n as f64;
+        let st_pct = strikers as f64 / n as f64;
+        let h_pct = heavies as f64 / n as f64;
+        // Atteso: Sonde ~60%, Caccia ~30% (metà delle sonde), Corazzate ~10% (un sesto delle sonde)
+        assert!((s_pct - 0.60).abs() < 0.015, "Sonde {s_pct:.4} fuori tolleranza da 0.60");
+        assert!((st_pct - 0.30).abs() < 0.015, "Caccia {st_pct:.4} fuori tolleranza da 0.30");
+        assert!((h_pct - 0.10).abs() < 0.010, "Corazzate {h_pct:.4} fuori tolleranza da 0.10");
+        let ratio_st = strikers as f64 / scouts as f64;
+        let ratio_h = heavies as f64 / scouts as f64;
+        assert!((ratio_st - 0.5).abs() < 0.03, "Caccia/Sonde {ratio_st:.4} atteso ~0.50");
+        assert!((ratio_h - (1.0 / 6.0)).abs() < 0.02, "Corazzate/Sonde {ratio_h:.4} atteso ~0.1667");
     }
 
     #[test]

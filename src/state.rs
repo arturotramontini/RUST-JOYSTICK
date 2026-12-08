@@ -765,6 +765,8 @@ impl SavedState {
                 show_turret_lines: false,
                 toxic_trails_enabled: false,
                 toxic_trails_max_emitters: 3,
+                striker_trails_enabled: true,
+                striker_trails_max_emitters: 3,
                 use_scout_mesh: true,
                 scout_mesh_mh: false,
                 scout_mesh_scale: 3.0,
@@ -1900,6 +1902,18 @@ impl EnemyKind {
         }
     }
 
+    /// Estrazione casuale pesata con proporzione media 6 : 3 : 1:
+    /// - Sonde (`Scout`): 60% (base)
+    /// - Caccia (`Striker`): 30% (metà delle sonde)
+    /// - Corazzate (`Heavy`): 10% (un sesto delle sonde)
+    pub fn sample_weighted(rng: &mut SimpleRng) -> Self {
+        match (rng.next_u64() >> 32) % 10 {
+            0..=5 => EnemyKind::Scout,
+            6..=8 => EnemyKind::Striker,
+            _ => EnemyKind::Heavy,
+        }
+    }
+
     pub fn minimap_rgb(self) -> (u8, u8, u8) {
         match self {
             EnemyKind::Scout => (194, 77, 8),
@@ -1945,6 +1959,21 @@ pub struct Enemy {
     pub weave_amp_v: f32,
     pub radar_blip_alpha: f32,
     pub radar_blip_pos: Vec3,
+}
+
+impl Enemy {
+    /// Grado di "bruciacchiatura" (`0.0..=1.0`) proporzionale ai colpi già incassati:
+    /// 0 colpi -> `0.0`, 1/4 -> `~0.34`, 1/2 o 2/4 -> `~0.63`, 3/4 -> `~0.93`.
+    pub fn scorch_factor(&self) -> f32 {
+        let max_hp = self.kind.max_hp().max(1);
+        let hits_taken = max_hp.saturating_sub(self.hp.min(max_hp));
+        if hits_taken == 0 {
+            0.0
+        } else {
+            let frac = hits_taken as f32 / max_hp as f32;
+            (frac * 1.18 + 0.04).clamp(0.0, 0.95)
+        }
+    }
 }
 
 pub struct BurstParticle {
@@ -2070,11 +2099,7 @@ impl SimpleRng {
 //blk
 //--------------------------------------
 pub fn spawn_enemy_on_dome(rng: &mut SimpleRng, target_pos: Vec3, id: u64) -> Enemy {
-    let kind = match rng.next_u64() % 3 {
-        0 => EnemyKind::Scout,
-        1 => EnemyKind::Striker,
-        _ => EnemyKind::Heavy,
-    };
+    let kind = EnemyKind::sample_weighted(rng);
     let theta = rng.range_f32(0.0, std::f32::consts::TAU);
     let phi = rng.range_f32(10.0_f32.to_radians(), 68.0_f32.to_radians());
     let pos = Vec3::new(

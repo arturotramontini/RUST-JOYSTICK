@@ -91,6 +91,7 @@ pub struct UiStateMut<'a> {
     pub show_enemy_droplines: &'a mut bool,
     pub show_aim_arc_guides: &'a mut bool,
     pub enemy_options: &'a mut EnemyOptions,
+    pub active_striker_trails_count: usize,
     pub active_toxic_trails_count: usize,
     pub armed_toxic_carriers_count: usize,
     pub depth_lighting_fog: &'a mut bool,
@@ -906,7 +907,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                     "Sparo anche con R2",
                                 )
                                 .on_hover_text(
-                                    "R1 resta sempre attivo. Con R2 dedicato allo sparo, usa D-Pad Su/Giù, L2 o rotellina per lo zoom.",
+                                    "R1 resta sempre attivo. Con R2 dedicato allo sparo, usa D-Pad Su, L2 o rotellina per lo zoom.",
                                 );
                             });
 
@@ -941,6 +942,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     ui,
                     state.enemy_options,
                     state.enemies.len(),
+                    state.active_striker_trails_count,
                     state.active_toxic_trails_count,
                     state.armed_toxic_carriers_count,
                 );
@@ -1172,7 +1174,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         ui.heading("Comandi Cannone (per dispositivo)");
                         ui.label("• Mouse: DX premuto + movimento = rotazione/alzo diretto | SX = sparo continuo.");
                         ui.label("• Tastiera: A/D o ←/→ = rotazione | W/S, ↑/↓, Q/E = alzo | Spazio / F = sparo continuo.");
-                        ui.label("• DualSense (Joystick 1): Stick DX = rotazione + alzo (invertibile) | R1 / R2 = sparo | X = salto.");
+                        ui.label("• DualSense (Joystick 1): Stick DX = rotazione + alzo (invertibile) | R1 / R2 = sparo | D-Pad Giù = salto | X = scambia dispositivi G1/G2.");
                         ui.label("• Feedback DualSense (USB e Bluetooth opzionale): vibrazione doppio motore e Lightbar RGB/LED configurabili dal pannello dedicato.");
                         ui.add_space(6.0);
 
@@ -1756,43 +1758,77 @@ pub fn draw_game_scores_overlay(
                 });
         });
 
-    // Due indicatori "LOCKED" separati in basso (G1 a sinistra del centro, G2 a destra del centro)
-    // con spegnimento immediato allo sgancio/distruzione del bersaglio
-    if !paused {
-        let lock_badges = [
+    // Fascia inferiore centrale (senza riquadri né sfondi):
+    // [G1: X pt]   [LOCKED]   |   [LOCKED]   [G2: Y pt]
+    // con "★ IN TESTA" sopra il punteggio del giocatore in vantaggio
+    {
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("game_bottom_hud_text"),
+        ));
+        let screen = ctx.screen_rect();
+        let cx = screen.center().x;
+        let bottom_y = screen.bottom() - 16.0;
+        let font_main = egui::FontId::proportional(19.5);
+        let font_leader = egui::FontId::proportional(13.0);
+        let locked_col = egui::Color32::from_rgba_unmultiplied(255, 0, 0, 255);
+        let leader_col = egui::Color32::from_rgb(255, 210, 60);
+
+        let locked_width = painter
+            .layout_no_wrap(String::from("LOCKED"), font_main.clone(), locked_col)
+            .size()
+            .x;
+        let half_center_gap = 18.0_f32;
+        let score_gap = 26.0_f32;
+        let score_x_off = half_center_gap + locked_width + score_gap;
+
+        let bottom_players = [
             (
-                "game_locked_badge_g1",
-                -76.0_f32,
-                egui::Color32::from_rgb(80, 245, 110),
-                egui::Color32::from_rgba_unmultiplied(80, 245, 110, 58),
+                0usize,
+                "G1",
+                egui::Color32::from_rgb(100, 240, 120),
+                cx - half_center_gap,
+                cx - score_x_off,
+                egui::Align2::RIGHT_BOTTOM,
             ),
             (
-                "game_locked_badge_g2",
-                76.0_f32,
+                1usize,
+                "G2",
                 egui::Color32::from_rgb(75, 225, 255),
-                egui::Color32::from_rgba_unmultiplied(75, 225, 255, 58),
+                cx + half_center_gap,
+                cx + score_x_off,
+                egui::Align2::LEFT_BOTTOM,
             ),
         ];
-        for (slot, (id_name, x_off, border_col, bg_col)) in lock_badges.into_iter().enumerate() {
-            if player_enabled[slot] && locked_enemy_idx[slot].is_some() {
-                egui::Area::new(egui::Id::new(id_name))
-                    .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(x_off, -14.0))
-                    .interactable(false)
-                    .show(ctx, |ui| {
-                        egui::Frame::NONE
-                            .fill(bg_col)
-                            .stroke(egui::Stroke::new(2.0_f32, border_col))
-                            .corner_radius(7.0)
-                            .inner_margin(egui::Margin::symmetric(16, 6))
-                            .show(ui, |ui| {
-                                ui.label(
-                                    egui::RichText::new("LOCKED")
-                                        .strong()
-                                        .size(19.5)
-                                        .color(egui::Color32::from_rgba_unmultiplied(255, 0, 0, 255)),
-                                );
-                            });
-                    });
+
+        for (slot, tag, player_col, lock_x, score_x, align) in bottom_players {
+            if !player_enabled[slot] {
+                continue;
+            }
+            if !paused && locked_enemy_idx[slot].is_some() {
+                painter.text(
+                    egui::pos2(lock_x, bottom_y),
+                    align,
+                    "LOCKED",
+                    font_main.clone(),
+                    locked_col,
+                );
+            }
+            let score_rect = painter.text(
+                egui::pos2(score_x, bottom_y),
+                align,
+                format!("{}: {} pt", tag, player_scores[slot]),
+                font_main.clone(),
+                player_col,
+            );
+            if both_enabled && leader == Some(slot) {
+                painter.text(
+                    egui::pos2(score_rect.center().x, score_rect.top() - 2.0),
+                    egui::Align2::CENTER_BOTTOM,
+                    "★ IN TESTA",
+                    font_leader.clone(),
+                    leader_col,
+                );
             }
         }
     }
@@ -2014,28 +2050,28 @@ pub fn draw_game_scores_overlay(
     } else if paused {
         let pause_accent = egui::Color32::from_rgb(250, 200, 70);
         egui::Area::new(egui::Id::new("game_pause_banner"))
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 14.0))
             .interactable(false)
             .show(ctx, |ui| {
                 egui::Frame::NONE
                     .fill(egui::Color32::from_rgba_unmultiplied(8, 12, 20, 225))
-                    .stroke(egui::Stroke::new(2.4_f32, pause_accent))
-                    .corner_radius(12.0)
-                    .inner_margin(egui::Margin::symmetric(34, 22))
+                    .stroke(egui::Stroke::new(2.0_f32, pause_accent))
+                    .corner_radius(10.0)
+                    .inner_margin(egui::Margin::symmetric(22, 12))
                     .show(ui, |ui| {
                         ui.vertical_centered(|ui| {
                             ui.label(
                                 egui::RichText::new("⏸  GIOCO IN PAUSA")
                                     .strong()
-                                    .size(32.0)
+                                    .size(24.0)
                                     .color(pause_accent),
                             );
-                            ui.add_space(8.0);
+                            ui.add_space(5.0);
                             ui.label(
                                 egui::RichText::new(
                                     "Premi P, Options (DualSense) o clicca \"Riprendi (P)\" per continuare",
                                 )
-                                .size(15.0)
+                                .size(12.5)
                                 .color(egui::Color32::from_rgb(205, 215, 230)),
                             );
                         });
@@ -2360,6 +2396,20 @@ pub fn draw_minimap_square(
         let cand_p1 = (cand_mask & 1) != 0;
         let cand_p2 = (cand_mask & 2) != 0;
 
+        let scorch = enemy.scorch_factor();
+        let tint_scorch = |(cr, cg, cb): (u8, u8, u8)| -> (u8, u8, u8) {
+            if scorch <= 0.001 {
+                (cr, cg, cb)
+            } else {
+                // Sfumatura "bruciacchiata" (marrone scuro / fuliggine) proporzionale ai colpi subiti
+                let t = (scorch * 0.58).clamp(0.0, 0.60);
+                let blend = |c: u8, dst: f32| -> u8 {
+                    ((c as f32) * (1.0 - t) + dst * t).round().clamp(0.0, 255.0) as u8
+                };
+                (blend(cr, 52.0), blend(cg, 26.0), blend(cb, 14.0))
+            }
+        };
+
         if locked_p1 || locked_p2 {
             // Bersaglio primario: cerchio + 4 tacche (#FF0000FF se centrato dal laser-mirino, altrimenti colore giocatore)
             let (pr, pg, pb, tr, tg, tb) = if is_centered {
@@ -2390,14 +2440,14 @@ pub fn draw_minimap_square(
                     tick_stroke,
                 );
             }
-            let (br, bg, bb) = if is_carrier {
+            let (br, bg, bb) = tint_scorch(if is_carrier {
                 toxic_carrier_minimap_captured_rgb(true)
             } else {
                 enemy.kind.minimap_captured_rgb(true)
-            };
+            });
             p.circle_filled(
                 epos,
-                dot_r + 1.0,
+                dot_r,
                 egui::Color32::from_rgba_unmultiplied(br, bg, bb, a),
             );
             p.circle_filled(
@@ -2430,21 +2480,22 @@ pub fn draw_minimap_square(
                     );
                 }
             }
-            let (br, bg, bb) = if is_carrier {
+            let (br, bg, bb) = tint_scorch(if is_carrier {
                 toxic_carrier_minimap_captured_rgb(false)
             } else {
                 enemy.kind.minimap_captured_rgb(false)
-            };
-            p.circle_filled(
-                epos,
-                dot_r + 0.3,
-                egui::Color32::from_rgba_unmultiplied(br, bg, bb, a),
-            );
-        } else {
+            });
             p.circle_filled(
                 epos,
                 dot_r,
-                egui::Color32::from_rgba_unmultiplied(r, g, b, a),
+                egui::Color32::from_rgba_unmultiplied(br, bg, bb, a),
+            );
+        } else {
+            let (sr, sg, sb) = tint_scorch((r, g, b));
+            p.circle_filled(
+                epos,
+                dot_r,
+                egui::Color32::from_rgba_unmultiplied(sr, sg, sb, a),
             );
         }
     }

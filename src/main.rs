@@ -8,7 +8,7 @@ mod state;
 mod ui;
 
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use dualsense_mac::{DualSenseReader, DualSenseState};
@@ -22,7 +22,8 @@ use winit::window::{Window, WindowId};
 
 use crate::audio::{AudioEngine, SoundEffect};
 use crate::enemies::{
-    append_enemy_turret_lines, EnemyOptions, ToxicTrailsState, MAX_ENEMY_LINE_VERTICES,
+    append_enemy_turret_lines, compute_enemy_approach_velocity, EnemyOptions, StrikerTrailsState,
+    ToxicTrailsState, MAX_ENEMY_LINE_VERTICES,
     MAX_TOXIC_FILL_VERTICES, MAX_TOXIC_LINE_VERTICES, TOXIC_CARRIER_BASE_COLOR,
     TOXIC_CARRIER_CAPTURED_COLOR, TOXIC_CARRIER_MINIMAP_RGB, TOXIC_CARRIER_PRIMARY_COLOR,
 };
@@ -34,7 +35,7 @@ use crate::geometry::{
 use crate::gpu::GpuState;
 use crate::haptics::{HapticsEngine, HapticsFrameContext, HapticsOptions};
 use crate::state::{
-    cannon_aim_basis, default_audio_volume_pct, default_burst_count, default_enemy_speed_mult,
+    default_audio_volume_pct, default_burst_count, default_enemy_speed_mult,
     default_match_duration_secs,
     default_match_total_enemies, default_max_concurrent_enemies, default_multishot,
     default_p1_device, default_p1_shot_sound, default_p2_device, default_p2_shot_sound,
@@ -58,6 +59,23 @@ use crate::ui::{
     draw_game_clock_overlay, draw_game_minimap_overlay, draw_game_scores_overlay, draw_hud_ui,
     UiStateMut,
 };
+
+pub(crate) fn is_verbose() -> bool {
+    static VERBOSE: OnceLock<bool> = OnceLock::new();
+    *VERBOSE.get_or_init(|| {
+        std::env::var("RUST_JOYSTICK_VERBOSE")
+            .ok()
+            .map(|v| {
+                let v = v.trim();
+                !v.is_empty()
+                    && !v.eq_ignore_ascii_case("0")
+                    && !v.eq_ignore_ascii_case("false")
+                    && !v.eq_ignore_ascii_case("no")
+                    && !v.eq_ignore_ascii_case("off")
+            })
+            .unwrap_or(false)
+    })
+}
 
 #[cfg(target_os = "macos")]
 mod macos_window {
@@ -194,6 +212,7 @@ struct App {
     prev_triangle: bool,
     prev_circle: bool,
     prev_cross: bool,
+    prev_dpad_down: bool,
     prev_create: bool,
     prev_options: bool,
     lasers: Vec<LaserShot>,
@@ -276,6 +295,7 @@ struct App {
     show_enemy_droplines: bool,
     show_aim_arc_guides: bool,
     enemy_options: EnemyOptions,
+    striker_trails: StrikerTrailsState,
     toxic_trails: ToxicTrailsState,
     depth_lighting_fog: bool,
     hide_scan_on_lock: bool,
@@ -321,7 +341,9 @@ impl App {
             None
         };
         let (saved, last_save_status) = if let Some(s) = loaded_saved {
-            println!("Stato caricato da {}", path.display());
+            if is_verbose() {
+                println!("Stato caricato da {}", path.display());
+            }
             (s, format!("Caricato: {}", path.display()))
         } else {
             (
@@ -358,6 +380,7 @@ impl App {
             prev_triangle: false,
             prev_circle: false,
             prev_cross: false,
+            prev_dpad_down: false,
             prev_create: false,
             prev_options: false,
             lasers: Vec::new(),
@@ -440,6 +463,7 @@ impl App {
             show_enemy_droplines: false,
             show_aim_arc_guides: true,
             enemy_options: EnemyOptions::default(),
+            striker_trails: StrikerTrailsState::new(),
             toxic_trails: ToxicTrailsState::new(),
             depth_lighting_fog: true,
             hide_scan_on_lock: false,
@@ -593,6 +617,8 @@ impl App {
         self.enemy_options = saved.enemy_options;
         self.enemy_options.toxic_trails_max_emitters =
             self.enemy_options.toxic_trails_max_emitters.clamp(1, 5);
+        self.enemy_options.striker_trails_max_emitters =
+            self.enemy_options.striker_trails_max_emitters.clamp(1, 5);
         self.enemy_options.scout_mesh_scale =
             self.enemy_options.scout_mesh_scale.clamp(0.25, 3.0);
         self.enemy_options.striker_mesh_scale =
@@ -687,6 +713,7 @@ impl App {
         self.lasers.clear();
         self.dome_hits.clear();
         self.particles.clear();
+        self.striker_trails.clear();
         self.toxic_trails.clear();
         self.locked_enemy_id = [None, None];
         self.enemy_spawn_timer = 0.6;
@@ -870,6 +897,7 @@ impl App {
             enemy_options: {
                 let mut eo = self.enemy_options.clone();
                 eo.toxic_trails_max_emitters = eo.toxic_trails_max_emitters.clamp(1, 5);
+                eo.striker_trails_max_emitters = eo.striker_trails_max_emitters.clamp(1, 5);
                 eo.scout_mesh_scale = eo.scout_mesh_scale.clamp(0.25, 3.0);
                 eo.striker_mesh_scale = eo.striker_mesh_scale.clamp(0.25, 3.0);
                 eo.heavy_mesh_scale = eo.heavy_mesh_scale.clamp(0.25, 3.0);
@@ -891,7 +919,9 @@ impl App {
                     eprintln!("Errore salvataggio stato JSON: {err}");
                 } else {
                     self.last_save_status = format!("Salvato: {}", path.display());
-                    println!("Stato salvato in {}", path.display());
+                    if is_verbose() {
+                        println!("Stato salvato in {}", path.display());
+                    }
                 }
             }
             Err(err) => {
@@ -1092,6 +1122,11 @@ impl App {
                 }
             }
             self.prev_options = st.options_button;
+
+            if st.cross && !self.prev_cross && !self.show_exit_confirm {
+                self.player_devices.swap(0, 1);
+            }
+            self.prev_cross = st.cross;
         }
 
         if self.paused || self.show_exit_confirm {
@@ -1146,7 +1181,7 @@ impl App {
             let pad_r2_fire =
                 self.haptics_options.r2_fire_enabled && (st.r2 || st.r2_analog > 0.45);
             pad_r1 = st.r1 || pad_r2_fire;
-            if st.cross && !self.prev_cross {
+            if st.dpad_down && !self.prev_dpad_down {
                 jump = true;
             }
             if st.triangle && !self.prev_triangle {
@@ -1165,7 +1200,7 @@ impl App {
                     st.r2_analog
                 };
                 let dpad_zoom = if self.haptics_options.r2_fire_enabled {
-                    (st.dpad_down as i8 - st.dpad_up as i8) as f32 * 0.65
+                    -(st.dpad_up as i8) as f32 * 0.65
                 } else {
                     0.0
                 };
@@ -1174,7 +1209,7 @@ impl App {
                     .clamp(MIN_ZOOM_DIST, MAX_ZOOM_DIST);
             }
 
-            self.prev_cross = st.cross;
+            self.prev_dpad_down = st.dpad_down;
             self.prev_triangle = st.triangle;
             self.prev_circle = st.circle;
             if st.create_button && !self.prev_create {
@@ -2152,24 +2187,11 @@ impl App {
                 self.particles.extend(burst);
                 continue;
             }
-            let inward_dir = to_player / dist;
-            let (side_h, side_v) = cannon_aim_basis(inward_dir);
             enemy.weave_time += dt * enemy_speed_mult;
-            // Traiettoria sinuosa evasiva (orizzontale + leggera oscillazione verticale)
-            // che si attenua dolcemente avvicinandosi alla cupola interna
-            let weave_scale = ((dist - BARRIER_RADIUS) / 10.0).clamp(0.15, 1.0);
-            let sway_h = (enemy.weave_time * enemy.weave_freq_h + enemy.weave_phase_h).sin()
-                * enemy.weave_amp_h
-                * weave_scale;
-            let sway_v = (enemy.weave_time * enemy.weave_freq_v + enemy.weave_phase_v).sin()
-                * enemy.weave_amp_v
-                * weave_scale;
-            let mut move_vec = inward_dir + side_h * sway_h + side_v * sway_v;
-            if enemy.pos.y < enemy.radius + 1.0 && move_vec.y < 0.0 {
-                move_vec.y *= 0.2;
-            }
-            let move_dir = move_vec.normalize_or_zero();
-            enemy.vel = move_dir * (enemy.speed * enemy_speed_mult);
+            // Traiettoria evasiva di avvicinamento:
+            // - Sonda e Caccia: ampia, non sinusoidale, a raccordi spline C² con scatti fluidi
+            // - Corazzato: oscillazione sinusoidale lenta classica
+            enemy.vel = compute_enemy_approach_velocity(&enemy, player_center, enemy_speed_mult);
             enemy.pos += enemy.vel * dt;
             if enemy.pos.y < enemy.radius + 0.45 {
                 enemy.pos.y = enemy.radius + 0.45;
@@ -2203,6 +2225,13 @@ impl App {
             surviving_enemies.push(enemy);
         }
         self.enemies = surviving_enemies;
+        self.striker_trails.update(
+            dt,
+            &self.enemies,
+            player_center,
+            &self.enemy_options,
+            &mut self.rng,
+        );
         self.toxic_trails.update(
             dt,
             &self.enemies,
@@ -2864,7 +2893,7 @@ impl App {
                 let to_e = enemy.pos - sight_start;
                 let proj = to_e.dot(beam_dir);
                 let perp = (to_e - beam_dir * proj).length();
-                let enemy_vis_r = enemy.radius * 1.22;
+                let enemy_vis_r = enemy.radius;
                 let is_centered = proj > 0.1 && perp <= enemy_vis_r;
                 if is_centered {
                     centered_idx[slot] = Some(idx);
@@ -2936,7 +2965,7 @@ impl App {
                         let to_e = enemy.pos - sight_start;
                         let proj = to_e.dot(beam_dir);
                         let perp = (to_e - beam_dir * proj).length();
-                        let enemy_vis_r = enemy.radius * 1.22;
+                        let enemy_vis_r = enemy.radius;
                         if proj > 0.1 && proj < max_len && perp <= enemy_vis_r {
                             let half_chord = (enemy_vis_r * enemy_vis_r - perp * perp).max(0.0).sqrt();
                             let t_hit = (proj - half_chord).max(0.1);
@@ -3071,6 +3100,12 @@ impl App {
         }
         let mut toxic_fill_verts: Vec<LineVertex> = Vec::with_capacity(MAX_TOXIC_FILL_VERTICES);
         let mut toxic_line_verts: Vec<LineVertex> = Vec::with_capacity(MAX_TOXIC_LINE_VERTICES);
+        self.striker_trails.append_geometry(
+            eye,
+            &self.enemy_options,
+            &mut toxic_fill_verts,
+            &mut toxic_line_verts,
+        );
         self.toxic_trails.append_geometry(
             eye,
             &self.enemy_options,
@@ -3115,7 +3150,7 @@ impl App {
                 } else {
                     [sight_colors[1][0], sight_colors[1][1], sight_colors[1][2]]
                 };
-                (c, enemy.radius * 1.22, 3.0_f32, Some((ring_rgb, true)))
+                (c, enemy.radius, 3.0_f32, Some((ring_rgb, true)))
             } else if mask != 0 {
                 let c = if is_carrier {
                     TOXIC_CARRIER_CAPTURED_COLOR
@@ -3190,6 +3225,7 @@ impl App {
                 );
             }
             let flash_t = (enemy.hit_flash / 0.14).clamp(0.0, 1.0);
+            let scorch_enc = -(enemy.scorch_factor() * (1.0 - flash_t * 0.65));
             let apply_flash = |base: [f32; 4]| -> [f32; 4] {
                 if flash_t <= 0.001 {
                     base
@@ -3214,14 +3250,14 @@ impl App {
                             scout_mesh_instances.push(SphereInstance {
                                 pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, scale],
                                 color: apply_flash([1.0, 1.0, 1.0, 1.0]),
-                                yaw_and_pad: [yaw, 0.0, fixed_mode, pitch],
+                                yaw_and_pad: [yaw, scorch_enc, fixed_mode, pitch],
                             });
                         }
                     } else if enemy_frustum_instances.len() < MAX_ENEMY_INSTANCES {
                         enemy_frustum_instances.push(SphereInstance {
                             pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, r],
                             color: apply_flash(col),
-                            yaw_and_pad: [yaw, 0.0, fixed_mode, pitch],
+                            yaw_and_pad: [yaw, scorch_enc, fixed_mode, pitch],
                         });
                     }
                 }
@@ -3236,14 +3272,14 @@ impl App {
                             striker_mesh_instances.push(SphereInstance {
                                 pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, scale],
                                 color: apply_flash([1.0, 1.0, 1.0, 1.0]),
-                                yaw_and_pad: [yaw, 0.0, fixed_mode, pitch],
+                                yaw_and_pad: [yaw, scorch_enc, fixed_mode, pitch],
                             });
                         }
                     } else if enemy_octa_instances.len() < MAX_ENEMY_INSTANCES {
                         enemy_octa_instances.push(SphereInstance {
                             pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, r],
                             color: apply_flash(col),
-                            yaw_and_pad: [enemy.spin_yaw, 0.0, fixed_mode, 0.0],
+                            yaw_and_pad: [enemy.spin_yaw, scorch_enc, fixed_mode, 0.0],
                         });
                     }
                 }
@@ -3263,14 +3299,14 @@ impl App {
                             heavy_mesh_instances.push(SphereInstance {
                                 pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, scale],
                                 color: apply_flash(tint),
-                                yaw_and_pad: [yaw, 0.0, fixed_mode, pitch],
+                                yaw_and_pad: [yaw, scorch_enc, fixed_mode, pitch],
                             });
                         }
                     } else if enemy_cube_instances.len() < MAX_ENEMY_INSTANCES {
                         enemy_cube_instances.push(SphereInstance {
                             pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, r],
                             color: apply_flash(col),
-                            yaw_and_pad: [enemy.spin_yaw, 0.0, fixed_mode, 0.0],
+                            yaw_and_pad: [enemy.spin_yaw, scorch_enc, fixed_mode, 0.0],
                         });
                     }
                 }
@@ -3561,6 +3597,7 @@ impl App {
                 show_enemy_droplines: &mut self.show_enemy_droplines,
                 show_aim_arc_guides: &mut self.show_aim_arc_guides,
                 enemy_options: &mut self.enemy_options,
+                active_striker_trails_count: self.striker_trails.active_count(),
                 active_toxic_trails_count: self.toxic_trails.active_count(),
                 armed_toxic_carriers_count: self.toxic_trails.armed_count(),
                 depth_lighting_fog: &mut self.depth_lighting_fog,
@@ -4132,7 +4169,8 @@ impl App {
             self.enemies_shot_down = 0;
             self.enemies_barrier_destroyed = 0;
             self.enemies.clear();
-            self.toxic_trails.clear();
+            self.striker_trails.clear();
+        self.toxic_trails.clear();
             self.locked_enemy_id = [None, None];
             self.burst_remaining = [0, 0];
             self.multishot_remaining = [0, 0];
@@ -4166,7 +4204,8 @@ impl App {
             self.enemies_shot_down = 0;
             self.enemies_barrier_destroyed = 0;
             self.enemies.clear();
-            self.toxic_trails.clear();
+            self.striker_trails.clear();
+        self.toxic_trails.clear();
             self.locked_enemy_id = [None, None];
             self.burst_remaining = [0, 0];
             self.multishot_remaining = [0, 0];

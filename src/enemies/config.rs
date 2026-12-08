@@ -4,6 +4,14 @@ pub fn default_toxic_trails_max_emitters() -> u8 {
     3
 }
 
+pub fn default_striker_trails_enabled() -> bool {
+    true
+}
+
+pub fn default_striker_trails_max_emitters() -> u8 {
+    3
+}
+
 pub fn default_use_scout_mesh() -> bool {
     true
 }
@@ -40,6 +48,12 @@ pub struct EnemyOptions {
     /// Numero massimo di avversari grandi (Corazzati) che emettono scie tossiche contemporaneamente (1..=5).
     #[serde(default = "default_toxic_trails_max_emitters")]
     pub toxic_trails_max_emitters: u8,
+    /// Abilita scie luminose dietro alcuni Caccia (lunghe ~3× la lunghezza del Caccia).
+    #[serde(default = "default_striker_trails_enabled")]
+    pub striker_trails_enabled: bool,
+    /// Numero massimo di Caccia che emettono contemporaneamente la scia (1..=5).
+    #[serde(default = "default_striker_trails_max_emitters")]
+    pub striker_trails_max_emitters: u8,
     /// Usa la mesh 3D texturizzata `sonda_aliena` al posto del tronco di piramide per le Sonde.
     #[serde(default = "default_use_scout_mesh")]
     pub use_scout_mesh: bool,
@@ -75,6 +89,8 @@ impl Default for EnemyOptions {
             show_turret_lines: false,
             toxic_trails_enabled: false,
             toxic_trails_max_emitters: default_toxic_trails_max_emitters(),
+            striker_trails_enabled: default_striker_trails_enabled(),
+            striker_trails_max_emitters: default_striker_trails_max_emitters(),
             use_scout_mesh: default_use_scout_mesh(),
             scout_mesh_mh: false,
             scout_mesh_scale: default_scout_mesh_scale(),

@@ -50,7 +50,65 @@ struct MeshVertexOutput {
     @location(2) world_pos: vec3<f32>,
     @location(3) emissive_flag: f32,
     @location(4) fixed_color: f32,
+    @location(5) local_pos: vec3<f32>,
+    @location(6) scorch: f32,
 };
+
+struct ScorchOut {
+    albedo: vec3<f32>,
+    ember: vec3<f32>,
+    spec_mul: f32,
+};
+
+fn scorch_pattern(p: vec3<f32>) -> f32 {
+    // Pattern 3D giroide a doppia frequenza per macchie di bruciatura/fuliggine organiche
+    let g1 = dot(
+        sin(p * 4.7 + vec3<f32>(0.4, 1.7, 2.9)),
+        cos(p.yzx * 4.3 + vec3<f32>(1.1, 2.3, 0.7)),
+    );
+    let g2 = dot(
+        sin(p * 9.8 + vec3<f32>(2.1, 0.3, 1.4)),
+        cos(p.zxy * 9.1 + vec3<f32>(0.5, 1.9, 2.7)),
+    );
+    return clamp(0.50 + 0.22 * g1 + 0.11 * g2, 0.0, 1.0);
+}
+
+fn apply_scorch(base_albedo: vec3<f32>, local_pos: vec3<f32>, scorch: f32) -> ScorchOut {
+    var out: ScorchOut;
+    out.albedo = base_albedo;
+    out.ember = vec3<f32>(0.0, 0.0, 0.0);
+    out.spec_mul = 1.0;
+    if (scorch <= 0.001) {
+        return out;
+    }
+
+    let pat = scorch_pattern(local_pos);
+    let luma = dot(base_albedo, vec3<f32>(0.299, 0.587, 0.114));
+
+    // 1. Tinta "tostata / affumicata" progressiva su tutto lo scafo
+    let toasted_col = vec3<f32>(0.34, 0.17, 0.07) * (0.42 + 0.58 * clamp(luma, 0.0, 1.2));
+    var col = mix(base_albedo, toasted_col, clamp(scorch * 0.62, 0.0, 0.68));
+
+    // 2. Macchie scure di fuliggine / carbonizzazione che si estendono colpo dopo colpo
+    let char_mask = smoothstep(
+        0.92 - scorch * 0.88,
+        1.14 - scorch * 0.60,
+        pat + scorch * 0.24,
+    );
+    let soot_col = vec3<f32>(0.075, 0.050, 0.040);
+    col = mix(col, soot_col, char_mask * (0.55 + 0.40 * scorch));
+
+    // 3. Leggero bordo caldo di brace lungo le bruciature sui bersagli molto colpiti
+    let edge = char_mask * (1.0 - char_mask) * 4.0;
+    let hot_spots = smoothstep(0.82, 0.98, pat);
+    let ember_k = smoothstep(0.28, 0.92, scorch);
+    let ember = vec3<f32>(1.0, 0.30, 0.04) * ((edge * 0.55 + hot_spots * 0.65) * ember_k * 0.38);
+
+    out.albedo = col;
+    out.ember = ember;
+    out.spec_mul = 1.0 - char_mask * 0.85;
+    return out;
+}
 
 @vertex
 fn vs_sphere(v: MeshVertexInput, inst: SphereInstance) -> MeshVertexOutput {
@@ -98,6 +156,8 @@ fn vs_sphere(v: MeshVertexInput, inst: SphereInstance) -> MeshVertexOutput {
     out.world_pos = world_pos;
     out.emissive_flag = select(0.0, 1.0, is_emissive);
     out.fixed_color = inst.yaw_and_pad.z;
+    out.local_pos = v.local_pos;
+    out.scorch = clamp(-inst.yaw_and_pad.y, 0.0, 1.0);
     return out;
 }
 
@@ -118,8 +178,9 @@ fn fs_sphere(in: MeshVertexOutput) -> @location(0) vec4<f32> {
         let fog_col = vec3<f32>(0.045, 0.095, 0.135);
 
         if (in.fixed_color >= 0.5) {
-            // Bersagli: mantengono la propria tinta naturale ma con forte escursione di luminosità
-            // tra vicini alla camera (~1.35x) e lontani sul retro della cupola (~0.30x) + nebbia
+            // Bersagli: mantengono la propria tinta naturale (con eventuale bruciacchiatura da colpi incassati)
+            // e forte escursione di luminosità tra vicini alla camera (~1.35x) e lontani sul retro (~0.30x) + nebbia
+            let sc = apply_scorch(in.color.rgb, in.local_pos, in.scorch);
             var base_shade = 0.58 + 0.30 * key + 0.12 * fill;
             if (in.fixed_color > 2.5) {
                 base_shade = 0.76 + 0.24 * key;
@@ -127,7 +188,7 @@ fn fs_sphere(in: MeshVertexOutput) -> @location(0) vec4<f32> {
                 base_shade = 0.68 + 0.26 * key + 0.06 * fill;
             }
             let depth_lum = 0.30 + 1.08 * near_k;
-            let lit_rgb = in.color.rgb * (base_shade * depth_lum);
+            let lit_rgb = sc.albedo * (base_shade * depth_lum) + sc.ember;
             let fog_strength = select(0.50, 0.28, in.fixed_color > 1.5);
             return vec4<f32>(mix(lit_rgb, fog_col, depth_t * fog_strength), in.color.a);
         }
@@ -147,17 +208,18 @@ fn fs_sphere(in: MeshVertexOutput) -> @location(0) vec4<f32> {
         return vec4<f32>(mix(lit_rgb, fog_col, eff_fog), in.color.a);
     }
 
+    let sc = apply_scorch(in.color.rgb, in.local_pos, in.scorch);
     if (in.fixed_color > 2.5) {
         let shade = 0.76 + 0.24 * key;
-        return vec4<f32>(in.color.rgb * shade, in.color.a);
+        return vec4<f32>(sc.albedo * shade + sc.ember, in.color.a);
     }
     if (in.fixed_color > 1.5) {
         let shade = 0.68 + 0.26 * key + 0.06 * fill;
-        return vec4<f32>(in.color.rgb * shade, in.color.a);
+        return vec4<f32>(sc.albedo * shade + sc.ember, in.color.a);
     }
 
     let shade = 0.58 + 0.30 * key + 0.12 * fill;
-    return vec4<f32>(in.color.rgb * shade, in.color.a);
+    return vec4<f32>(sc.albedo * shade + sc.ember, in.color.a);
 }
 
 @fragment
@@ -254,6 +316,8 @@ fn vs_cylinder(v: MeshVertexInput, inst: CylinderInstance) -> MeshVertexOutput {
     out.world_pos = world_pos;
     out.emissive_flag = select(0.0, 1.0, is_emissive);
     out.fixed_color = 0.0;
+    out.local_pos = v.local_pos;
+    out.scorch = 0.0;
     return out;
 }
 
@@ -334,6 +398,8 @@ struct TexturedMeshVertexOutput {
     @location(2) world_pos: vec3<f32>,
     @location(3) uv: vec2<f32>,
     @location(4) fixed_color: f32,
+    @location(5) local_pos: vec3<f32>,
+    @location(6) scorch: f32,
 };
 
 @vertex
@@ -381,13 +447,17 @@ fn vs_textured_mesh(
     out.world_pos = world_pos;
     out.uv = v.uv;
     out.fixed_color = inst.yaw_and_pad.z;
+    out.local_pos = v.local_pos;
+    out.scorch = clamp(-inst.yaw_and_pad.y, 0.0, 1.0);
     return out;
 }
 
 @fragment
 fn fs_textured_mesh(in: TexturedMeshVertexOutput) -> @location(0) vec4<f32> {
     let tex_col = textureSample(albedo_tex, albedo_sampler, in.uv);
-    let albedo = tex_col.rgb * in.color.rgb;
+    let raw_albedo = tex_col.rgb * in.color.rgb;
+    let sc = apply_scorch(raw_albedo, in.local_pos, in.scorch);
+    let albedo = sc.albedo;
     let alpha = tex_col.a * in.color.a;
 
     let key_dir = normalize(vec3<f32>(-0.65, 0.85, 0.45));
@@ -400,8 +470,13 @@ fn fs_textured_mesh(in: TexturedMeshVertexOutput) -> @location(0) vec4<f32> {
 
     let key = max(dot(n, key_dir), 0.0);
     let fill = max(dot(n, fill_dir), 0.0);
-    let spec = pow(max(dot(n, half_vec), 0.0), 28.0) * 0.24;
+    let spec = pow(max(dot(n, half_vec), 0.0), 28.0) * 0.24 * sc.spec_mul;
     let rim = pow(1.0 - max(dot(n, view_dir), 0.0), 3.0) * 0.14;
+    let rim_col = mix(
+        vec3<f32>(0.45, 0.68, 0.88),
+        vec3<f32>(0.58, 0.30, 0.14),
+        in.scorch * 0.78,
+    );
 
     if (camera.camera_pos.w > 0.5) {
         let depth_t = clamp((dist - 14.0) / 96.0, 0.0, 1.0);
@@ -417,7 +492,8 @@ fn fs_textured_mesh(in: TexturedMeshVertexOutput) -> @location(0) vec4<f32> {
         let depth_lum = 0.42 + 0.96 * near_k;
         let lit_rgb = albedo * (base_shade * depth_lum)
             + vec3<f32>(1.0, 0.97, 0.92) * (spec * (0.35 + 0.85 * near_k))
-            + vec3<f32>(0.45, 0.68, 0.88) * (rim * (0.35 + 0.65 * near_k));
+            + rim_col * (rim * (0.35 + 0.65 * near_k))
+            + sc.ember;
         let fog_strength = select(0.42, 0.22, in.fixed_color > 1.5);
         return vec4<f32>(mix(lit_rgb, fog_col, depth_t * fog_strength), alpha);
     }
@@ -430,7 +506,8 @@ fn fs_textured_mesh(in: TexturedMeshVertexOutput) -> @location(0) vec4<f32> {
     }
     let lit_rgb = albedo * base_shade
         + vec3<f32>(1.0, 0.97, 0.92) * spec
-        + vec3<f32>(0.45, 0.68, 0.88) * rim;
+        + rim_col * rim
+        + sc.ember;
     return vec4<f32>(lit_rgb, alpha);
 }
 

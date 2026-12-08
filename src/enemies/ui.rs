@@ -5,6 +5,7 @@ pub fn draw_enemies_panel(
     ui: &mut egui::Ui,
     opts: &mut EnemyOptions,
     active_enemies_count: usize,
+    active_striker_trails_count: usize,
     active_toxic_trails_count: usize,
     armed_toxic_carriers_count: usize,
 ) {
@@ -93,6 +94,27 @@ pub fn draw_enemies_panel(
                             egui::Slider::new(&mut opts.heavy_mesh_scale, 0.25..=3.0)
                                 .fixed_decimals(2)
                                 .suffix("x"),
+                        );
+                    });
+                });
+                ui.separator();
+                ui.checkbox(
+                    &mut opts.striker_trails_enabled,
+                    "Scie Caccia (~3× lunghezza)",
+                );
+                ui.add_enabled_ui(opts.striker_trails_enabled, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.label("Max Caccia (1–5):");
+                        ui.add(
+                            egui::DragValue::new(&mut opts.striker_trails_max_emitters)
+                                .range(1..=5)
+                                .speed(0.1),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!("({} attive)", active_striker_trails_count))
+                                .small()
+                                .color(egui::Color32::from_rgb(224, 128, 255)),
                         );
                     });
                 });
