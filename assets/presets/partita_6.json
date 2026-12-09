@@ -1,0 +1,7272 @@
+{
+  "player_pos": [
+    0.0,
+    0.625,
+    0.0
+  ],
+  "player_facing_yaw": -9.594986,
+  "player2_facing_yaw": 31.504967,
+  "camera_yaw": 3.9164932,
+  "camera_pitch": 0.3291617,
+  "camera_distance": 61.059086,
+  "first_person": false,
+  "swap_sticks": false,
+  "invert_cannon_y": false,
+  "rotate_turret_with_world": false,
+  "show_joystick_widget": true,
+  "show_grid": false,
+  "show_compass": false,
+  "show_minimap": true,
+  "show_arrow": false,
+  "p1_enabled": false,
+  "p2_enabled": true,
+  "p1_auto": false,
+  "p2_auto": false,
+  "p1_sniffer": true,
+  "p2_sniffer": true,
+  "p1_auto_elevation": true,
+  "p2_auto_elevation": true,
+  "p1_fire_only_centered": true,
+  "p2_fire_only_centered": true,
+  "sight_laser_on": true,
+  "p2_sight_laser_on": true,
+  "p1_device": "Mouse",
+  "p2_device": "Joystick1",
+  "auto_yaw_enabled": true,
+  "auto_yaw_deg_per_sec": 5.0,
+  "p1_burst_count": 1,
+  "p2_burst_count": 1,
+  "p1_scan_scale": 2,
+  "p2_scan_scale": 2,
+  "p1_multishot": 3,
+  "p2_multishot": 3,
+  "show_outer_dome": false,
+  "show_barrier_dome": false,
+  "show_outer_wire": false,
+  "show_barrier_wire": false,
+  "cull_outer_wire_back": true,
+  "cull_barrier_wire_back": true,
+  "ground_terrain": 1,
+  "show_enemy_droplines": false,
+  "show_aim_arc_guides": false,
+  "depth_lighting_fog": false,
+  "hide_scan_on_lock": true,
+  "show_scan_tunnel": false,
+  "show_scan_target_slice": false,
+  "audio_enabled": true,
+  "audio_laser_enabled": true,
+  "p1_shot_sound": "Rifle",
+  "p2_shot_sound": "Rifle",
+  "audio_hit_enabled": false,
+  "audio_barrier_enabled": false,
+  "audio_volume_pct": 70.0,
+  "match_duration_secs": 600,
+  "continuous_mode": true,
+  "match_total_enemies": 500,
+  "max_concurrent_enemies": 30,
+  "enemy_speed_mult": 3.0,
+  "move_speed_pct": 70.0,
+  "rot_speed_pct": 73.0,
+  "mouse_sens_pct": 100.0,
+  "sphere_alpha_pct": 100.0,
+  "nose_alpha_pct": 100.0,
+  "hud_alpha_pct": 82.0,
+  "hud_bg_pct": 86.0,
+  "turret_scale": 10.0,
+  "use_turret_mesh": true,
+  "turret_mesh_mh": true,
+  "turret_dark_color": false,
+  "gyro_aim": false,
+  "game_window_rect": {
+    "x": 0.0,
+    "y": 0.0,
+    "width": 2560.0,
+    "height": 1440.0
+  },
+  "hud_window_rect": {
+    "x": 790.0,
+    "y": 120.0,
+    "width": 519.0,
+    "height": 966.0
+  },
+  "saved_enemies": [
+    {
+      "id": 52155,
+      "kind": "Scout",
+      "pos": [
+        199.64981,
+        432.71848,
+        -792.07153
+      ],
+      "vel": [
+        30.171812,
+        52.10419,
+        -92.05881
+      ],
+      "radius": 0.4,
+      "speed": 0.645413,
+      "value": 150,
+      "spin_yaw": 5.4303823,
+      "weave_time": 36.20219,
+      "weave_phase_h": 3.0387764,
+      "weave_phase_v": 0.22018056,
+      "weave_freq_h": 0.6769676,
+      "weave_freq_v": 0.7076347,
+      "weave_amp_h": 0.6904108,
+      "weave_amp_v": 0.32711658,
+      "hp": 1,
+      "flight_phase": "Retreating",
+      "approach_style": "Spline",
+      "approach_progress": 0.58186436,
+      "approach_duration": 6.930806,
+      "approach_start": [
+        100.68741,
+        177.94427,
+        -356.54785
+      ],
+      "approach_entry": [
+        15.121989,
+        24.673435,
+        -18.85284
+      ],
+      "approach_ctrl1": [
+        0.7763486,
+        145.18732,
+        -250.89088
+      ],
+      "approach_ctrl2": [
+        104.01255,
+        112.918976,
+        -76.38089
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.27428868,
+        0.4736746,
+        -0.83689785
+      ],
+      "retreat_time": 10.440209,
+      "recon_turns_total": 1.7918155,
+      "recon_angle_accum": 11.269813,
+      "recon_start_radius": 119.546875,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 52159,
+      "kind": "Scout",
+      "pos": [
+        -12.122908,
+        10.624463,
+        7.7147446
+      ],
+      "vel": [
+        1.6579248,
+        -1.5817995,
+        1.5137192
+      ],
+      "radius": 0.4,
+      "speed": 0.58576417,
+      "value": 150,
+      "spin_yaw": 2.1141167,
+      "weave_time": 30.238924,
+      "weave_phase_h": 0.53235203,
+      "weave_phase_v": 5.948672,
+      "weave_freq_h": 0.5721616,
+      "weave_freq_v": 0.43317884,
+      "weave_amp_h": 0.67258966,
+      "weave_amp_v": 0.35525227,
+      "hp": 1,
+      "flight_phase": "InsideDome",
+      "approach_style": "Spiral",
+      "approach_progress": 0.62135786,
+      "approach_duration": 6.1800833,
+      "approach_start": [
+        92.60192,
+        181.05115,
+        -365.9648
+      ],
+      "approach_entry": [
+        33.051735,
+        9.939421,
+        -26.43398
+      ],
+      "approach_ctrl1": [
+        72.950356,
+        124.58427,
+        -253.91963
+      ],
+      "approach_ctrl2": [
+        52.703293,
+        66.40629,
+        -138.47914
+      ],
+      "approach_spiral_turns": 1.3468151,
+      "approach_spiral_radius": 53.84048,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.500011,
+        -0.86601907
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.6323329,
+      "recon_angle_accum": 10.260156,
+      "recon_start_radius": 118.6111,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 52164,
+      "kind": "Striker",
+      "pos": [
+        -5.656235,
+        19.447746,
+        23.03677
+      ],
+      "vel": [
+        1.273169,
+        -0.3248827,
+        -0.6679942
+      ],
+      "radius": 0.5,
+      "speed": 0.36678684,
+      "value": 100,
+      "spin_yaw": 59.96829,
+      "weave_time": 8.757772,
+      "weave_phase_h": 5.353975,
+      "weave_phase_v": 0.68396854,
+      "weave_freq_h": 0.4426015,
+      "weave_freq_v": 0.5318581,
+      "weave_amp_h": 0.654935,
+      "weave_amp_v": 0.34501213,
+      "hp": 2,
+      "flight_phase": "InsideDome",
+      "approach_style": "Spline",
+      "approach_progress": 0.6967415,
+      "approach_duration": 10.469272,
+      "approach_start": [
+        111.56798,
+        170.8287,
+        -364.53427
+      ],
+      "approach_entry": [
+        13.2304945,
+        15.433311,
+        -35.863594
+      ],
+      "approach_ctrl1": [
+        -14.188242,
+        -168.44788,
+        -8.016836
+      ],
+      "approach_ctrl2": [
+        40.477688,
+        15.45049,
+        -149.12885
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.500011,
+        -0.86601907
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.4706094,
+      "recon_angle_accum": 9.250577,
+      "recon_start_radius": 77.08782,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 52167,
+      "kind": "Striker",
+      "pos": [
+        -87.45555,
+        18.449015,
+        -14.984873
+      ],
+      "vel": [
+        -3.649519,
+        -0.87929744,
+        25.919088
+      ],
+      "radius": 0.5,
+      "speed": 0.41338855,
+      "value": 100,
+      "spin_yaw": 57.685673,
+      "weave_time": 33.00419,
+      "weave_phase_h": 1.0555283,
+      "weave_phase_v": 5.9547467,
+      "weave_freq_h": 0.44289285,
+      "weave_freq_v": 0.49489188,
+      "weave_amp_h": 0.6528424,
+      "weave_amp_v": 0.28499633,
+      "hp": 2,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spiral",
+      "approach_progress": 0.6133418,
+      "approach_duration": 9.386617,
+      "approach_start": [
+        106.19809,
+        173.45541,
+        -351.52734
+      ],
+      "approach_entry": [
+        -4.303286,
+        20.47303,
+        -31.85
+      ],
+      "approach_ctrl1": [
+        69.732635,
+        122.97122,
+        -246.0338
+      ],
+      "approach_ctrl2": [
+        32.162167,
+        70.957214,
+        -137.34352
+      ],
+      "approach_spiral_turns": -0.9815016,
+      "approach_spiral_radius": 52.73088,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.500011,
+        -0.86601907
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 2.2488458,
+      "recon_angle_accum": 8.0816,
+      "recon_start_radius": 120.088776,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 52170,
+      "kind": "Scout",
+      "pos": [
+        -13.699331,
+        16.152042,
+        18.540552
+      ],
+      "vel": [
+        0.7936979,
+        -0.70734674,
+        -1.1075077
+      ],
+      "radius": 0.4,
+      "speed": 0.59359294,
+      "value": 150,
+      "spin_yaw": 0.4668275,
+      "weave_time": 16.319506,
+      "weave_phase_h": 3.0440006,
+      "weave_phase_v": 1.6805573,
+      "weave_freq_h": 0.5519723,
+      "weave_freq_v": 0.6880547,
+      "weave_amp_h": 0.86405146,
+      "weave_amp_v": 0.36923558,
+      "hp": 1,
+      "flight_phase": "InsideDome",
+      "approach_style": "Spiral",
+      "approach_progress": 0.7199285,
+      "approach_duration": 6.93416,
+      "approach_start": [
+        106.1642,
+        177.02191,
+        -363.48407
+      ],
+      "approach_entry": [
+        26.390251,
+        9.73297,
+        -33.231613
+      ],
+      "approach_ctrl1": [
+        4.8968053,
+        -199.3628,
+        1.6999582
+      ],
+      "approach_ctrl2": [
+        112.42246,
+        12.646297,
+        -124.78017
+      ],
+      "approach_spiral_turns": 0.9841188,
+      "approach_spiral_radius": 23.175709,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.4803658,
+      "recon_angle_accum": 9.310505,
+      "recon_start_radius": 81.18842,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 52173,
+      "kind": "Striker",
+      "pos": [
+        -70.225174,
+        26.469696,
+        -25.738731
+      ],
+      "vel": [
+        -6.3585467,
+        1.4019436,
+        26.00778
+      ],
+      "radius": 0.5,
+      "speed": 0.40352726,
+      "value": 100,
+      "spin_yaw": 48.516926,
+      "weave_time": 28.319921,
+      "weave_phase_h": 2.2340446,
+      "weave_phase_v": 1.0156803,
+      "weave_freq_h": 0.38624665,
+      "weave_freq_v": 0.48011094,
+      "weave_amp_h": 0.5726216,
+      "weave_amp_v": 0.24312745,
+      "hp": 2,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spline",
+      "approach_progress": 0.6025752,
+      "approach_duration": 9.251669,
+      "approach_start": [
+        107.37111,
+        177.01106,
+        -344.21863
+      ],
+      "approach_entry": [
+        -5.8402896,
+        11.050171,
+        -41.253872
+      ],
+      "approach_ctrl1": [
+        165.44545,
+        144.38393,
+        -192.08873
+      ],
+      "approach_ctrl2": [
+        -36.800785,
+        80.89998,
+        -136.69083
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.3643906,
+      "recon_angle_accum": 7.6210165,
+      "recon_start_radius": 119.5083,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 52178,
+      "kind": "Scout",
+      "pos": [
+        -90.47198,
+        22.629978,
+        63.672825
+      ],
+      "vel": [
+        -16.72383,
+        -0.9344837,
+        -25.053755
+      ],
+      "radius": 0.4,
+      "speed": 0.65734017,
+      "value": 150,
+      "spin_yaw": 3.659257,
+      "weave_time": 14.919779,
+      "weave_phase_h": 4.7612724,
+      "weave_phase_v": 1.4557902,
+      "weave_freq_h": 0.6090312,
+      "weave_freq_v": 0.49325773,
+      "weave_amp_h": 0.6830229,
+      "weave_amp_v": 0.32469398,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spiral",
+      "approach_progress": 0.6078929,
+      "approach_duration": 8.107718,
+      "approach_start": [
+        108.53392,
+        182.15927,
+        -363.24017
+      ],
+      "approach_entry": [
+        27.31432,
+        20.300085,
+        -17.422937
+      ],
+      "approach_ctrl1": [
+        81.731445,
+        128.74574,
+        -249.12047
+      ],
+      "approach_ctrl2": [
+        54.116787,
+        73.713615,
+        -131.54262
+      ],
+      "approach_spiral_turns": -0.96652466,
+      "approach_spiral_radius": 58.23227,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 2.0351834,
+      "recon_angle_accum": 3.8869631,
+      "recon_start_radius": 119.92987,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 52179,
+      "kind": "Striker",
+      "pos": [
+        -77.10701,
+        22.461143,
+        3.2585673
+      ],
+      "vel": [
+        -0.46216714,
+        -0.8628378,
+        -26.147463
+      ],
+      "radius": 0.5,
+      "speed": 0.41309872,
+      "value": 100,
+      "spin_yaw": 32.535286,
+      "weave_time": 13.159684,
+      "weave_phase_h": 5.7207413,
+      "weave_phase_v": 1.7111915,
+      "weave_freq_h": 0.4605084,
+      "weave_freq_v": 0.46224365,
+      "weave_amp_h": 0.6003616,
+      "weave_amp_v": 0.2530937,
+      "hp": 2,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spline",
+      "approach_progress": 0.68454796,
+      "approach_duration": 11.313714,
+      "approach_start": [
+        117.914894,
+        179.8428,
+        -346.96698
+      ],
+      "approach_entry": [
+        12.32982,
+        23.697844,
+        -23.318953
+      ],
+      "approach_ctrl1": [
+        33.715374,
+        -117.4223,
+        -204.39034
+      ],
+      "approach_ctrl2": [
+        12.262928,
+        -2.8352475,
+        -109.39826
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.9186208,
+      "recon_angle_accum": 4.471076,
+      "recon_start_radius": 71.719345,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 52180,
+      "kind": "Scout",
+      "pos": [
+        -96.405426,
+        20.075603,
+        48.357388
+      ],
+      "vel": [
+        -12.536667,
+        0.22620212,
+        -27.467255
+      ],
+      "radius": 0.4,
+      "speed": 0.6041071,
+      "value": 150,
+      "spin_yaw": 5.8704195,
+      "weave_time": 15.119806,
+      "weave_phase_h": 2.682051,
+      "weave_phase_v": 5.8417134,
+      "weave_freq_h": 0.45190278,
+      "weave_freq_v": 0.3496952,
+      "weave_amp_h": 0.6381337,
+      "weave_amp_v": 0.33916196,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spline",
+      "approach_progress": 0.5952377,
+      "approach_duration": 7.7424192,
+      "approach_start": [
+        108.73027,
+        178.7757,
+        -351.6188
+      ],
+      "approach_entry": [
+        1.0655324,
+        20.302774,
+        -32.376488
+      ],
+      "approach_ctrl1": [
+        -35.571392,
+        140.57986,
+        -271.61078
+      ],
+      "approach_ctrl2": [
+        77.11276,
+        77.07598,
+        -100.12835
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 2.2211976,
+      "recon_angle_accum": 3.9921494,
+      "recon_start_radius": 121.96189,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 52183,
+      "kind": "Scout",
+      "pos": [
+        6.1966667,
+        9.418192,
+        -18.44494
+      ],
+      "vel": [
+        -1.8577267,
+        -0.24795106,
+        1.0697899
+      ],
+      "radius": 0.4,
+      "speed": 0.655587,
+      "value": 150,
+      "spin_yaw": 1.1634285,
+      "weave_time": 30.95905,
+      "weave_phase_h": 5.314677,
+      "weave_phase_v": 0.41136903,
+      "weave_freq_h": 0.58223736,
+      "weave_freq_v": 0.5777919,
+      "weave_amp_h": 0.62511116,
+      "weave_amp_v": 0.22619282,
+      "hp": 1,
+      "flight_phase": "InsideDome",
+      "approach_style": "Spiral",
+      "approach_progress": 1.0,
+      "approach_duration": 8.905896,
+      "approach_start": [
+        105.320305,
+        175.95421,
+        -365.62473
+      ],
+      "approach_entry": [
+        7.2365274,
+        18.748363,
+        -33.773914
+      ],
+      "approach_ctrl1": [
+        90.40055,
+        -124.65911,
+        -217.27814
+      ],
+      "approach_ctrl2": [
+        51.242874,
+        5.791438,
+        -91.67292
+      ],
+      "approach_spiral_turns": 1.1757575,
+      "approach_spiral_radius": 34.51478,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 0.0,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 52184,
+      "kind": "Scout",
+      "pos": [
+        1.0757372,
+        10.76948,
+        -9.329211
+      ],
+      "vel": [
+        3.0320354,
+        -1.9526014,
+        0.5085188
+      ],
+      "radius": 0.4,
+      "speed": 0.6411287,
+      "value": 150,
+      "spin_yaw": 6.248506,
+      "weave_time": 33.119015,
+      "weave_phase_h": 5.9519267,
+      "weave_phase_v": 1.1018705,
+      "weave_freq_h": 0.631761,
+      "weave_freq_v": 0.6239181,
+      "weave_amp_h": 0.7104068,
+      "weave_amp_v": 0.28092077,
+      "hp": 1,
+      "flight_phase": "InsideDome",
+      "approach_style": "Direct",
+      "approach_progress": 1.0,
+      "approach_duration": 7.777277,
+      "approach_start": [
+        114.00276,
+        180.44682,
+        -367.02777
+      ],
+      "approach_entry": [
+        -5.3174553,
+        25.793808,
+        -20.542673
+      ],
+      "approach_ctrl1": [
+        82.71671,
+        132.85567,
+        -239.23236
+      ],
+      "approach_ctrl2": [
+        35.23497,
+        81.93805,
+        -109.36698
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 0.0,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 52185,
+      "kind": "Scout",
+      "pos": [
+        -3.7207263,
+        12.948484,
+        -15.026749
+      ],
+      "vel": [
+        0.8121839,
+        -2.002533,
+        0.39981788
+      ],
+      "radius": 0.4,
+      "speed": 0.6649759,
+      "value": 150,
+      "spin_yaw": 3.3831801,
+      "weave_time": 29.759197,
+      "weave_phase_h": 4.9148293,
+      "weave_phase_v": 0.7622353,
+      "weave_freq_h": 0.45287144,
+      "weave_freq_v": 0.33326033,
+      "weave_amp_h": 0.759608,
+      "weave_amp_v": 0.26998568,
+      "hp": 1,
+      "flight_phase": "InsideDome",
+      "approach_style": "Spiral",
+      "approach_progress": 1.0,
+      "approach_duration": 9.559001,
+      "approach_start": [
+        103.47876,
+        172.16887,
+        -346.4677
+      ],
+      "approach_entry": [
+        -9.904062,
+        21.739178,
+        -28.431475
+      ],
+      "approach_ctrl1": [
+        -97.387245,
+        -160.46057,
+        -198.44226
+      ],
+      "approach_ctrl2": [
+        -55.870262,
+        5.0100613,
+        -86.50005
+      ],
+      "approach_spiral_turns": -0.83715,
+      "approach_spiral_radius": 24.793486,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 0.0,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 52186,
+      "kind": "Striker",
+      "pos": [
+        24.54442,
+        8.093157,
+        -19.45411
+      ],
+      "vel": [
+        -1.1071812,
+        0.26810423,
+        0.22364417
+      ],
+      "radius": 0.5,
+      "speed": 0.36025992,
+      "value": 100,
+      "spin_yaw": 28.201202,
+      "weave_time": 32.878986,
+      "weave_phase_h": 0.7262309,
+      "weave_phase_v": 2.1781087,
+      "weave_freq_h": 0.32407513,
+      "weave_freq_v": 0.3182518,
+      "weave_amp_h": 0.4524726,
+      "weave_amp_v": 0.17503576,
+      "hp": 1,
+      "flight_phase": "InsideDome",
+      "approach_style": "Direct",
+      "approach_progress": 1.0,
+      "approach_duration": 7.9337726,
+      "approach_start": [
+        110.71943,
+        179.6327,
+        -359.43872
+      ],
+      "approach_entry": [
+        34.201336,
+        9.670448,
+        -25.17787
+      ],
+      "approach_ctrl1": [
+        67.21886,
+        122.03124,
+        -245.3161
+      ],
+      "approach_ctrl2": [
+        43.07531,
+        59.149464,
+        -120.68326
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 0.0,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 52187,
+      "kind": "Scout",
+      "pos": [
+        0.78155017,
+        14.286553,
+        107.09364
+      ],
+      "vel": [
+        -30.263184,
+        0.20480056,
+        -1.4758493
+      ],
+      "radius": 0.4,
+      "speed": 0.680337,
+      "value": 150,
+      "spin_yaw": 0.42699683,
+      "weave_time": 12.40012,
+      "weave_phase_h": 2.0777714,
+      "weave_phase_v": 3.2431355,
+      "weave_freq_h": 0.51702976,
+      "weave_freq_v": 0.44220167,
+      "weave_amp_h": 0.79806954,
+      "weave_amp_v": 0.37387604,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spiral",
+      "approach_progress": 0.6076797,
+      "approach_duration": 9.267232,
+      "approach_start": [
+        103.80329,
+        166.79315,
+        -366.1398
+      ],
+      "approach_entry": [
+        -15.270895,
+        12.091536,
+        -38.023045
+      ],
+      "approach_ctrl1": [
+        -32.425667,
+        -123.28932,
+        -216.868
+      ],
+      "approach_ctrl2": [
+        -19.545078,
+        4.965721,
+        -116.26706
+      ],
+      "approach_spiral_turns": 1.2781675,
+      "approach_spiral_radius": 42.33747,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.8409207,
+      "recon_angle_accum": 3.2845178,
+      "recon_start_radius": 119.06812,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 52189,
+      "kind": "Scout",
+      "pos": [
+        -67.23731,
+        32.238903,
+        90.644554
+      ],
+      "vel": [
+        -23.3825,
+        -0.434233,
+        -19.173462
+      ],
+      "radius": 0.4,
+      "speed": 0.5578402,
+      "value": 150,
+      "spin_yaw": 2.5716212,
+      "weave_time": 12.83967,
+      "weave_phase_h": 1.0483328,
+      "weave_phase_v": 0.7041627,
+      "weave_freq_h": 0.6360066,
+      "weave_freq_v": 0.55514157,
+      "weave_amp_h": 0.6631113,
+      "weave_amp_v": 0.28819323,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Direct",
+      "approach_progress": 0.617349,
+      "approach_duration": 7.982896,
+      "approach_start": [
+        107.90705,
+        167.82303,
+        -354.98505
+      ],
+      "approach_entry": [
+        29.200584,
+        11.445359,
+        -29.364527
+      ],
+      "approach_ctrl1": [
+        86.47557,
+        112.90217,
+        -239.63019
+      ],
+      "approach_ctrl2": [
+        61.15957,
+        67.83645,
+        -112.08654
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 2.2156024,
+      "recon_angle_accum": 3.3077943,
+      "recon_start_radius": 118.420746,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 52190,
+      "kind": "Scout",
+      "pos": [
+        8.474182,
+        9.654044,
+        -23.2311
+      ],
+      "vel": [
+        -1.3517903,
+        -1.2707515,
+        1.2380509
+      ],
+      "radius": 0.4,
+      "speed": 0.6913474,
+      "value": 150,
+      "spin_yaw": 3.2129793,
+      "weave_time": 25.559214,
+      "weave_phase_h": 4.8588557,
+      "weave_phase_v": 4.134879,
+      "weave_freq_h": 0.6134675,
+      "weave_freq_v": 0.6240419,
+      "weave_amp_h": 0.72888476,
+      "weave_amp_v": 0.39580032,
+      "hp": 1,
+      "flight_phase": "InsideDome",
+      "approach_style": "Spiral",
+      "approach_progress": 1.0,
+      "approach_duration": 8.161086,
+      "approach_start": [
+        103.40612,
+        167.96567,
+        -345.23196
+      ],
+      "approach_entry": [
+        16.257898,
+        13.24564,
+        -36.679993
+      ],
+      "approach_ctrl1": [
+        74.6472,
+        116.90805,
+        -243.4098
+      ],
+      "approach_ctrl2": [
+        45.01681,
+        64.303246,
+        -138.50214
+      ],
+      "approach_spiral_turns": 1.3203187,
+      "approach_spiral_radius": 46.07795,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 0.0,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 52191,
+      "kind": "Scout",
+      "pos": [
+        46.88987,
+        105.35018,
+        -652.7112
+      ],
+      "vel": [
+        12.390881,
+        14.3313,
+        -108.355
+      ],
+      "radius": 0.4,
+      "speed": 0.6631549,
+      "value": 150,
+      "spin_yaw": 4.8878655,
+      "weave_time": 0.0,
+      "weave_phase_h": 6.0042143,
+      "weave_phase_v": 5.520191,
+      "weave_freq_h": 0.514552,
+      "weave_freq_v": 0.5700741,
+      "weave_amp_h": 0.79811835,
+      "weave_amp_v": 0.28678608,
+      "hp": 1,
+      "flight_phase": "Retreating",
+      "approach_style": "Direct",
+      "approach_progress": 0.62130827,
+      "approach_duration": 9.683908,
+      "approach_start": [
+        114.17348,
+        184.16013,
+        -346.58395
+      ],
+      "approach_entry": [
+        -15.339545,
+        12.923569,
+        -37.341503
+      ],
+      "approach_ctrl1": [
+        -100.148285,
+        -163.55707,
+        -211.37646
+      ],
+      "approach_ctrl2": [
+        -58.903313,
+        2.2050133,
+        -100.7101
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.112580866,
+        0.13017488,
+        -0.98507875
+      ],
+      "retreat_time": 7.839675,
+      "recon_turns_total": 0.0,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 52192,
+      "kind": "Striker",
+      "pos": [
+        -75.49088,
+        25.837824,
+        -22.708916
+      ],
+      "vel": [
+        -7.684492,
+        0.0077416785,
+        24.830223
+      ],
+      "radius": 0.5,
+      "speed": 0.40178698,
+      "value": 100,
+      "spin_yaw": 23.51241,
+      "weave_time": 7.319721,
+      "weave_phase_h": 3.8301547,
+      "weave_phase_v": 5.906687,
+      "weave_freq_h": 0.45811462,
+      "weave_freq_v": 0.57532614,
+      "weave_amp_h": 0.6520721,
+      "weave_amp_v": 0.34062132,
+      "hp": 2,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spline",
+      "approach_progress": 0.7128171,
+      "approach_duration": 9.607823,
+      "approach_start": [
+        116.76913,
+        181.0711,
+        -356.6913
+      ],
+      "approach_entry": [
+        31.337988,
+        16.32959,
+        -20.292686
+      ],
+      "approach_ctrl1": [
+        -2.52458,
+        -194.99306,
+        24.291452
+      ],
+      "approach_ctrl2": [
+        158.4491,
+        12.518302,
+        -70.42007
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 0.9954868,
+      "recon_angle_accum": 2.3945906,
+      "recon_start_radius": 77.93199,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 52193,
+      "kind": "Striker",
+      "pos": [
+        25.659811,
+        14.686703,
+        -19.289213
+      ],
+      "vel": [
+        -0.089771666,
+        -0.5613098,
+        1.4009806
+      ],
+      "radius": 0.5,
+      "speed": 0.37381914,
+      "value": 100,
+      "spin_yaw": 19.729448,
+      "weave_time": 16.080257,
+      "weave_phase_h": 2.494967,
+      "weave_phase_v": 1.7532349,
+      "weave_freq_h": 0.40949547,
+      "weave_freq_v": 0.3892023,
+      "weave_amp_h": 0.5985485,
+      "weave_amp_v": 0.30746216,
+      "hp": 2,
+      "flight_phase": "InsideDome",
+      "approach_style": "Spline",
+      "approach_progress": 1.0,
+      "approach_duration": 9.9457445,
+      "approach_start": [
+        94.24642,
+        176.93993,
+        -365.89532
+      ],
+      "approach_entry": [
+        28.323269,
+        15.8194685,
+        -25.10919
+      ],
+      "approach_ctrl1": [
+        -10.091461,
+        -156.24155,
+        22.555458
+      ],
+      "approach_ctrl2": [
+        130.9064,
+        13.746691,
+        -98.38538
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": {
+        "InsideDome": 25.585144
+      },
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 0.0,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 52194,
+      "kind": "Scout",
+      "pos": [
+        72.43098,
+        31.19604,
+        80.82276
+      ],
+      "vel": [
+        -23.391266,
+        -0.33215314,
+        19.15817
+      ],
+      "radius": 0.4,
+      "speed": 0.61940354,
+      "value": 150,
+      "spin_yaw": 5.707733,
+      "weave_time": 8.319737,
+      "weave_phase_h": 3.2576056,
+      "weave_phase_v": 4.615904,
+      "weave_freq_h": 0.5213694,
+      "weave_freq_v": 0.65799814,
+      "weave_amp_h": 0.7817792,
+      "weave_amp_v": 0.30376115,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spiral",
+      "approach_progress": 0.5965482,
+      "approach_duration": 8.798275,
+      "approach_start": [
+        111.62702,
+        171.60698,
+        -356.06665
+      ],
+      "approach_entry": [
+        -4.211809,
+        25.659573,
+        -21.186907
+      ],
+      "approach_ctrl1": [
+        73.4002,
+        123.44433,
+        -245.55632
+      ],
+      "approach_ctrl2": [
+        34.015003,
+        73.82221,
+        -131.69722
+      ],
+      "approach_spiral_turns": 0.8998701,
+      "approach_spiral_radius": 61.786514,
+      "retreat_plan": "AfterRecon",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.0740713,
+      "recon_angle_accum": 2.322768,
+      "recon_start_radius": 120.53882,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 52195,
+      "kind": "Scout",
+      "pos": [
+        334.823,
+        -398.63126,
+        -604.496
+      ],
+      "vel": [
+        50.20324,
+        -51.117447,
+        -83.46642
+      ],
+      "radius": 0.4,
+      "speed": 0.59810877,
+      "value": 150,
+      "spin_yaw": 4.50251,
+      "weave_time": 0.0,
+      "weave_phase_h": 4.9411206,
+      "weave_phase_v": 2.218673,
+      "weave_freq_h": 0.6678214,
+      "weave_freq_v": 0.55561686,
+      "weave_amp_h": 0.7256497,
+      "weave_amp_v": 0.29356298,
+      "hp": 1,
+      "flight_phase": "Retreating",
+      "approach_style": "Spiral",
+      "approach_progress": 0.5365379,
+      "approach_duration": 7.1570497,
+      "approach_start": [
+        117.69209,
+        180.26082,
+        -345.46844
+      ],
+      "approach_entry": [
+        -8.543969,
+        13.6865635,
+        -38.84115
+      ],
+      "approach_ctrl1": [
+        12.502641,
+        -165.43852,
+        -1.3998749
+      ],
+      "approach_ctrl2": [
+        -16.813702,
+        15.734436,
+        -155.54498
+      ],
+      "approach_spiral_turns": 0.91414976,
+      "approach_spiral_radius": 16.936773,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.45639223,
+        -0.46466774,
+        -0.7588083
+      ],
+      "retreat_time": 9.200091,
+      "recon_turns_total": 2.190368,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 52196,
+      "kind": "Scout",
+      "pos": [
+        -102.73377,
+        17.96126,
+        59.028976
+      ],
+      "vel": [
+        16.40177,
+        -1.6660697,
+        25.40348
+      ],
+      "radius": 0.4,
+      "speed": 0.6980368,
+      "value": 150,
+      "spin_yaw": 1.2731467,
+      "weave_time": 9.119751,
+      "weave_phase_h": 0.7054001,
+      "weave_phase_v": 1.8874474,
+      "weave_freq_h": 0.6777016,
+      "weave_freq_v": 0.72139084,
+      "weave_amp_h": 0.8119955,
+      "weave_amp_v": 0.36531705,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spiral",
+      "approach_progress": 0.6137462,
+      "approach_duration": 6.466148,
+      "approach_start": [
+        104.372765,
+        178.1875,
+        -357.67102
+      ],
+      "approach_entry": [
+        3.4967995,
+        18.2119,
+        -35.03922
+      ],
+      "approach_ctrl1": [
+        71.083694,
+        125.395546,
+        -251.20251
+      ],
+      "approach_ctrl2": [
+        36.78587,
+        71.003845,
+        -141.5077
+      ],
+      "approach_spiral_turns": -0.9819111,
+      "approach_spiral_radius": 67.61752,
+      "retreat_plan": "AfterRecon",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.7146525,
+      "recon_angle_accum": 2.5352604,
+      "recon_start_radius": 121.666534,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 52197,
+      "kind": "Scout",
+      "pos": [
+        9.513026,
+        15.0388,
+        -15.717739
+      ],
+      "vel": [
+        0.75752765,
+        -2.5081713,
+        0.3945225
+      ],
+      "radius": 0.4,
+      "speed": 0.5827503,
+      "value": 150,
+      "spin_yaw": 3.898601,
+      "weave_time": 20.759161,
+      "weave_phase_h": 3.649255,
+      "weave_phase_v": 0.027940098,
+      "weave_freq_h": 0.62733835,
+      "weave_freq_v": 0.46810547,
+      "weave_amp_h": 0.84691083,
+      "weave_amp_v": 0.45063195,
+      "hp": 1,
+      "flight_phase": "InsideDome",
+      "approach_style": "Spline",
+      "approach_progress": 1.0,
+      "approach_duration": 7.444239,
+      "approach_start": [
+        93.385544,
+        178.28088,
+        -341.494
+      ],
+      "approach_entry": [
+        13.667741,
+        23.983818,
+        -21.833845
+      ],
+      "approach_ctrl1": [
+        -23.284859,
+        172.43895,
+        -232.64323
+      ],
+      "approach_ctrl2": [
+        -45.077152,
+        85.648544,
+        -122.643906
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 0.0,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 52198,
+      "kind": "Scout",
+      "pos": [
+        -120.17286,
+        27.879969,
+        11.0401745
+      ],
+      "vel": [
+        3.7909255,
+        0.7817832,
+        29.897148
+      ],
+      "radius": 0.4,
+      "speed": 0.6238047,
+      "value": 150,
+      "spin_yaw": 4.5888567,
+      "weave_time": 7.079682,
+      "weave_phase_h": 6.099552,
+      "weave_phase_v": 5.930394,
+      "weave_freq_h": 0.6677832,
+      "weave_freq_v": 0.74181175,
+      "weave_amp_h": 0.6819352,
+      "weave_amp_v": 0.31689465,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spiral",
+      "approach_progress": 0.59729135,
+      "approach_duration": 6.751583,
+      "approach_start": [
+        118.7297,
+        174.85014,
+        -351.56772
+      ],
+      "approach_entry": [
+        17.095451,
+        24.185326,
+        -18.662683
+      ],
+      "approach_ctrl1": [
+        85.19039,
+        125.130745,
+        -241.70905
+      ],
+      "approach_ctrl2": [
+        50.63475,
+        73.90472,
+        -128.52133
+      ],
+      "approach_spiral_turns": -1.244592,
+      "approach_spiral_radius": 56.962013,
+      "retreat_plan": "AfterRecon",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.3850659,
+      "recon_angle_accum": 1.8658462,
+      "recon_start_radius": 121.761536,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 52199,
+      "kind": "Scout",
+      "pos": [
+        -2.7863235,
+        23.954618,
+        81.15672
+      ],
+      "vel": [
+        -30.044561,
+        -0.8438742,
+        -1.333092
+      ],
+      "radius": 0.4,
+      "speed": 0.5614637,
+      "value": 150,
+      "spin_yaw": 5.9901958,
+      "weave_time": 6.5195203,
+      "weave_phase_h": 3.0737875,
+      "weave_phase_v": 2.7333577,
+      "weave_freq_h": 0.5304999,
+      "weave_freq_v": 0.6043581,
+      "weave_amp_h": 0.9099284,
+      "weave_amp_v": 0.47794032,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Direct",
+      "approach_progress": 0.71917474,
+      "approach_duration": 6.8535814,
+      "approach_start": [
+        114.16899,
+        171.00513,
+        -343.9296
+      ],
+      "approach_entry": [
+        27.04072,
+        14.97184,
+        -27.627026
+      ],
+      "approach_ctrl1": [
+        -1.5617385,
+        -170.43509,
+        -11.58861
+      ],
+      "approach_ctrl2": [
+        114.24477,
+        7.955602,
+        -124.392136
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "AfterRecon",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 2.2247596,
+      "recon_angle_accum": 2.4404068,
+      "recon_start_radius": 77.419975,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 52200,
+      "kind": "Scout",
+      "pos": [
+        101.11974,
+        15.844705,
+        52.63975
+      ],
+      "vel": [
+        -13.153207,
+        -3.1293468,
+        26.74281
+      ],
+      "radius": 0.4,
+      "speed": 0.617609,
+      "value": 150,
+      "spin_yaw": 6.137825,
+      "weave_time": 4.7208,
+      "weave_phase_h": 3.951955,
+      "weave_phase_v": 4.498135,
+      "weave_freq_h": 0.5980415,
+      "weave_freq_v": 0.65532035,
+      "weave_amp_h": 0.7866194,
+      "weave_amp_v": 0.3656195,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spiral",
+      "approach_progress": 0.6345271,
+      "approach_duration": 5.8472004,
+      "approach_start": [
+        115.57112,
+        173.38127,
+        -341.96603
+      ],
+      "approach_entry": [
+        31.983843,
+        12.167527,
+        -25.526896
+      ],
+      "approach_ctrl1": [
+        87.98732,
+        120.180725,
+        -237.5411
+      ],
+      "approach_ctrl2": [
+        59.567642,
+        65.36806,
+        -129.95181
+      ],
+      "approach_spiral_turns": -1.4614029,
+      "approach_spiral_radius": 37.31537,
+      "retreat_plan": "AfterRecon",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.3356874,
+      "recon_angle_accum": 1.4637989,
+      "recon_start_radius": 120.39202,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 52201,
+      "kind": "Striker",
+      "pos": [
+        133.98462,
+        -26.451433,
+        -81.33973
+      ],
+      "vel": [
+        -44.02013,
+        5.5806437,
+        62.59316
+      ],
+      "radius": 0.5,
+      "speed": 0.37962607,
+      "value": 100,
+      "spin_yaw": 7.072571,
+      "weave_time": 0.0,
+      "weave_phase_h": 5.7329082,
+      "weave_phase_v": 0.34871548,
+      "weave_freq_h": 0.3568233,
+      "weave_freq_v": 0.41971985,
+      "weave_amp_h": 0.67827785,
+      "weave_amp_v": 0.2917066,
+      "hp": 2,
+      "flight_phase": "DeepApproach",
+      "approach_style": "Spline",
+      "approach_progress": 0.5103982,
+      "approach_duration": 10.408806,
+      "approach_start": [
+        113.68949,
+        173.73979,
+        -348.74667
+      ],
+      "approach_entry": [
+        31.934782,
+        12.900756,
+        -24.723545
+      ],
+      "approach_ctrl1": [
+        218.99457,
+        -133.16965,
+        -82.271126
+      ],
+      "approach_ctrl2": [
+        111.72524,
+        -0.010249138,
+        -45.629242
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.7729266,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 52202,
+      "kind": "Scout",
+      "pos": [
+        7.0728846,
+        50.859035,
+        -85.35593
+      ],
+      "vel": [
+        -32.608604,
+        -1.5031183,
+        21.517273
+      ],
+      "radius": 0.4,
+      "speed": 0.57444453,
+      "value": 150,
+      "spin_yaw": 0.112508655,
+      "weave_time": 0.47972056,
+      "weave_phase_h": 0.043020748,
+      "weave_phase_v": 4.116582,
+      "weave_freq_h": 0.6700336,
+      "weave_freq_v": 0.68927383,
+      "weave_amp_h": 0.6413592,
+      "weave_amp_v": 0.34891242,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spiral",
+      "approach_progress": 0.6236179,
+      "approach_duration": 7.288249,
+      "approach_start": [
+        103.48545,
+        174.8989,
+        -350.3452
+      ],
+      "approach_entry": [
+        23.271032,
+        22.067373,
+        -18.189827
+      ],
+      "approach_ctrl1": [
+        77.014694,
+        124.464485,
+        -240.73392
+      ],
+      "approach_ctrl2": [
+        49.741787,
+        72.50177,
+        -127.8011
+      ],
+      "approach_spiral_turns": 1.2128756,
+      "approach_spiral_radius": 62.25891,
+      "retreat_plan": "AfterRecon",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.6222275,
+      "recon_angle_accum": 0.12764074,
+      "recon_start_radius": 118.46805,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 52203,
+      "kind": "Scout",
+      "pos": [
+        16.933754,
+        98.349884,
+        -222.08743
+      ],
+      "vel": [
+        -6.3051734,
+        -133.36194,
+        87.02777
+      ],
+      "radius": 0.4,
+      "speed": 0.6052944,
+      "value": 150,
+      "spin_yaw": 3.9301064,
+      "weave_time": 0.0,
+      "weave_phase_h": 2.5173724,
+      "weave_phase_v": 5.3445797,
+      "weave_freq_h": 0.62807655,
+      "weave_freq_v": 0.48338005,
+      "weave_amp_h": 0.63051105,
+      "weave_amp_v": 0.26441672,
+      "hp": 1,
+      "flight_phase": "DeepApproach",
+      "approach_style": "Spiral",
+      "approach_progress": 0.45232245,
+      "approach_duration": 7.6395273,
+      "approach_start": [
+        101.67559,
+        183.0121,
+        -347.806
+      ],
+      "approach_entry": [
+        -12.315941,
+        19.073488,
+        -31.815989
+      ],
+      "approach_ctrl1": [
+        64.05838,
+        128.91235,
+        -243.52928
+      ],
+      "approach_ctrl2": [
+        25.301264,
+        73.173225,
+        -136.09268
+      ],
+      "approach_spiral_turns": -0.9910243,
+      "approach_spiral_radius": 52.366802,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 0.0,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": -1.0
+    }
+  ],
+  "enemies_spawned_total": 56,
+  "paused": false,
+  "enemy_options": {
+    "show_turret_lines": false,
+    "show_scout_trajectory": true,
+    "show_striker_trajectory": true,
+    "show_heavy_trajectory": true,
+    "use_spawn_origins": true,
+    "spawn_origins": [
+      [
+        106.564896,
+        175.51254,
+        -354.6385
+      ]
+    ],
+    "toxic_trails_enabled": true,
+    "toxic_trails_max_emitters": 3,
+    "striker_trails_enabled": true,
+    "striker_trails_max_emitters": 3,
+    "scout_enabled": true,
+    "use_scout_mesh": true,
+    "scout_mesh_mh": true,
+    "scout_mesh_scale": 2.35,
+    "striker_enabled": true,
+    "use_striker_mesh": true,
+    "striker_mesh_mh": true,
+    "striker_mesh_scale": 2.25,
+    "heavy_enabled": true,
+    "use_heavy_mesh": true,
+    "heavy_mesh_mh": true,
+    "heavy_mesh_scale": 2.3
+  },
+  "haptics_options": {
+    "enabled": true,
+    "bluetooth_enabled": true,
+    "intensity_pct": 75.0,
+    "rumble_enabled": false,
+    "rumble_laser": false,
+    "rumble_hit": true,
+    "rumble_barrier": true,
+    "rumble_lock": true,
+    "lightbar_enabled": false,
+    "r2_fire_enabled": false
+  },
+  "show_universe": true,
+  "universe_twinkle": true,
+  "universe_stars": [
+    {
+      "dir": [
+        0.83448017,
+        -0.1998482,
+        -0.5135209
+      ],
+      "color": [
+        0.99256194,
+        0.07939182,
+        0.031467326
+      ],
+      "size": 0.002388218,
+      "brightness": 0.90125334,
+      "is_star_shape": false,
+      "twinkle_phase": 3.701261,
+      "twinkle_speed": 1.9624476,
+      "spike_angle": 1.3254831
+    },
+    {
+      "dir": [
+        0.9035003,
+        -0.10760176,
+        0.41486025
+      ],
+      "color": [
+        0.9951932,
+        0.29048327,
+        0.033162743
+      ],
+      "size": 0.0017022241,
+      "brightness": 0.7887135,
+      "is_star_shape": false,
+      "twinkle_phase": 5.879341,
+      "twinkle_speed": 2.7584624,
+      "spike_angle": 1.0207434
+    },
+    {
+      "dir": [
+        0.059883382,
+        -0.3687631,
+        -0.92759246
+      ],
+      "color": [
+        0.8948159,
+        0.07034361,
+        0.0616429
+      ],
+      "size": 0.0015091746,
+      "brightness": 0.839139,
+      "is_star_shape": true,
+      "twinkle_phase": 0.51200205,
+      "twinkle_speed": 3.2072124,
+      "spike_angle": 1.162462
+    },
+    {
+      "dir": [
+        -0.72356653,
+        -0.24177599,
+        -0.64652604
+      ],
+      "color": [
+        1.0,
+        0.8237679,
+        0.15728357
+      ],
+      "size": 0.0013226024,
+      "brightness": 0.85657793,
+      "is_star_shape": false,
+      "twinkle_phase": 2.2464943,
+      "twinkle_speed": 1.9881164,
+      "spike_angle": 1.1508279
+    },
+    {
+      "dir": [
+        0.3630905,
+        0.60867834,
+        -0.7054615
+      ],
+      "color": [
+        0.030604167,
+        0.13566232,
+        0.84132075
+      ],
+      "size": 0.0021448096,
+      "brightness": 0.82398576,
+      "is_star_shape": true,
+      "twinkle_phase": 0.50013506,
+      "twinkle_speed": 2.38234,
+      "spike_angle": 1.265782
+    },
+    {
+      "dir": [
+        0.25999948,
+        -0.42720288,
+        0.8659666
+      ],
+      "color": [
+        0.05337605,
+        0.21434762,
+        0.6706657
+      ],
+      "size": 0.0015927813,
+      "brightness": 0.8434419,
+      "is_star_shape": false,
+      "twinkle_phase": 5.848369,
+      "twinkle_speed": 1.562954,
+      "spike_angle": 0.28500116
+    },
+    {
+      "dir": [
+        0.6611293,
+        0.4370377,
+        0.60984105
+      ],
+      "color": [
+        1.0,
+        0.72810185,
+        0.17798845
+      ],
+      "size": 0.0017018444,
+      "brightness": 0.7556374,
+      "is_star_shape": true,
+      "twinkle_phase": 2.4530978,
+      "twinkle_speed": 3.2595253,
+      "spike_angle": 0.1856086
+    },
+    {
+      "dir": [
+        -0.44617227,
+        -0.8565161,
+        -0.25944254
+      ],
+      "color": [
+        0.88535726,
+        0.8619616,
+        1.0
+      ],
+      "size": 0.0027415229,
+      "brightness": 0.7321134,
+      "is_star_shape": true,
+      "twinkle_phase": 5.7291737,
+      "twinkle_speed": 2.9070096,
+      "spike_angle": 1.0718924
+    },
+    {
+      "dir": [
+        -0.8034786,
+        -0.38917863,
+        0.4505132
+      ],
+      "color": [
+        0.98426116,
+        0.9653705,
+        1.0
+      ],
+      "size": 0.0022011674,
+      "brightness": 0.80722076,
+      "is_star_shape": false,
+      "twinkle_phase": 2.060729,
+      "twinkle_speed": 2.166996,
+      "spike_angle": 0.49143824
+    },
+    {
+      "dir": [
+        0.684978,
+        0.16703118,
+        -0.70915854
+      ],
+      "color": [
+        0.06262777,
+        0.1945145,
+        0.8221789
+      ],
+      "size": 0.0017513076,
+      "brightness": 0.8716904,
+      "is_star_shape": false,
+      "twinkle_phase": 0.88715476,
+      "twinkle_speed": 3.0078883,
+      "spike_angle": 0.16802613
+    },
+    {
+      "dir": [
+        -0.1547382,
+        -0.3114827,
+        -0.93756855
+      ],
+      "color": [
+        0.9894596,
+        0.95174706,
+        1.0
+      ],
+      "size": 0.0025134536,
+      "brightness": 0.7002537,
+      "is_star_shape": true,
+      "twinkle_phase": 2.7555876,
+      "twinkle_speed": 1.932483,
+      "spike_angle": 0.011362263
+    },
+    {
+      "dir": [
+        0.7695148,
+        -0.6267446,
+        -0.12263034
+      ],
+      "color": [
+        1.0,
+        0.6937849,
+        0.14662638
+      ],
+      "size": 0.0014750279,
+      "brightness": 0.8144475,
+      "is_star_shape": true,
+      "twinkle_phase": 2.9237304,
+      "twinkle_speed": 1.7510586,
+      "spike_angle": 0.9680857
+    },
+    {
+      "dir": [
+        -0.014136205,
+        -0.8625581,
+        -0.50576043
+      ],
+      "color": [
+        1.0,
+        0.813496,
+        0.15389085
+      ],
+      "size": 0.0018364058,
+      "brightness": 0.88445187,
+      "is_star_shape": false,
+      "twinkle_phase": 3.5494263,
+      "twinkle_speed": 2.0444505,
+      "spike_angle": 0.044250347
+    },
+    {
+      "dir": [
+        0.2969488,
+        -0.16001642,
+        -0.9413906
+      ],
+      "color": [
+        0.97545105,
+        0.95701987,
+        1.0
+      ],
+      "size": 0.0013464232,
+      "brightness": 0.8934221,
+      "is_star_shape": false,
+      "twinkle_phase": 4.651004,
+      "twinkle_speed": 3.5083218,
+      "spike_angle": 0.53260624
+    },
+    {
+      "dir": [
+        0.23325507,
+        0.5513326,
+        0.80101466
+      ],
+      "color": [
+        0.05803936,
+        0.20082027,
+        0.8104089
+      ],
+      "size": 0.0013253145,
+      "brightness": 0.9299487,
+      "is_star_shape": false,
+      "twinkle_phase": 4.821586,
+      "twinkle_speed": 2.0110524,
+      "spike_angle": 0.38523677
+    },
+    {
+      "dir": [
+        0.8939414,
+        -0.24071372,
+        0.3780551
+      ],
+      "color": [
+        1.0,
+        0.77865624,
+        0.1641967
+      ],
+      "size": 0.0016078968,
+      "brightness": 0.90007627,
+      "is_star_shape": false,
+      "twinkle_phase": 0.123918764,
+      "twinkle_speed": 2.0932202,
+      "spike_angle": 0.44379094
+    },
+    {
+      "dir": [
+        -0.70289874,
+        0.13099849,
+        0.69912285
+      ],
+      "color": [
+        1.0,
+        0.8261086,
+        0.19558322
+      ],
+      "size": 0.0017180674,
+      "brightness": 0.97548896,
+      "is_star_shape": true,
+      "twinkle_phase": 4.810617,
+      "twinkle_speed": 3.023643,
+      "spike_angle": 1.012099
+    },
+    {
+      "dir": [
+        -0.760847,
+        -0.120367765,
+        -0.63767034
+      ],
+      "color": [
+        0.97204363,
+        0.95099753,
+        1.0
+      ],
+      "size": 0.0022885886,
+      "brightness": 0.8032834,
+      "is_star_shape": false,
+      "twinkle_phase": 4.796069,
+      "twinkle_speed": 1.1401668,
+      "spike_angle": 0.72885436
+    },
+    {
+      "dir": [
+        0.69577986,
+        0.709283,
+        0.11317232
+      ],
+      "color": [
+        1.0,
+        0.6979974,
+        0.18195948
+      ],
+      "size": 0.0017565372,
+      "brightness": 0.9302851,
+      "is_star_shape": false,
+      "twinkle_phase": 3.1957872,
+      "twinkle_speed": 1.2941363,
+      "spike_angle": 0.57595146
+    },
+    {
+      "dir": [
+        0.63263476,
+        -0.33299637,
+        -0.6992044
+      ],
+      "color": [
+        0.95409584,
+        0.9322238,
+        1.0
+      ],
+      "size": 0.0015093505,
+      "brightness": 0.8298472,
+      "is_star_shape": false,
+      "twinkle_phase": 0.37456772,
+      "twinkle_speed": 1.8862432,
+      "spike_angle": 0.8154926
+    },
+    {
+      "dir": [
+        0.124948084,
+        0.2695129,
+        0.95485646
+      ],
+      "color": [
+        1.0,
+        0.71099454,
+        0.15487689
+      ],
+      "size": 0.0016713975,
+      "brightness": 0.78267145,
+      "is_star_shape": true,
+      "twinkle_phase": 0.68918955,
+      "twinkle_speed": 1.3901465,
+      "spike_angle": 0.6424416
+    },
+    {
+      "dir": [
+        0.7714564,
+        -0.5911171,
+        -0.2354481
+      ],
+      "color": [
+        1.0,
+        0.81258595,
+        0.20408404
+      ],
+      "size": 0.002759545,
+      "brightness": 0.9109807,
+      "is_star_shape": true,
+      "twinkle_phase": 1.8973429,
+      "twinkle_speed": 1.1115497,
+      "spike_angle": 0.8918732
+    },
+    {
+      "dir": [
+        -0.21097669,
+        0.11387384,
+        0.9708355
+      ],
+      "color": [
+        0.95726126,
+        0.05968493,
+        0.05983881
+      ],
+      "size": 0.0017670924,
+      "brightness": 0.8829256,
+      "is_star_shape": false,
+      "twinkle_phase": 3.7871122,
+      "twinkle_speed": 3.2591324,
+      "spike_angle": 0.9624358
+    },
+    {
+      "dir": [
+        -0.43004236,
+        0.82244885,
+        -0.37234616
+      ],
+      "color": [
+        0.89727354,
+        0.87652993,
+        1.0
+      ],
+      "size": 0.002023464,
+      "brightness": 0.7074038,
+      "is_star_shape": false,
+      "twinkle_phase": 3.802069,
+      "twinkle_speed": 2.5216117,
+      "spike_angle": 0.90073603
+    },
+    {
+      "dir": [
+        -0.9255087,
+        -0.3660097,
+        -0.09731702
+      ],
+      "color": [
+        0.9427387,
+        0.94078684,
+        1.0
+      ],
+      "size": 0.0024475604,
+      "brightness": 0.84033513,
+      "is_star_shape": true,
+      "twinkle_phase": 3.9594462,
+      "twinkle_speed": 2.620722,
+      "spike_angle": 1.0320411
+    },
+    {
+      "dir": [
+        0.8041026,
+        0.5936274,
+        0.032026816
+      ],
+      "color": [
+        0.042452957,
+        0.21170157,
+        0.77415895
+      ],
+      "size": 0.001510493,
+      "brightness": 0.6263317,
+      "is_star_shape": false,
+      "twinkle_phase": 4.198458,
+      "twinkle_speed": 1.1624985,
+      "spike_angle": 0.098941855
+    },
+    {
+      "dir": [
+        0.3357721,
+        0.9403645,
+        -0.05451406
+      ],
+      "color": [
+        0.9864682,
+        0.9800765,
+        1.0
+      ],
+      "size": 0.0020985396,
+      "brightness": 0.63643223,
+      "is_star_shape": false,
+      "twinkle_phase": 1.765337,
+      "twinkle_speed": 1.5086447,
+      "spike_angle": 0.039310038
+    },
+    {
+      "dir": [
+        -0.25511813,
+        -0.62072605,
+        0.7413596
+      ],
+      "color": [
+        0.039962802,
+        0.15039061,
+        0.7659827
+      ],
+      "size": 0.0019734185,
+      "brightness": 0.8873259,
+      "is_star_shape": false,
+      "twinkle_phase": 1.3595418,
+      "twinkle_speed": 3.2213368,
+      "spike_angle": 0.4266171
+    },
+    {
+      "dir": [
+        -0.5598148,
+        -0.72866046,
+        -0.39453942
+      ],
+      "color": [
+        1.0,
+        0.7511178,
+        0.1271744
+      ],
+      "size": 0.0015932347,
+      "brightness": 0.7615817,
+      "is_star_shape": false,
+      "twinkle_phase": 2.3727906,
+      "twinkle_speed": 2.716633,
+      "spike_angle": 0.19812302
+    },
+    {
+      "dir": [
+        0.14800832,
+        0.30245686,
+        0.9416015
+      ],
+      "color": [
+        0.035528492,
+        0.18349488,
+        0.7873915
+      ],
+      "size": 0.0015526544,
+      "brightness": 0.8519805,
+      "is_star_shape": true,
+      "twinkle_phase": 5.9924846,
+      "twinkle_speed": 3.5177712,
+      "spike_angle": 0.8001768
+    },
+    {
+      "dir": [
+        -0.39298248,
+        0.5310744,
+        0.75068283
+      ],
+      "color": [
+        1.0,
+        0.7030032,
+        0.17352442
+      ],
+      "size": 0.0018402098,
+      "brightness": 0.7795619,
+      "is_star_shape": false,
+      "twinkle_phase": 3.8196206,
+      "twinkle_speed": 3.059874,
+      "spike_angle": 0.9820935
+    },
+    {
+      "dir": [
+        -0.8002342,
+        -0.5383041,
+        -0.26429886
+      ],
+      "color": [
+        0.9922137,
+        0.9537321,
+        1.0
+      ],
+      "size": 0.0021301378,
+      "brightness": 0.6954044,
+      "is_star_shape": true,
+      "twinkle_phase": 5.784958,
+      "twinkle_speed": 2.745616,
+      "spike_angle": 1.4580016
+    },
+    {
+      "dir": [
+        0.58403236,
+        -0.6816257,
+        -0.4407863
+      ],
+      "color": [
+        0.9096214,
+        0.8877005,
+        1.0
+      ],
+      "size": 0.0015407605,
+      "brightness": 0.753185,
+      "is_star_shape": false,
+      "twinkle_phase": 3.5529454,
+      "twinkle_speed": 3.570135,
+      "spike_angle": 0.27459475
+    },
+    {
+      "dir": [
+        -0.99514085,
+        -0.079030514,
+        -0.05872711
+      ],
+      "color": [
+        1.0,
+        0.7163564,
+        0.20943406
+      ],
+      "size": 0.0016188682,
+      "brightness": 0.83827,
+      "is_star_shape": true,
+      "twinkle_phase": 5.029662,
+      "twinkle_speed": 2.752346,
+      "spike_angle": 1.3219815
+    },
+    {
+      "dir": [
+        0.7785357,
+        -0.105884686,
+        0.6186039
+      ],
+      "color": [
+        0.9512958,
+        0.26181355,
+        0.030368172
+      ],
+      "size": 0.0018316375,
+      "brightness": 0.66713876,
+      "is_star_shape": false,
+      "twinkle_phase": 2.6641622,
+      "twinkle_speed": 2.5659213,
+      "spike_angle": 1.4861683
+    },
+    {
+      "dir": [
+        0.833078,
+        -0.38021386,
+        0.40176916
+      ],
+      "color": [
+        0.9266742,
+        0.25360748,
+        0.026284747
+      ],
+      "size": 0.0019934222,
+      "brightness": 0.8731398,
+      "is_star_shape": false,
+      "twinkle_phase": 2.5312285,
+      "twinkle_speed": 1.906938,
+      "spike_angle": 0.04285971
+    },
+    {
+      "dir": [
+        0.8039033,
+        0.43409002,
+        -0.40657765
+      ],
+      "color": [
+        0.8818005,
+        0.8519794,
+        1.0
+      ],
+      "size": 0.0012226138,
+      "brightness": 0.9174044,
+      "is_star_shape": false,
+      "twinkle_phase": 5.454503,
+      "twinkle_speed": 2.2582448,
+      "spike_angle": 1.4262096
+    },
+    {
+      "dir": [
+        -0.41836303,
+        -0.7954917,
+        -0.43836698
+      ],
+      "color": [
+        0.9698071,
+        0.9637231,
+        1.0
+      ],
+      "size": 0.0020882725,
+      "brightness": 0.676342,
+      "is_star_shape": false,
+      "twinkle_phase": 2.151459,
+      "twinkle_speed": 1.7066518,
+      "spike_angle": 0.44932455
+    },
+    {
+      "dir": [
+        -0.7378768,
+        -0.5844514,
+        0.33757168
+      ],
+      "color": [
+        0.9316382,
+        0.9286425,
+        1.0
+      ],
+      "size": 0.002099617,
+      "brightness": 0.8514522,
+      "is_star_shape": true,
+      "twinkle_phase": 3.1355972,
+      "twinkle_speed": 3.4605522,
+      "spike_angle": 1.398971
+    },
+    {
+      "dir": [
+        -0.4733574,
+        0.86541796,
+        0.16427036
+      ],
+      "color": [
+        0.85959864,
+        0.07124779,
+        0.055780612
+      ],
+      "size": 0.0012577242,
+      "brightness": 0.8283783,
+      "is_star_shape": false,
+      "twinkle_phase": 4.893133,
+      "twinkle_speed": 3.320249,
+      "spike_angle": 0.32733113
+    },
+    {
+      "dir": [
+        0.1182435,
+        0.94006455,
+        -0.3198392
+      ],
+      "color": [
+        0.93657833,
+        0.07888296,
+        0.046691947
+      ],
+      "size": 0.001448684,
+      "brightness": 0.7492745,
+      "is_star_shape": false,
+      "twinkle_phase": 2.8584425,
+      "twinkle_speed": 2.3037982,
+      "spike_angle": 0.027904427
+    },
+    {
+      "dir": [
+        0.77611107,
+        -0.47939634,
+        -0.40967157
+      ],
+      "color": [
+        0.9092095,
+        0.10384996,
+        0.06478942
+      ],
+      "size": 0.0018032028,
+      "brightness": 0.91130507,
+      "is_star_shape": true,
+      "twinkle_phase": 5.2526917,
+      "twinkle_speed": 3.3911314,
+      "spike_angle": 1.1950219
+    },
+    {
+      "dir": [
+        0.9575969,
+        -0.26162067,
+        0.12067703
+      ],
+      "color": [
+        1.0,
+        0.83408743,
+        0.19551423
+      ],
+      "size": 0.0015708049,
+      "brightness": 0.9086454,
+      "is_star_shape": false,
+      "twinkle_phase": 3.5577273,
+      "twinkle_speed": 1.3135337,
+      "spike_angle": 0.35873812
+    },
+    {
+      "dir": [
+        -0.35861668,
+        -0.09387696,
+        0.9287525
+      ],
+      "color": [
+        0.89219004,
+        0.8872874,
+        1.0
+      ],
+      "size": 0.0017547082,
+      "brightness": 0.94087774,
+      "is_star_shape": true,
+      "twinkle_phase": 0.0684273,
+      "twinkle_speed": 3.429265,
+      "spike_angle": 0.7746504
+    },
+    {
+      "dir": [
+        0.46354944,
+        0.8852954,
+        -0.0370675
+      ],
+      "color": [
+        1.0,
+        0.82703376,
+        0.13799801
+      ],
+      "size": 0.0023234608,
+      "brightness": 0.94529665,
+      "is_star_shape": true,
+      "twinkle_phase": 3.4319906,
+      "twinkle_speed": 2.5191793,
+      "spike_angle": 0.77621734
+    },
+    {
+      "dir": [
+        0.47508958,
+        -0.36001992,
+        0.80291694
+      ],
+      "color": [
+        0.9286816,
+        0.92171645,
+        1.0
+      ],
+      "size": 0.0021636956,
+      "brightness": 0.6468034,
+      "is_star_shape": true,
+      "twinkle_phase": 0.38454384,
+      "twinkle_speed": 2.5802226,
+      "spike_angle": 1.3742694
+    },
+    {
+      "dir": [
+        -0.8767567,
+        0.27415597,
+        -0.39514056
+      ],
+      "color": [
+        0.050817758,
+        0.13206145,
+        0.70749944
+      ],
+      "size": 0.0023899972,
+      "brightness": 0.8720323,
+      "is_star_shape": true,
+      "twinkle_phase": 4.7904253,
+      "twinkle_speed": 3.1715212,
+      "spike_angle": 0.2903482
+    },
+    {
+      "dir": [
+        0.40045595,
+        0.425893,
+        -0.8113263
+      ],
+      "color": [
+        1.0,
+        0.80755866,
+        0.14027217
+      ],
+      "size": 0.0012523847,
+      "brightness": 0.8437212,
+      "is_star_shape": false,
+      "twinkle_phase": 2.0438838,
+      "twinkle_speed": 2.7136085,
+      "spike_angle": 0.11806653
+    },
+    {
+      "dir": [
+        -0.45173314,
+        0.5295926,
+        -0.7179617
+      ],
+      "color": [
+        0.98047197,
+        0.24059506,
+        0.023171118
+      ],
+      "size": 0.0017896141,
+      "brightness": 0.7444831,
+      "is_star_shape": false,
+      "twinkle_phase": 4.099133,
+      "twinkle_speed": 1.7170427,
+      "spike_angle": 0.67052853
+    },
+    {
+      "dir": [
+        0.5195047,
+        0.7834641,
+        0.34102625
+      ],
+      "color": [
+        0.90892744,
+        0.87570727,
+        1.0
+      ],
+      "size": 0.0023398981,
+      "brightness": 0.95901024,
+      "is_star_shape": false,
+      "twinkle_phase": 1.8092675,
+      "twinkle_speed": 1.9755104,
+      "spike_angle": 0.4913128
+    },
+    {
+      "dir": [
+        0.17165712,
+        0.4923386,
+        0.8533093
+      ],
+      "color": [
+        1.0,
+        0.7982609,
+        0.11019405
+      ],
+      "size": 0.0019085933,
+      "brightness": 0.9740846,
+      "is_star_shape": true,
+      "twinkle_phase": 4.388264,
+      "twinkle_speed": 2.3217049,
+      "spike_angle": 0.54315495
+    },
+    {
+      "dir": [
+        -0.84254277,
+        -0.4250651,
+        -0.33081955
+      ],
+      "color": [
+        1.0,
+        0.8137895,
+        0.20827784
+      ],
+      "size": 0.0022043323,
+      "brightness": 0.6259756,
+      "is_star_shape": false,
+      "twinkle_phase": 5.844495,
+      "twinkle_speed": 2.7191925,
+      "spike_angle": 0.5661292
+    },
+    {
+      "dir": [
+        0.16414714,
+        0.9827782,
+        -0.08486895
+      ],
+      "color": [
+        0.9144129,
+        0.9095314,
+        1.0
+      ],
+      "size": 0.0012633438,
+      "brightness": 0.69099927,
+      "is_star_shape": false,
+      "twinkle_phase": 3.7853322,
+      "twinkle_speed": 1.450715,
+      "spike_angle": 1.2541533
+    },
+    {
+      "dir": [
+        -0.53932023,
+        0.21564376,
+        0.81402177
+      ],
+      "color": [
+        1.0,
+        0.7592033,
+        0.12362383
+      ],
+      "size": 0.0013716791,
+      "brightness": 0.86675525,
+      "is_star_shape": false,
+      "twinkle_phase": 0.39788976,
+      "twinkle_speed": 3.5441875,
+      "spike_angle": 0.019294322
+    },
+    {
+      "dir": [
+        -0.6283608,
+        -0.5240017,
+        -0.5749652
+      ],
+      "color": [
+        0.96414834,
+        0.9515177,
+        1.0
+      ],
+      "size": 0.0014849856,
+      "brightness": 0.9071163,
+      "is_star_shape": false,
+      "twinkle_phase": 3.6185484,
+      "twinkle_speed": 3.0104356,
+      "spike_angle": 1.3258502
+    },
+    {
+      "dir": [
+        -0.7814782,
+        -0.22841203,
+        0.5806201
+      ],
+      "color": [
+        0.06234382,
+        0.1843518,
+        0.8477218
+      ],
+      "size": 0.001401421,
+      "brightness": 0.7267624,
+      "is_star_shape": true,
+      "twinkle_phase": 1.2129984,
+      "twinkle_speed": 2.9651856,
+      "spike_angle": 0.758814
+    },
+    {
+      "dir": [
+        0.7423242,
+        0.12499237,
+        0.65827936
+      ],
+      "color": [
+        0.97381264,
+        0.333291,
+        0.036004957
+      ],
+      "size": 0.0020398782,
+      "brightness": 0.7110421,
+      "is_star_shape": true,
+      "twinkle_phase": 5.4610825,
+      "twinkle_speed": 3.5671897,
+      "spike_angle": 0.23284179
+    },
+    {
+      "dir": [
+        -0.71758986,
+        -0.6588903,
+        0.22567327
+      ],
+      "color": [
+        0.9629705,
+        0.30589348,
+        0.024369419
+      ],
+      "size": 0.0022764641,
+      "brightness": 0.93275857,
+      "is_star_shape": false,
+      "twinkle_phase": 3.7374837,
+      "twinkle_speed": 1.2163066,
+      "spike_angle": 0.12017351
+    },
+    {
+      "dir": [
+        0.081652924,
+        -0.99420476,
+        -0.06992656
+      ],
+      "color": [
+        0.9618636,
+        0.9411844,
+        1.0
+      ],
+      "size": 0.0015510819,
+      "brightness": 0.8701068,
+      "is_star_shape": false,
+      "twinkle_phase": 2.516387,
+      "twinkle_speed": 3.5667276,
+      "spike_angle": 0.5125568
+    },
+    {
+      "dir": [
+        -0.5687196,
+        -0.3965404,
+        -0.7206343
+      ],
+      "color": [
+        0.9475867,
+        0.9145645,
+        1.0
+      ],
+      "size": 0.0022965404,
+      "brightness": 0.99391085,
+      "is_star_shape": false,
+      "twinkle_phase": 2.674209,
+      "twinkle_speed": 2.0999298,
+      "spike_angle": 0.5559346
+    },
+    {
+      "dir": [
+        -0.1879,
+        0.98095906,
+        -0.04912123
+      ],
+      "color": [
+        0.9795172,
+        0.32651407,
+        0.02226941
+      ],
+      "size": 0.001930376,
+      "brightness": 0.9422282,
+      "is_star_shape": true,
+      "twinkle_phase": 2.016764,
+      "twinkle_speed": 1.4320948,
+      "spike_angle": 0.2276119
+    },
+    {
+      "dir": [
+        -0.58052325,
+        -0.22639707,
+        0.7821364
+      ],
+      "color": [
+        0.93368065,
+        0.068537995,
+        0.048212834
+      ],
+      "size": 0.0014687441,
+      "brightness": 0.9207958,
+      "is_star_shape": false,
+      "twinkle_phase": 4.171812,
+      "twinkle_speed": 2.3464146,
+      "spike_angle": 0.7574931
+    },
+    {
+      "dir": [
+        0.5027882,
+        0.05851996,
+        -0.8624265
+      ],
+      "color": [
+        0.9316824,
+        0.25936556,
+        0.045678996
+      ],
+      "size": 0.0023047538,
+      "brightness": 0.8051959,
+      "is_star_shape": false,
+      "twinkle_phase": 5.384213,
+      "twinkle_speed": 3.5138192,
+      "spike_angle": 0.02508186
+    },
+    {
+      "dir": [
+        0.3245059,
+        0.027758598,
+        0.9454763
+      ],
+      "color": [
+        1.0,
+        0.7129012,
+        0.1404281
+      ],
+      "size": 0.0012886269,
+      "brightness": 0.7362278,
+      "is_star_shape": false,
+      "twinkle_phase": 5.985246,
+      "twinkle_speed": 3.351273,
+      "spike_angle": 0.30090302
+    },
+    {
+      "dir": [
+        -0.33095157,
+        -0.7840862,
+        0.5250522
+      ],
+      "color": [
+        0.9976148,
+        0.9726239,
+        1.0
+      ],
+      "size": 0.002768742,
+      "brightness": 0.9817165,
+      "is_star_shape": true,
+      "twinkle_phase": 2.682444,
+      "twinkle_speed": 2.4820614,
+      "spike_angle": 1.5668589
+    },
+    {
+      "dir": [
+        -0.8956162,
+        0.3968563,
+        0.20093976
+      ],
+      "color": [
+        0.91321415,
+        0.068880334,
+        0.06755624
+      ],
+      "size": 0.0022925143,
+      "brightness": 0.79246867,
+      "is_star_shape": false,
+      "twinkle_phase": 4.333834,
+      "twinkle_speed": 3.5673203,
+      "spike_angle": 0.41353273
+    },
+    {
+      "dir": [
+        -0.5007699,
+        0.62753916,
+        0.59617454
+      ],
+      "color": [
+        0.9989644,
+        0.9823342,
+        1.0
+      ],
+      "size": 0.002043369,
+      "brightness": 0.9695133,
+      "is_star_shape": true,
+      "twinkle_phase": 2.8905647,
+      "twinkle_speed": 1.3920677,
+      "spike_angle": 1.269218
+    },
+    {
+      "dir": [
+        0.976756,
+        -0.2115295,
+        0.03468528
+      ],
+      "color": [
+        0.068962276,
+        0.18239334,
+        0.81497246
+      ],
+      "size": 0.002005849,
+      "brightness": 0.8850463,
+      "is_star_shape": true,
+      "twinkle_phase": 4.271128,
+      "twinkle_speed": 3.4607534,
+      "spike_angle": 0.6553221
+    },
+    {
+      "dir": [
+        -0.925124,
+        0.35293344,
+        0.13994223
+      ],
+      "color": [
+        0.922466,
+        0.30268392,
+        0.04399372
+      ],
+      "size": 0.0019117235,
+      "brightness": 0.92704666,
+      "is_star_shape": true,
+      "twinkle_phase": 3.7352018,
+      "twinkle_speed": 2.1884844,
+      "spike_angle": 1.3758619
+    },
+    {
+      "dir": [
+        -0.72040427,
+        -0.51119363,
+        0.46872044
+      ],
+      "color": [
+        0.8972598,
+        0.8906739,
+        1.0
+      ],
+      "size": 0.0022463044,
+      "brightness": 0.6393216,
+      "is_star_shape": false,
+      "twinkle_phase": 2.0958636,
+      "twinkle_speed": 3.0540075,
+      "spike_angle": 1.3873655
+    },
+    {
+      "dir": [
+        0.039316554,
+        -0.8309388,
+        -0.5549729
+      ],
+      "color": [
+        0.93511754,
+        0.904366,
+        1.0
+      ],
+      "size": 0.0015292371,
+      "brightness": 0.80860734,
+      "is_star_shape": false,
+      "twinkle_phase": 0.666196,
+      "twinkle_speed": 3.467997,
+      "spike_angle": 1.4517918
+    },
+    {
+      "dir": [
+        -0.3368194,
+        -0.8929105,
+        -0.29877007
+      ],
+      "color": [
+        0.9943024,
+        0.9769147,
+        1.0
+      ],
+      "size": 0.0018204537,
+      "brightness": 0.8658537,
+      "is_star_shape": false,
+      "twinkle_phase": 5.0959816,
+      "twinkle_speed": 3.514968,
+      "spike_angle": 1.5534291
+    },
+    {
+      "dir": [
+        0.3012503,
+        0.61667955,
+        0.72729266
+      ],
+      "color": [
+        0.98915553,
+        0.2833663,
+        0.043790884
+      ],
+      "size": 0.0015494012,
+      "brightness": 0.92855203,
+      "is_star_shape": false,
+      "twinkle_phase": 2.8432312,
+      "twinkle_speed": 1.8681405,
+      "spike_angle": 0.49683565
+    },
+    {
+      "dir": [
+        -0.93273216,
+        -0.066715,
+        -0.35434416
+      ],
+      "color": [
+        0.9425914,
+        0.92774755,
+        1.0
+      ],
+      "size": 0.0014850186,
+      "brightness": 0.9249315,
+      "is_star_shape": false,
+      "twinkle_phase": 2.0498717,
+      "twinkle_speed": 1.8197936,
+      "spike_angle": 0.0072997976
+    },
+    {
+      "dir": [
+        0.5774907,
+        0.691082,
+        -0.43463793
+      ],
+      "color": [
+        0.97538936,
+        0.26540005,
+        0.04369677
+      ],
+      "size": 0.0017204203,
+      "brightness": 0.69318324,
+      "is_star_shape": false,
+      "twinkle_phase": 1.3768874,
+      "twinkle_speed": 1.281598,
+      "spike_angle": 1.279897
+    },
+    {
+      "dir": [
+        0.4144903,
+        0.7443585,
+        -0.5235727
+      ],
+      "color": [
+        0.8834347,
+        0.8668149,
+        1.0
+      ],
+      "size": 0.001688435,
+      "brightness": 0.92727065,
+      "is_star_shape": true,
+      "twinkle_phase": 0.8083225,
+      "twinkle_speed": 1.9382486,
+      "spike_angle": 1.5094715
+    },
+    {
+      "dir": [
+        0.9444382,
+        0.32059565,
+        0.072492
+      ],
+      "color": [
+        0.8819519,
+        0.8700127,
+        1.0
+      ],
+      "size": 0.0018521006,
+      "brightness": 0.79950386,
+      "is_star_shape": false,
+      "twinkle_phase": 6.018166,
+      "twinkle_speed": 3.5652022,
+      "spike_angle": 0.11682944
+    },
+    {
+      "dir": [
+        0.7998047,
+        -0.18383968,
+        -0.5714153
+      ],
+      "color": [
+        0.0579425,
+        0.2104301,
+        0.66065615
+      ],
+      "size": 0.0019654839,
+      "brightness": 0.78753525,
+      "is_star_shape": false,
+      "twinkle_phase": 5.557654,
+      "twinkle_speed": 2.5096624,
+      "spike_angle": 0.404262
+    },
+    {
+      "dir": [
+        0.6451504,
+        0.7583394,
+        0.093285844
+      ],
+      "color": [
+        0.9413711,
+        0.07832953,
+        0.068705425
+      ],
+      "size": 0.0014294629,
+      "brightness": 0.6975822,
+      "is_star_shape": true,
+      "twinkle_phase": 5.0429997,
+      "twinkle_speed": 1.5635518,
+      "spike_angle": 1.3000889
+    },
+    {
+      "dir": [
+        -0.52319974,
+        -0.7847657,
+        0.3322725
+      ],
+      "color": [
+        0.056271203,
+        0.14054404,
+        0.7654248
+      ],
+      "size": 0.0020656378,
+      "brightness": 0.85113883,
+      "is_star_shape": false,
+      "twinkle_phase": 6.102499,
+      "twinkle_speed": 3.1441417,
+      "spike_angle": 0.003698257
+    },
+    {
+      "dir": [
+        -0.46852314,
+        -0.045829654,
+        0.8822617
+      ],
+      "color": [
+        0.9715463,
+        0.96389616,
+        1.0
+      ],
+      "size": 0.0018673955,
+      "brightness": 0.997402,
+      "is_star_shape": false,
+      "twinkle_phase": 1.831402,
+      "twinkle_speed": 2.0668287,
+      "spike_angle": 1.441968
+    },
+    {
+      "dir": [
+        0.6238324,
+        -0.7649859,
+        -0.16009268
+      ],
+      "color": [
+        1.0,
+        0.75396556,
+        0.15425664
+      ],
+      "size": 0.0020891288,
+      "brightness": 0.9161162,
+      "is_star_shape": true,
+      "twinkle_phase": 5.529788,
+      "twinkle_speed": 3.4025497,
+      "spike_angle": 1.4678385
+    },
+    {
+      "dir": [
+        -0.89824766,
+        0.43896675,
+        0.021431232
+      ],
+      "color": [
+        0.9119334,
+        0.9029826,
+        1.0
+      ],
+      "size": 0.0020291056,
+      "brightness": 0.6941927,
+      "is_star_shape": true,
+      "twinkle_phase": 1.4077592,
+      "twinkle_speed": 1.8471038,
+      "spike_angle": 1.2923064
+    },
+    {
+      "dir": [
+        0.8827929,
+        -0.46897638,
+        0.027164059
+      ],
+      "color": [
+        0.9436691,
+        0.2664792,
+        0.04797124
+      ],
+      "size": 0.0015688839,
+      "brightness": 0.91972446,
+      "is_star_shape": false,
+      "twinkle_phase": 0.65990126,
+      "twinkle_speed": 2.4444737,
+      "spike_angle": 1.4124966
+    },
+    {
+      "dir": [
+        0.06141343,
+        -0.48237222,
+        0.873811
+      ],
+      "color": [
+        0.96410346,
+        0.054586366,
+        0.033599168
+      ],
+      "size": 0.002142564,
+      "brightness": 0.75356483,
+      "is_star_shape": false,
+      "twinkle_phase": 0.12736273,
+      "twinkle_speed": 3.377119,
+      "spike_angle": 0.9391263
+    },
+    {
+      "dir": [
+        -0.4271624,
+        0.852352,
+        -0.30170897
+      ],
+      "color": [
+        0.88725424,
+        0.8775418,
+        1.0
+      ],
+      "size": 0.0017954401,
+      "brightness": 0.7954988,
+      "is_star_shape": false,
+      "twinkle_phase": 3.1365695,
+      "twinkle_speed": 1.1439937,
+      "spike_angle": 0.8461587
+    },
+    {
+      "dir": [
+        -0.98925465,
+        0.12723126,
+        0.07202534
+      ],
+      "color": [
+        0.9349579,
+        0.28382367,
+        0.039662115
+      ],
+      "size": 0.0026624626,
+      "brightness": 0.7874524,
+      "is_star_shape": true,
+      "twinkle_phase": 5.7015343,
+      "twinkle_speed": 1.2571716,
+      "spike_angle": 0.81671673
+    },
+    {
+      "dir": [
+        0.6655064,
+        0.6270814,
+        -0.40480882
+      ],
+      "color": [
+        0.9436097,
+        0.23517175,
+        0.022959711
+      ],
+      "size": 0.0014875118,
+      "brightness": 0.9462104,
+      "is_star_shape": false,
+      "twinkle_phase": 4.509746,
+      "twinkle_speed": 1.3481278,
+      "spike_angle": 1.0696571
+    },
+    {
+      "dir": [
+        0.8037711,
+        -0.5347351,
+        0.2607881
+      ],
+      "color": [
+        0.8822492,
+        0.86869055,
+        1.0
+      ],
+      "size": 0.0026317197,
+      "brightness": 0.95497286,
+      "is_star_shape": true,
+      "twinkle_phase": 0.35782838,
+      "twinkle_speed": 2.681209,
+      "spike_angle": 0.08706436
+    },
+    {
+      "dir": [
+        -0.21055825,
+        -0.09903218,
+        -0.9725523
+      ],
+      "color": [
+        0.98094004,
+        0.9558941,
+        1.0
+      ],
+      "size": 0.0015789112,
+      "brightness": 0.9813436,
+      "is_star_shape": true,
+      "twinkle_phase": 3.1792386,
+      "twinkle_speed": 3.1039767,
+      "spike_angle": 0.40095735
+    },
+    {
+      "dir": [
+        0.9898207,
+        0.12552178,
+        0.06707657
+      ],
+      "color": [
+        0.9893918,
+        0.2579453,
+        0.039521635
+      ],
+      "size": 0.0015789313,
+      "brightness": 0.68101865,
+      "is_star_shape": false,
+      "twinkle_phase": 2.5412526,
+      "twinkle_speed": 3.467978,
+      "spike_angle": 0.74331474
+    },
+    {
+      "dir": [
+        0.066125356,
+        0.98449826,
+        0.16245179
+      ],
+      "color": [
+        0.90740174,
+        0.06069522,
+        0.032181483
+      ],
+      "size": 0.00228602,
+      "brightness": 0.9579146,
+      "is_star_shape": true,
+      "twinkle_phase": 1.5226804,
+      "twinkle_speed": 2.475924,
+      "spike_angle": 1.4701972
+    },
+    {
+      "dir": [
+        -0.9776145,
+        -0.20978168,
+        -0.016177883
+      ],
+      "color": [
+        0.9808725,
+        0.30559158,
+        0.026666319
+      ],
+      "size": 0.0014522981,
+      "brightness": 0.76941264,
+      "is_star_shape": false,
+      "twinkle_phase": 3.3060265,
+      "twinkle_speed": 2.258891,
+      "spike_angle": 1.4655917
+    },
+    {
+      "dir": [
+        -0.7909418,
+        -0.35829902,
+        -0.4960172
+      ],
+      "color": [
+        0.9977536,
+        0.9651808,
+        1.0
+      ],
+      "size": 0.0013833104,
+      "brightness": 0.6452118,
+      "is_star_shape": false,
+      "twinkle_phase": 2.3679042,
+      "twinkle_speed": 2.7806563,
+      "spike_angle": 0.5469417
+    },
+    {
+      "dir": [
+        0.5240022,
+        0.4631036,
+        -0.7148125
+      ],
+      "color": [
+        0.059062265,
+        0.15809646,
+        0.8541498
+      ],
+      "size": 0.0025827617,
+      "brightness": 0.9435533,
+      "is_star_shape": true,
+      "twinkle_phase": 2.7833135,
+      "twinkle_speed": 2.8841484,
+      "spike_angle": 1.459264
+    },
+    {
+      "dir": [
+        -0.3031885,
+        -0.894122,
+        0.3295794
+      ],
+      "color": [
+        0.9666517,
+        0.9642586,
+        1.0
+      ],
+      "size": 0.0021824564,
+      "brightness": 0.98753667,
+      "is_star_shape": true,
+      "twinkle_phase": 6.1367946,
+      "twinkle_speed": 1.5641997,
+      "spike_angle": 0.3350665
+    },
+    {
+      "dir": [
+        -0.7741252,
+        -0.6218623,
+        -0.11839547
+      ],
+      "color": [
+        0.9891617,
+        0.26704955,
+        0.025931234
+      ],
+      "size": 0.0024633761,
+      "brightness": 0.7486054,
+      "is_star_shape": true,
+      "twinkle_phase": 1.8228573,
+      "twinkle_speed": 2.8343573,
+      "spike_angle": 0.811244
+    },
+    {
+      "dir": [
+        0.70273334,
+        0.681077,
+        -0.20566955
+      ],
+      "color": [
+        0.031834535,
+        0.13559224,
+        0.6637833
+      ],
+      "size": 0.0016389391,
+      "brightness": 0.6503932,
+      "is_star_shape": true,
+      "twinkle_phase": 5.8619423,
+      "twinkle_speed": 1.4512784,
+      "spike_angle": 1.3386729
+    },
+    {
+      "dir": [
+        -0.4140767,
+        -0.8356657,
+        -0.360837
+      ],
+      "color": [
+        1.0,
+        0.70557505,
+        0.20939812
+      ],
+      "size": 0.0016459543,
+      "brightness": 0.7232849,
+      "is_star_shape": false,
+      "twinkle_phase": 0.74443233,
+      "twinkle_speed": 2.7409477,
+      "spike_angle": 0.28943878
+    },
+    {
+      "dir": [
+        -0.48360926,
+        0.67118484,
+        0.56181234
+      ],
+      "color": [
+        0.9566331,
+        0.9190654,
+        1.0
+      ],
+      "size": 0.0017860073,
+      "brightness": 0.74088305,
+      "is_star_shape": false,
+      "twinkle_phase": 3.6086738,
+      "twinkle_speed": 2.033347,
+      "spike_angle": 0.7520834
+    },
+    {
+      "dir": [
+        0.88506025,
+        0.40618575,
+        -0.22733565
+      ],
+      "color": [
+        0.034753256,
+        0.14562616,
+        0.7232591
+      ],
+      "size": 0.0013543174,
+      "brightness": 0.8751348,
+      "is_star_shape": false,
+      "twinkle_phase": 3.4963202,
+      "twinkle_speed": 2.0417128,
+      "spike_angle": 1.4751886
+    },
+    {
+      "dir": [
+        0.2478239,
+        -0.6514258,
+        -0.71709687
+      ],
+      "color": [
+        1.0,
+        0.8272383,
+        0.174553
+      ],
+      "size": 0.0018876931,
+      "brightness": 0.76332295,
+      "is_star_shape": true,
+      "twinkle_phase": 5.5410576,
+      "twinkle_speed": 1.5519536,
+      "spike_angle": 0.6660296
+    },
+    {
+      "dir": [
+        0.32822856,
+        0.4151113,
+        -0.8484979
+      ],
+      "color": [
+        0.9855568,
+        0.2764855,
+        0.026404666
+      ],
+      "size": 0.0016620436,
+      "brightness": 0.8052347,
+      "is_star_shape": false,
+      "twinkle_phase": 5.2126813,
+      "twinkle_speed": 1.3062675,
+      "spike_angle": 0.38447022
+    },
+    {
+      "dir": [
+        0.39039394,
+        0.18228483,
+        0.90242165
+      ],
+      "color": [
+        0.058669757,
+        0.1742731,
+        0.7157333
+      ],
+      "size": 0.0016354029,
+      "brightness": 0.6240597,
+      "is_star_shape": false,
+      "twinkle_phase": 4.684533,
+      "twinkle_speed": 3.5056453,
+      "spike_angle": 1.2094064
+    },
+    {
+      "dir": [
+        0.57469314,
+        0.6532661,
+        -0.4929211
+      ],
+      "color": [
+        0.9209016,
+        0.30286995,
+        0.025571046
+      ],
+      "size": 0.00131911,
+      "brightness": 0.621377,
+      "is_star_shape": false,
+      "twinkle_phase": 4.40628,
+      "twinkle_speed": 2.31019,
+      "spike_angle": 0.16055182
+    },
+    {
+      "dir": [
+        -0.13808936,
+        0.5824394,
+        -0.8010591
+      ],
+      "color": [
+        0.95713276,
+        0.28597742,
+        0.047166437
+      ],
+      "size": 0.0026455484,
+      "brightness": 0.9257229,
+      "is_star_shape": true,
+      "twinkle_phase": 1.8896127,
+      "twinkle_speed": 1.361503,
+      "spike_angle": 1.2677604
+    },
+    {
+      "dir": [
+        0.9290979,
+        -0.36853352,
+        -0.030989641
+      ],
+      "color": [
+        0.9241718,
+        0.91815025,
+        1.0
+      ],
+      "size": 0.0014381612,
+      "brightness": 0.8814908,
+      "is_star_shape": false,
+      "twinkle_phase": 1.6652422,
+      "twinkle_speed": 2.5826535,
+      "spike_angle": 0.08689883
+    },
+    {
+      "dir": [
+        -0.37360877,
+        0.9164802,
+        -0.14311036
+      ],
+      "color": [
+        1.0,
+        0.76539254,
+        0.16459188
+      ],
+      "size": 0.0020076828,
+      "brightness": 0.682774,
+      "is_star_shape": false,
+      "twinkle_phase": 4.4414306,
+      "twinkle_speed": 2.8759608,
+      "spike_angle": 0.81447756
+    },
+    {
+      "dir": [
+        0.66807956,
+        0.12686384,
+        -0.73319525
+      ],
+      "color": [
+        1.0,
+        0.78418875,
+        0.18730628
+      ],
+      "size": 0.0015882447,
+      "brightness": 0.7522037,
+      "is_star_shape": true,
+      "twinkle_phase": 4.713445,
+      "twinkle_speed": 3.5071077,
+      "spike_angle": 1.007199
+    },
+    {
+      "dir": [
+        0.6726338,
+        -0.73244286,
+        -0.10531489
+      ],
+      "color": [
+        0.90734804,
+        0.89841676,
+        1.0
+      ],
+      "size": 0.0012614866,
+      "brightness": 0.7836853,
+      "is_star_shape": false,
+      "twinkle_phase": 4.8900285,
+      "twinkle_speed": 2.774354,
+      "spike_angle": 0.37880227
+    },
+    {
+      "dir": [
+        -0.97246957,
+        -0.1675564,
+        -0.16194996
+      ],
+      "color": [
+        0.9836544,
+        0.95758665,
+        1.0
+      ],
+      "size": 0.002124964,
+      "brightness": 0.961928,
+      "is_star_shape": false,
+      "twinkle_phase": 4.5364695,
+      "twinkle_speed": 1.7986014,
+      "spike_angle": 1.0263
+    },
+    {
+      "dir": [
+        0.12335913,
+        0.35794902,
+        0.92555666
+      ],
+      "color": [
+        0.045440547,
+        0.15748549,
+        0.73283404
+      ],
+      "size": 0.0014027689,
+      "brightness": 0.9208902,
+      "is_star_shape": false,
+      "twinkle_phase": 1.102845,
+      "twinkle_speed": 1.6060692,
+      "spike_angle": 0.35219052
+    },
+    {
+      "dir": [
+        -0.09763054,
+        -0.70070684,
+        0.70673776
+      ],
+      "color": [
+        0.98081285,
+        0.97833717,
+        1.0
+      ],
+      "size": 0.0014218241,
+      "brightness": 0.7891723,
+      "is_star_shape": false,
+      "twinkle_phase": 5.97415,
+      "twinkle_speed": 2.2309074,
+      "spike_angle": 0.21279967
+    },
+    {
+      "dir": [
+        -0.93319595,
+        -0.2863884,
+        0.21708758
+      ],
+      "color": [
+        0.068493105,
+        0.13840182,
+        0.79629004
+      ],
+      "size": 0.0012811288,
+      "brightness": 0.7537081,
+      "is_star_shape": false,
+      "twinkle_phase": 0.9743763,
+      "twinkle_speed": 2.647038,
+      "spike_angle": 0.9946348
+    },
+    {
+      "dir": [
+        0.95543087,
+        0.0856514,
+        0.28251696
+      ],
+      "color": [
+        0.96007586,
+        0.9504753,
+        1.0
+      ],
+      "size": 0.0016540746,
+      "brightness": 0.99385405,
+      "is_star_shape": false,
+      "twinkle_phase": 4.282324,
+      "twinkle_speed": 2.0450826,
+      "spike_angle": 1.2693762
+    },
+    {
+      "dir": [
+        -0.8291692,
+        -0.050307512,
+        0.5567293
+      ],
+      "color": [
+        0.98148805,
+        0.25911444,
+        0.036567308
+      ],
+      "size": 0.0014662516,
+      "brightness": 0.8493209,
+      "is_star_shape": true,
+      "twinkle_phase": 2.0664346,
+      "twinkle_speed": 2.902217,
+      "spike_angle": 0.6061853
+    },
+    {
+      "dir": [
+        0.5266442,
+        -0.7821957,
+        -0.33289033
+      ],
+      "color": [
+        1.0,
+        0.6948962,
+        0.16423833
+      ],
+      "size": 0.0015143966,
+      "brightness": 0.7150525,
+      "is_star_shape": false,
+      "twinkle_phase": 6.167698,
+      "twinkle_speed": 1.284239,
+      "spike_angle": 0.17199226
+    },
+    {
+      "dir": [
+        0.14447,
+        0.6102073,
+        -0.77895796
+      ],
+      "color": [
+        0.96893454,
+        0.2258971,
+        0.0317537
+      ],
+      "size": 0.0016847418,
+      "brightness": 0.97329664,
+      "is_star_shape": false,
+      "twinkle_phase": 3.9652765,
+      "twinkle_speed": 3.036624,
+      "spike_angle": 0.64809906
+    },
+    {
+      "dir": [
+        0.7538409,
+        -0.2908223,
+        0.5891913
+      ],
+      "color": [
+        0.9905974,
+        0.95724595,
+        1.0
+      ],
+      "size": 0.0017168642,
+      "brightness": 0.99261415,
+      "is_star_shape": true,
+      "twinkle_phase": 1.3498755,
+      "twinkle_speed": 1.1417888,
+      "spike_angle": 0.117331184
+    },
+    {
+      "dir": [
+        0.36429292,
+        0.37336802,
+        -0.85316294
+      ],
+      "color": [
+        0.9995807,
+        0.98491997,
+        1.0
+      ],
+      "size": 0.0017481997,
+      "brightness": 0.6541453,
+      "is_star_shape": true,
+      "twinkle_phase": 2.5541108,
+      "twinkle_speed": 1.7573371,
+      "spike_angle": 0.1636931
+    },
+    {
+      "dir": [
+        -0.596945,
+        0.5417422,
+        -0.59175336
+      ],
+      "color": [
+        0.92037445,
+        0.067961335,
+        0.06779316
+      ],
+      "size": 0.0025708931,
+      "brightness": 0.6437215,
+      "is_star_shape": true,
+      "twinkle_phase": 2.238271,
+      "twinkle_speed": 3.358429,
+      "spike_angle": 0.35430565
+    },
+    {
+      "dir": [
+        -0.42494088,
+        -0.86062706,
+        -0.28061777
+      ],
+      "color": [
+        1.0,
+        0.70706415,
+        0.14767957
+      ],
+      "size": 0.002038295,
+      "brightness": 0.8163225,
+      "is_star_shape": false,
+      "twinkle_phase": 4.569447,
+      "twinkle_speed": 1.1604595,
+      "spike_angle": 0.27716684
+    },
+    {
+      "dir": [
+        -0.4974868,
+        0.22210479,
+        -0.8385561
+      ],
+      "color": [
+        1.0,
+        0.7900692,
+        0.18367302
+      ],
+      "size": 0.0022268612,
+      "brightness": 0.67540735,
+      "is_star_shape": false,
+      "twinkle_phase": 0.9166569,
+      "twinkle_speed": 2.3002315,
+      "spike_angle": 0.9005111
+    },
+    {
+      "dir": [
+        -0.33658004,
+        -0.17888464,
+        -0.9245076
+      ],
+      "color": [
+        0.9299723,
+        0.89818954,
+        1.0
+      ],
+      "size": 0.001978944,
+      "brightness": 0.8741314,
+      "is_star_shape": true,
+      "twinkle_phase": 2.106104,
+      "twinkle_speed": 2.488004,
+      "spike_angle": 0.30333394
+    },
+    {
+      "dir": [
+        -0.87408394,
+        0.24739397,
+        0.4180592
+      ],
+      "color": [
+        0.95214355,
+        0.946587,
+        1.0
+      ],
+      "size": 0.0018688021,
+      "brightness": 0.94543815,
+      "is_star_shape": false,
+      "twinkle_phase": 0.71803933,
+      "twinkle_speed": 1.6539818,
+      "spike_angle": 1.0192968
+    },
+    {
+      "dir": [
+        0.47666794,
+        0.8784262,
+        -0.03398718
+      ],
+      "color": [
+        0.96743584,
+        0.9445621,
+        1.0
+      ],
+      "size": 0.0013816624,
+      "brightness": 0.6597617,
+      "is_star_shape": false,
+      "twinkle_phase": 4.8806934,
+      "twinkle_speed": 1.9606867,
+      "spike_angle": 0.61155295
+    },
+    {
+      "dir": [
+        -0.7718888,
+        0.22072259,
+        0.59621257
+      ],
+      "color": [
+        0.96042764,
+        0.08864623,
+        0.06091928
+      ],
+      "size": 0.0013776554,
+      "brightness": 0.72802293,
+      "is_star_shape": false,
+      "twinkle_phase": 2.8999214,
+      "twinkle_speed": 2.7272134,
+      "spike_angle": 0.36190394
+    },
+    {
+      "dir": [
+        -0.9154571,
+        -0.29368177,
+        -0.27511707
+      ],
+      "color": [
+        1.0,
+        0.82495844,
+        0.11324048
+      ],
+      "size": 0.0023864082,
+      "brightness": 0.7610726,
+      "is_star_shape": false,
+      "twinkle_phase": 5.246326,
+      "twinkle_speed": 2.1000009,
+      "spike_angle": 0.52176994
+    },
+    {
+      "dir": [
+        0.26798928,
+        -0.13871026,
+        -0.9533841
+      ],
+      "color": [
+        0.93377376,
+        0.22883551,
+        0.020040594
+      ],
+      "size": 0.0018806651,
+      "brightness": 0.96229804,
+      "is_star_shape": true,
+      "twinkle_phase": 0.7846518,
+      "twinkle_speed": 1.308624,
+      "spike_angle": 0.20235364
+    },
+    {
+      "dir": [
+        0.5202597,
+        0.5962095,
+        0.6114443
+      ],
+      "color": [
+        0.9467708,
+        0.33064997,
+        0.04724183
+      ],
+      "size": 0.0017669863,
+      "brightness": 0.6228365,
+      "is_star_shape": false,
+      "twinkle_phase": 5.317077,
+      "twinkle_speed": 2.8993306,
+      "spike_angle": 1.4773062
+    },
+    {
+      "dir": [
+        0.02964975,
+        -0.08309412,
+        -0.99610054
+      ],
+      "color": [
+        0.9260623,
+        0.91372395,
+        1.0
+      ],
+      "size": 0.0018410641,
+      "brightness": 0.8461329,
+      "is_star_shape": false,
+      "twinkle_phase": 4.2352877,
+      "twinkle_speed": 2.1920161,
+      "spike_angle": 1.561739
+    },
+    {
+      "dir": [
+        -0.2847741,
+        0.93442464,
+        -0.21390262
+      ],
+      "color": [
+        0.9871917,
+        0.9483059,
+        1.0
+      ],
+      "size": 0.001894495,
+      "brightness": 0.9707891,
+      "is_star_shape": true,
+      "twinkle_phase": 5.4255514,
+      "twinkle_speed": 3.292163,
+      "spike_angle": 0.16584192
+    },
+    {
+      "dir": [
+        0.9880864,
+        -0.024034742,
+        0.15201227
+      ],
+      "color": [
+        0.033737443,
+        0.19278118,
+        0.81062746
+      ],
+      "size": 0.0021942412,
+      "brightness": 0.9689208,
+      "is_star_shape": true,
+      "twinkle_phase": 2.333369,
+      "twinkle_speed": 3.1948795,
+      "spike_angle": 1.2482836
+    },
+    {
+      "dir": [
+        -0.575375,
+        0.39604247,
+        0.7156074
+      ],
+      "color": [
+        1.0,
+        0.71239895,
+        0.1759114
+      ],
+      "size": 0.0014014604,
+      "brightness": 0.7754135,
+      "is_star_shape": true,
+      "twinkle_phase": 5.145513,
+      "twinkle_speed": 1.5929805,
+      "spike_angle": 1.0362132
+    },
+    {
+      "dir": [
+        0.27824816,
+        0.81290054,
+        -0.51163524
+      ],
+      "color": [
+        0.9316559,
+        0.053578954,
+        0.036888037
+      ],
+      "size": 0.0015390771,
+      "brightness": 0.822804,
+      "is_star_shape": false,
+      "twinkle_phase": 4.1371346,
+      "twinkle_speed": 3.2982411,
+      "spike_angle": 1.2496449
+    },
+    {
+      "dir": [
+        0.2632266,
+        0.8291036,
+        0.4932535
+      ],
+      "color": [
+        0.9161848,
+        0.08243161,
+        0.066349626
+      ],
+      "size": 0.0022023134,
+      "brightness": 0.8784133,
+      "is_star_shape": true,
+      "twinkle_phase": 2.1721647,
+      "twinkle_speed": 2.226417,
+      "spike_angle": 1.0455645
+    },
+    {
+      "dir": [
+        -0.63038826,
+        0.72080314,
+        -0.28819
+      ],
+      "color": [
+        1.0,
+        0.7697176,
+        0.21128465
+      ],
+      "size": 0.0016533713,
+      "brightness": 0.86396897,
+      "is_star_shape": true,
+      "twinkle_phase": 5.5321236,
+      "twinkle_speed": 1.8310243,
+      "spike_angle": 1.2153699
+    },
+    {
+      "dir": [
+        -0.41841817,
+        0.41954005,
+        0.805551
+      ],
+      "color": [
+        1.0,
+        0.7965994,
+        0.19131106
+      ],
+      "size": 0.0026921509,
+      "brightness": 0.8272729,
+      "is_star_shape": true,
+      "twinkle_phase": 1.3656646,
+      "twinkle_speed": 2.5245352,
+      "spike_angle": 0.97371614
+    },
+    {
+      "dir": [
+        0.93850857,
+        0.15388204,
+        -0.30906656
+      ],
+      "color": [
+        0.9846361,
+        0.24871789,
+        0.03524539
+      ],
+      "size": 0.0017166417,
+      "brightness": 0.6998199,
+      "is_star_shape": true,
+      "twinkle_phase": 0.0033132639,
+      "twinkle_speed": 1.8278275,
+      "spike_angle": 0.82783526
+    },
+    {
+      "dir": [
+        0.81693506,
+        -0.19462621,
+        0.5428976
+      ],
+      "color": [
+        0.9449518,
+        0.944344,
+        1.0
+      ],
+      "size": 0.0020735,
+      "brightness": 0.7892376,
+      "is_star_shape": false,
+      "twinkle_phase": 0.0015343553,
+      "twinkle_speed": 3.0950422,
+      "spike_angle": 0.2327653
+    },
+    {
+      "dir": [
+        0.5126737,
+        0.6050999,
+        -0.60911393
+      ],
+      "color": [
+        0.030023929,
+        0.15724444,
+        0.6580679
+      ],
+      "size": 0.0015686749,
+      "brightness": 0.8213761,
+      "is_star_shape": false,
+      "twinkle_phase": 2.440825,
+      "twinkle_speed": 2.2271361,
+      "spike_angle": 1.3842232
+    },
+    {
+      "dir": [
+        -0.4908413,
+        -0.84296024,
+        0.22021088
+      ],
+      "color": [
+        1.0,
+        0.78165025,
+        0.114803396
+      ],
+      "size": 0.0012955788,
+      "brightness": 0.67029124,
+      "is_star_shape": false,
+      "twinkle_phase": 2.8898225,
+      "twinkle_speed": 3.2279677,
+      "spike_angle": 0.8508033
+    },
+    {
+      "dir": [
+        -0.3019416,
+        -0.6798295,
+        0.66832864
+      ],
+      "color": [
+        0.980861,
+        0.27973422,
+        0.048840016
+      ],
+      "size": 0.0013155747,
+      "brightness": 0.7562772,
+      "is_star_shape": false,
+      "twinkle_phase": 4.724006,
+      "twinkle_speed": 1.1410632,
+      "spike_angle": 1.3560627
+    },
+    {
+      "dir": [
+        -0.7444066,
+        0.25364244,
+        -0.61767656
+      ],
+      "color": [
+        0.92875326,
+        0.06616299,
+        0.061332263
+      ],
+      "size": 0.0023419885,
+      "brightness": 0.90530485,
+      "is_star_shape": false,
+      "twinkle_phase": 4.377456,
+      "twinkle_speed": 1.3754423,
+      "spike_angle": 0.63431615
+    },
+    {
+      "dir": [
+        -0.74706733,
+        0.5887794,
+        0.30859256
+      ],
+      "color": [
+        0.9884917,
+        0.081348434,
+        0.040054508
+      ],
+      "size": 0.0015737315,
+      "brightness": 0.9558182,
+      "is_star_shape": true,
+      "twinkle_phase": 2.0544767,
+      "twinkle_speed": 2.902749,
+      "spike_angle": 1.1283983
+    },
+    {
+      "dir": [
+        0.82060003,
+        0.03340197,
+        -0.5705262
+      ],
+      "color": [
+        0.051433217,
+        0.21015184,
+        0.6852592
+      ],
+      "size": 0.0019030385,
+      "brightness": 0.8314826,
+      "is_star_shape": false,
+      "twinkle_phase": 0.016309407,
+      "twinkle_speed": 3.2034535,
+      "spike_angle": 0.29010084
+    },
+    {
+      "dir": [
+        -0.47205126,
+        -0.8579582,
+        -0.20267054
+      ],
+      "color": [
+        0.8934995,
+        0.10896522,
+        0.047313057
+      ],
+      "size": 0.0027592592,
+      "brightness": 0.66510516,
+      "is_star_shape": true,
+      "twinkle_phase": 1.8070463,
+      "twinkle_speed": 1.371402,
+      "spike_angle": 0.4893779
+    },
+    {
+      "dir": [
+        0.28347036,
+        0.41651773,
+        -0.8638041
+      ],
+      "color": [
+        0.92267257,
+        0.9213968,
+        1.0
+      ],
+      "size": 0.0018462301,
+      "brightness": 0.839259,
+      "is_star_shape": true,
+      "twinkle_phase": 0.17073102,
+      "twinkle_speed": 1.3834102,
+      "spike_angle": 1.1619277
+    },
+    {
+      "dir": [
+        0.9585008,
+        -0.10434723,
+        -0.26530713
+      ],
+      "color": [
+        0.97173065,
+        0.9633217,
+        1.0
+      ],
+      "size": 0.002146658,
+      "brightness": 0.9091852,
+      "is_star_shape": false,
+      "twinkle_phase": 2.1866817,
+      "twinkle_speed": 2.1832852,
+      "spike_angle": 1.3881391
+    },
+    {
+      "dir": [
+        -0.071412034,
+        -0.53449833,
+        -0.8421472
+      ],
+      "color": [
+        0.98658925,
+        0.94938374,
+        1.0
+      ],
+      "size": 0.0012311258,
+      "brightness": 0.7878265,
+      "is_star_shape": false,
+      "twinkle_phase": 5.225067,
+      "twinkle_speed": 1.9425814,
+      "spike_angle": 1.4652302
+    },
+    {
+      "dir": [
+        0.30569926,
+        -0.35229912,
+        -0.8845527
+      ],
+      "color": [
+        0.92341197,
+        0.9145032,
+        1.0
+      ],
+      "size": 0.0019455987,
+      "brightness": 0.7804642,
+      "is_star_shape": true,
+      "twinkle_phase": 2.813002,
+      "twinkle_speed": 1.7742515,
+      "spike_angle": 0.0017651453
+    },
+    {
+      "dir": [
+        0.98788273,
+        0.058924317,
+        0.14358152
+      ],
+      "color": [
+        0.95006543,
+        0.10234702,
+        0.051530786
+      ],
+      "size": 0.0017772908,
+      "brightness": 0.66283154,
+      "is_star_shape": true,
+      "twinkle_phase": 0.50007886,
+      "twinkle_speed": 2.2386546,
+      "spike_angle": 1.0746136
+    },
+    {
+      "dir": [
+        0.3163673,
+        0.6279805,
+        0.711022
+      ],
+      "color": [
+        0.9460729,
+        0.100870684,
+        0.06802685
+      ],
+      "size": 0.001475196,
+      "brightness": 0.8942497,
+      "is_star_shape": true,
+      "twinkle_phase": 1.1751057,
+      "twinkle_speed": 2.4557714,
+      "spike_angle": 0.40327144
+    },
+    {
+      "dir": [
+        0.5398651,
+        -0.093123436,
+        0.83658457
+      ],
+      "color": [
+        0.8834495,
+        0.87165207,
+        1.0
+      ],
+      "size": 0.002197659,
+      "brightness": 0.72416323,
+      "is_star_shape": false,
+      "twinkle_phase": 3.2355993,
+      "twinkle_speed": 2.5711637,
+      "spike_angle": 1.0169405
+    },
+    {
+      "dir": [
+        -0.8759277,
+        -0.37637973,
+        0.30180952
+      ],
+      "color": [
+        1.0,
+        0.72144645,
+        0.17076859
+      ],
+      "size": 0.002329044,
+      "brightness": 0.99377835,
+      "is_star_shape": false,
+      "twinkle_phase": 2.3947475,
+      "twinkle_speed": 1.364075,
+      "spike_angle": 0.46011907
+    },
+    {
+      "dir": [
+        0.17408872,
+        -0.61374533,
+        -0.77007127
+      ],
+      "color": [
+        0.050036363,
+        0.13334031,
+        0.81662905
+      ],
+      "size": 0.0016340653,
+      "brightness": 0.840761,
+      "is_star_shape": false,
+      "twinkle_phase": 2.6102276,
+      "twinkle_speed": 2.2902174,
+      "spike_angle": 1.3999654
+    },
+    {
+      "dir": [
+        0.65136814,
+        -0.74482334,
+        -0.14476791
+      ],
+      "color": [
+        0.93628323,
+        0.9307079,
+        1.0
+      ],
+      "size": 0.0017366351,
+      "brightness": 0.96932584,
+      "is_star_shape": false,
+      "twinkle_phase": 1.956755,
+      "twinkle_speed": 3.386229,
+      "spike_angle": 1.3332139
+    },
+    {
+      "dir": [
+        -0.52485543,
+        0.7532114,
+        -0.39648384
+      ],
+      "color": [
+        1.0,
+        0.7458384,
+        0.17519507
+      ],
+      "size": 0.0013460795,
+      "brightness": 0.751275,
+      "is_star_shape": false,
+      "twinkle_phase": 0.7518075,
+      "twinkle_speed": 3.019884,
+      "spike_angle": 1.1093824
+    },
+    {
+      "dir": [
+        -0.45616403,
+        0.16978885,
+        -0.87354815
+      ],
+      "color": [
+        0.95909226,
+        0.10834413,
+        0.058143035
+      ],
+      "size": 0.002607473,
+      "brightness": 0.8109845,
+      "is_star_shape": true,
+      "twinkle_phase": 4.0570073,
+      "twinkle_speed": 2.5346217,
+      "spike_angle": 1.3671335
+    },
+    {
+      "dir": [
+        -0.30920306,
+        -0.10002267,
+        0.9457214
+      ],
+      "color": [
+        0.88953346,
+        0.874207,
+        1.0
+      ],
+      "size": 0.0018525483,
+      "brightness": 0.9048437,
+      "is_star_shape": false,
+      "twinkle_phase": 2.4998496,
+      "twinkle_speed": 3.1201181,
+      "spike_angle": 1.5574006
+    },
+    {
+      "dir": [
+        -0.11224019,
+        -0.50403166,
+        0.85636103
+      ],
+      "color": [
+        0.968352,
+        0.966425,
+        1.0
+      ],
+      "size": 0.0025203137,
+      "brightness": 0.6204499,
+      "is_star_shape": true,
+      "twinkle_phase": 4.159414,
+      "twinkle_speed": 3.490796,
+      "spike_angle": 0.7174952
+    },
+    {
+      "dir": [
+        0.79419667,
+        0.23597455,
+        0.5599712
+      ],
+      "color": [
+        0.94743955,
+        0.3175583,
+        0.03989054
+      ],
+      "size": 0.0016676679,
+      "brightness": 0.9321426,
+      "is_star_shape": true,
+      "twinkle_phase": 2.997318,
+      "twinkle_speed": 1.8739481,
+      "spike_angle": 0.814485
+    },
+    {
+      "dir": [
+        0.5343369,
+        0.22185564,
+        -0.8156373
+      ],
+      "color": [
+        1.0,
+        0.7388409,
+        0.1201208
+      ],
+      "size": 0.001510041,
+      "brightness": 0.6800533,
+      "is_star_shape": false,
+      "twinkle_phase": 2.0928614,
+      "twinkle_speed": 2.9266658,
+      "spike_angle": 0.028144203
+    },
+    {
+      "dir": [
+        0.51825315,
+        -0.6359191,
+        -0.57185715
+      ],
+      "color": [
+        0.032327827,
+        0.13486627,
+        0.72221416
+      ],
+      "size": 0.0015994663,
+      "brightness": 0.8778466,
+      "is_star_shape": true,
+      "twinkle_phase": 1.7003211,
+      "twinkle_speed": 3.2928543,
+      "spike_angle": 0.99389297
+    },
+    {
+      "dir": [
+        0.1772377,
+        0.32468152,
+        -0.92906874
+      ],
+      "color": [
+        1.0,
+        0.79064476,
+        0.19274321
+      ],
+      "size": 0.0027288692,
+      "brightness": 0.64007694,
+      "is_star_shape": true,
+      "twinkle_phase": 1.1612422,
+      "twinkle_speed": 3.0752401,
+      "spike_angle": 0.64354914
+    },
+    {
+      "dir": [
+        -0.22012322,
+        0.84025323,
+        -0.49550006
+      ],
+      "color": [
+        0.945831,
+        0.91055185,
+        1.0
+      ],
+      "size": 0.0016290036,
+      "brightness": 0.9891945,
+      "is_star_shape": true,
+      "twinkle_phase": 2.8389862,
+      "twinkle_speed": 2.8139863,
+      "spike_angle": 0.6845322
+    },
+    {
+      "dir": [
+        0.68014234,
+        0.39061022,
+        -0.6203467
+      ],
+      "color": [
+        0.04146087,
+        0.14698656,
+        0.8153833
+      ],
+      "size": 0.0020244035,
+      "brightness": 0.9528606,
+      "is_star_shape": true,
+      "twinkle_phase": 4.760789,
+      "twinkle_speed": 2.2074018,
+      "spike_angle": 0.6668456
+    },
+    {
+      "dir": [
+        -0.43987742,
+        0.7510549,
+        -0.49236614
+      ],
+      "color": [
+        0.92023087,
+        0.8950324,
+        1.0
+      ],
+      "size": 0.0021407644,
+      "brightness": 0.80044585,
+      "is_star_shape": true,
+      "twinkle_phase": 5.8088098,
+      "twinkle_speed": 2.2798233,
+      "spike_angle": 0.7263436
+    },
+    {
+      "dir": [
+        0.92207396,
+        0.27133107,
+        -0.2759693
+      ],
+      "color": [
+        0.8628346,
+        0.07909785,
+        0.060672812
+      ],
+      "size": 0.0019204563,
+      "brightness": 0.98043054,
+      "is_star_shape": false,
+      "twinkle_phase": 3.9362562,
+      "twinkle_speed": 3.066925,
+      "spike_angle": 0.029876018
+    },
+    {
+      "dir": [
+        -0.34787577,
+        -0.8721012,
+        0.34412497
+      ],
+      "color": [
+        1.0,
+        0.6867179,
+        0.21627587
+      ],
+      "size": 0.0023794726,
+      "brightness": 0.99478114,
+      "is_star_shape": false,
+      "twinkle_phase": 2.6417248,
+      "twinkle_speed": 1.1712557,
+      "spike_angle": 0.64431477
+    },
+    {
+      "dir": [
+        -0.74492353,
+        0.3662119,
+        -0.55765384
+      ],
+      "color": [
+        0.8823193,
+        0.07973863,
+        0.049742818
+      ],
+      "size": 0.0014084717,
+      "brightness": 0.84351873,
+      "is_star_shape": true,
+      "twinkle_phase": 0.08776123,
+      "twinkle_speed": 3.093978,
+      "spike_angle": 0.14493816
+    },
+    {
+      "dir": [
+        -0.4750233,
+        0.5450381,
+        -0.69085914
+      ],
+      "color": [
+        0.9729151,
+        0.9458957,
+        1.0
+      ],
+      "size": 0.0016931897,
+      "brightness": 0.8038926,
+      "is_star_shape": false,
+      "twinkle_phase": 5.1028833,
+      "twinkle_speed": 3.3364167,
+      "spike_angle": 1.0898819
+    },
+    {
+      "dir": [
+        -0.90034956,
+        0.18819523,
+        -0.3923688
+      ],
+      "color": [
+        0.8880406,
+        0.86009556,
+        1.0
+      ],
+      "size": 0.0023845357,
+      "brightness": 0.9333317,
+      "is_star_shape": false,
+      "twinkle_phase": 0.15752327,
+      "twinkle_speed": 1.3530324,
+      "spike_angle": 0.6384577
+    },
+    {
+      "dir": [
+        0.73016375,
+        -0.051730037,
+        -0.68131113
+      ],
+      "color": [
+        0.8719474,
+        0.05780068,
+        0.036879987
+      ],
+      "size": 0.0026209494,
+      "brightness": 0.9084068,
+      "is_star_shape": true,
+      "twinkle_phase": 3.176294,
+      "twinkle_speed": 3.0732596,
+      "spike_angle": 1.1651078
+    },
+    {
+      "dir": [
+        -0.09168308,
+        0.48635256,
+        -0.8689392
+      ],
+      "color": [
+        1.0,
+        0.75314456,
+        0.10070186
+      ],
+      "size": 0.0016375117,
+      "brightness": 0.6301691,
+      "is_star_shape": false,
+      "twinkle_phase": 4.290395,
+      "twinkle_speed": 3.5398898,
+      "spike_angle": 0.26205447
+    },
+    {
+      "dir": [
+        0.05558459,
+        0.7614287,
+        -0.6458612
+      ],
+      "color": [
+        0.986163,
+        0.3260358,
+        0.04177328
+      ],
+      "size": 0.0020189309,
+      "brightness": 0.6788312,
+      "is_star_shape": true,
+      "twinkle_phase": 3.238761,
+      "twinkle_speed": 1.6254925,
+      "spike_angle": 1.3788558
+    },
+    {
+      "dir": [
+        0.9462512,
+        0.10151614,
+        -0.3070885
+      ],
+      "color": [
+        0.9358623,
+        0.9133299,
+        1.0
+      ],
+      "size": 0.0020449515,
+      "brightness": 0.97818714,
+      "is_star_shape": true,
+      "twinkle_phase": 4.454561,
+      "twinkle_speed": 2.9994483,
+      "spike_angle": 1.0869777
+    },
+    {
+      "dir": [
+        -0.5061172,
+        0.7670951,
+        -0.39422137
+      ],
+      "color": [
+        0.9366289,
+        0.90109843,
+        1.0
+      ],
+      "size": 0.0015719051,
+      "brightness": 0.8736541,
+      "is_star_shape": false,
+      "twinkle_phase": 2.6058304,
+      "twinkle_speed": 3.3677688,
+      "spike_angle": 0.39941353
+    },
+    {
+      "dir": [
+        0.98467785,
+        0.026421309,
+        0.17237009
+      ],
+      "color": [
+        0.9058094,
+        0.8899015,
+        1.0
+      ],
+      "size": 0.0016362789,
+      "brightness": 0.67511845,
+      "is_star_shape": false,
+      "twinkle_phase": 1.6865531,
+      "twinkle_speed": 3.505746,
+      "spike_angle": 0.58570814
+    },
+    {
+      "dir": [
+        0.93971515,
+        -0.0023955107,
+        -0.34194994
+      ],
+      "color": [
+        0.98938715,
+        0.30811203,
+        0.029656311
+      ],
+      "size": 0.002478212,
+      "brightness": 0.83706284,
+      "is_star_shape": true,
+      "twinkle_phase": 0.9426593,
+      "twinkle_speed": 2.669478,
+      "spike_angle": 0.95354176
+    },
+    {
+      "dir": [
+        0.55370307,
+        0.032724142,
+        -0.83207095
+      ],
+      "color": [
+        0.92061496,
+        0.27894372,
+        0.027322613
+      ],
+      "size": 0.0014979319,
+      "brightness": 0.9452043,
+      "is_star_shape": false,
+      "twinkle_phase": 1.5515033,
+      "twinkle_speed": 2.251721,
+      "spike_angle": 1.3129163
+    },
+    {
+      "dir": [
+        0.8463005,
+        -0.5317108,
+        0.032547954
+      ],
+      "color": [
+        0.062117778,
+        0.18024051,
+        0.66889256
+      ],
+      "size": 0.0012737049,
+      "brightness": 0.89250046,
+      "is_star_shape": false,
+      "twinkle_phase": 3.2651467,
+      "twinkle_speed": 1.7748116,
+      "spike_angle": 0.9698046
+    },
+    {
+      "dir": [
+        0.6131561,
+        0.66184306,
+        0.43128112
+      ],
+      "color": [
+        0.91756195,
+        0.109536625,
+        0.059920926
+      ],
+      "size": 0.002676914,
+      "brightness": 0.7542043,
+      "is_star_shape": true,
+      "twinkle_phase": 4.3893623,
+      "twinkle_speed": 1.4387673,
+      "spike_angle": 0.6257754
+    },
+    {
+      "dir": [
+        0.17475249,
+        -0.43816334,
+        -0.8817452
+      ],
+      "color": [
+        0.91929567,
+        0.88802916,
+        1.0
+      ],
+      "size": 0.0019523883,
+      "brightness": 0.7237955,
+      "is_star_shape": true,
+      "twinkle_phase": 1.917021,
+      "twinkle_speed": 2.356048,
+      "spike_angle": 0.59488165
+    },
+    {
+      "dir": [
+        0.751874,
+        -0.6314992,
+        0.18945782
+      ],
+      "color": [
+        0.030852158,
+        0.15719391,
+        0.7286134
+      ],
+      "size": 0.0012194391,
+      "brightness": 0.85924745,
+      "is_star_shape": false,
+      "twinkle_phase": 3.8575506,
+      "twinkle_speed": 2.634512,
+      "spike_angle": 1.12247
+    },
+    {
+      "dir": [
+        -0.040838514,
+        0.33739805,
+        -0.9404758
+      ],
+      "color": [
+        1.0,
+        0.8049245,
+        0.11125488
+      ],
+      "size": 0.0026314566,
+      "brightness": 0.78345585,
+      "is_star_shape": true,
+      "twinkle_phase": 1.1795242,
+      "twinkle_speed": 1.7195455,
+      "spike_angle": 0.52021843
+    },
+    {
+      "dir": [
+        -0.8945992,
+        0.068594694,
+        -0.44157338
+      ],
+      "color": [
+        0.99570996,
+        0.28323495,
+        0.032042496
+      ],
+      "size": 0.0015153138,
+      "brightness": 0.9774082,
+      "is_star_shape": false,
+      "twinkle_phase": 6.106496,
+      "twinkle_speed": 2.570126,
+      "spike_angle": 1.0678115
+    },
+    {
+      "dir": [
+        0.63591754,
+        0.5209352,
+        0.56941676
+      ],
+      "color": [
+        0.9818692,
+        0.96310526,
+        1.0
+      ],
+      "size": 0.0012053224,
+      "brightness": 0.85803413,
+      "is_star_shape": false,
+      "twinkle_phase": 2.6161892,
+      "twinkle_speed": 3.1915493,
+      "spike_angle": 1.0052611
+    },
+    {
+      "dir": [
+        0.15569179,
+        0.97595024,
+        -0.15258172
+      ],
+      "color": [
+        1.0,
+        0.70688075,
+        0.15196955
+      ],
+      "size": 0.0022591567,
+      "brightness": 0.88917804,
+      "is_star_shape": true,
+      "twinkle_phase": 5.220396,
+      "twinkle_speed": 1.4659729,
+      "spike_angle": 0.060638495
+    },
+    {
+      "dir": [
+        -0.61280286,
+        0.71472776,
+        0.33710063
+      ],
+      "color": [
+        0.98682207,
+        0.9713515,
+        1.0
+      ],
+      "size": 0.0016524295,
+      "brightness": 0.7436624,
+      "is_star_shape": true,
+      "twinkle_phase": 6.2475276,
+      "twinkle_speed": 2.6664038,
+      "spike_angle": 0.20004313
+    },
+    {
+      "dir": [
+        0.2054242,
+        -0.97554815,
+        0.07814541
+      ],
+      "color": [
+        1.0,
+        0.70607746,
+        0.20125404
+      ],
+      "size": 0.0017569207,
+      "brightness": 0.64319897,
+      "is_star_shape": false,
+      "twinkle_phase": 4.7957597,
+      "twinkle_speed": 3.234105,
+      "spike_angle": 0.25279936
+    },
+    {
+      "dir": [
+        0.673398,
+        -0.6781266,
+        0.29441372
+      ],
+      "color": [
+        0.05721221,
+        0.13348977,
+        0.8549835
+      ],
+      "size": 0.001553847,
+      "brightness": 0.9152851,
+      "is_star_shape": false,
+      "twinkle_phase": 5.9949474,
+      "twinkle_speed": 2.0218863,
+      "spike_angle": 0.7807554
+    },
+    {
+      "dir": [
+        0.26572785,
+        0.73238385,
+        0.62689924
+      ],
+      "color": [
+        0.059390806,
+        0.13852678,
+        0.8313756
+      ],
+      "size": 0.0018231107,
+      "brightness": 0.6546507,
+      "is_star_shape": false,
+      "twinkle_phase": 6.006239,
+      "twinkle_speed": 2.6763628,
+      "spike_angle": 0.582008
+    },
+    {
+      "dir": [
+        0.38264936,
+        -0.8410442,
+        -0.38239267
+      ],
+      "color": [
+        0.06848073,
+        0.14039868,
+        0.7078376
+      ],
+      "size": 0.002762002,
+      "brightness": 0.76891935,
+      "is_star_shape": true,
+      "twinkle_phase": 4.449659,
+      "twinkle_speed": 3.3357706,
+      "spike_angle": 0.7396384
+    },
+    {
+      "dir": [
+        -0.45189938,
+        0.7065425,
+        0.5445959
+      ],
+      "color": [
+        0.9711908,
+        0.28117618,
+        0.04955671
+      ],
+      "size": 0.0018622061,
+      "brightness": 0.7112897,
+      "is_star_shape": true,
+      "twinkle_phase": 2.3022692,
+      "twinkle_speed": 1.449514,
+      "spike_angle": 0.6463913
+    },
+    {
+      "dir": [
+        0.4224612,
+        -0.4164843,
+        -0.8050265
+      ],
+      "color": [
+        0.91746503,
+        0.9058017,
+        1.0
+      ],
+      "size": 0.0018706925,
+      "brightness": 0.80135876,
+      "is_star_shape": false,
+      "twinkle_phase": 5.671838,
+      "twinkle_speed": 3.1633377,
+      "spike_angle": 1.4798682
+    },
+    {
+      "dir": [
+        -0.22748822,
+        -0.3058467,
+        -0.9245036
+      ],
+      "color": [
+        0.94597757,
+        0.93265176,
+        1.0
+      ],
+      "size": 0.0017599342,
+      "brightness": 0.95472294,
+      "is_star_shape": false,
+      "twinkle_phase": 2.3491936,
+      "twinkle_speed": 2.4650288,
+      "spike_angle": 1.4343007
+    },
+    {
+      "dir": [
+        -0.85959417,
+        -0.45996785,
+        -0.22254765
+      ],
+      "color": [
+        0.92290735,
+        0.905293,
+        1.0
+      ],
+      "size": 0.0019127545,
+      "brightness": 0.85252225,
+      "is_star_shape": false,
+      "twinkle_phase": 1.588408,
+      "twinkle_speed": 1.680676,
+      "spike_angle": 0.5696157
+    },
+    {
+      "dir": [
+        0.74081695,
+        -0.47669172,
+        -0.47323912
+      ],
+      "color": [
+        0.9265926,
+        0.24078274,
+        0.024003964
+      ],
+      "size": 0.0027666497,
+      "brightness": 0.73624516,
+      "is_star_shape": true,
+      "twinkle_phase": 2.9753351,
+      "twinkle_speed": 3.3293362,
+      "spike_angle": 0.0736867
+    },
+    {
+      "dir": [
+        0.57465833,
+        0.5305791,
+        -0.62310004
+      ],
+      "color": [
+        0.95351905,
+        0.32178277,
+        0.037063546
+      ],
+      "size": 0.0018151285,
+      "brightness": 0.97092885,
+      "is_star_shape": false,
+      "twinkle_phase": 0.31155652,
+      "twinkle_speed": 2.982986,
+      "spike_angle": 0.5113095
+    },
+    {
+      "dir": [
+        0.2597009,
+        0.9140637,
+        0.31151724
+      ],
+      "color": [
+        1.0,
+        0.77495956,
+        0.1798816
+      ],
+      "size": 0.001357068,
+      "brightness": 0.65450096,
+      "is_star_shape": false,
+      "twinkle_phase": 1.128635,
+      "twinkle_speed": 2.019276,
+      "spike_angle": 0.7718042
+    },
+    {
+      "dir": [
+        0.5780052,
+        0.56616676,
+        -0.5876778
+      ],
+      "color": [
+        1.0,
+        0.83600855,
+        0.13276552
+      ],
+      "size": 0.0016047742,
+      "brightness": 0.6305552,
+      "is_star_shape": false,
+      "twinkle_phase": 3.6637013,
+      "twinkle_speed": 3.4558048,
+      "spike_angle": 1.1962029
+    },
+    {
+      "dir": [
+        0.42375547,
+        0.88949037,
+        0.17099176
+      ],
+      "color": [
+        0.03144554,
+        0.18714343,
+        0.6890197
+      ],
+      "size": 0.0019279658,
+      "brightness": 0.66849524,
+      "is_star_shape": false,
+      "twinkle_phase": 3.264437,
+      "twinkle_speed": 2.5949972,
+      "spike_angle": 1.1760787
+    },
+    {
+      "dir": [
+        -0.9472355,
+        -0.1036153,
+        0.30332983
+      ],
+      "color": [
+        0.9192385,
+        0.90827143,
+        1.0
+      ],
+      "size": 0.0022924528,
+      "brightness": 0.6393841,
+      "is_star_shape": false,
+      "twinkle_phase": 4.834103,
+      "twinkle_speed": 3.39635,
+      "spike_angle": 0.83348817
+    },
+    {
+      "dir": [
+        0.59205204,
+        -0.77080023,
+        -0.23524739
+      ],
+      "color": [
+        0.98862016,
+        0.06613206,
+        0.05455459
+      ],
+      "size": 0.001675203,
+      "brightness": 0.9259262,
+      "is_star_shape": false,
+      "twinkle_phase": 3.9029386,
+      "twinkle_speed": 3.1405954,
+      "spike_angle": 0.7760612
+    },
+    {
+      "dir": [
+        0.0011506533,
+        0.80381083,
+        0.5948839
+      ],
+      "color": [
+        1.0,
+        0.6959076,
+        0.17539346
+      ],
+      "size": 0.002712132,
+      "brightness": 0.7196298,
+      "is_star_shape": true,
+      "twinkle_phase": 1.5849288,
+      "twinkle_speed": 2.3842442,
+      "spike_angle": 0.26338425
+    },
+    {
+      "dir": [
+        -0.30116576,
+        0.91417193,
+        0.2712726
+      ],
+      "color": [
+        0.9127482,
+        0.0763772,
+        0.03241858
+      ],
+      "size": 0.0025163507,
+      "brightness": 0.8655468,
+      "is_star_shape": true,
+      "twinkle_phase": 0.85490406,
+      "twinkle_speed": 1.543285,
+      "spike_angle": 0.24161583
+    },
+    {
+      "dir": [
+        -0.99297386,
+        0.117107764,
+        -0.016996134
+      ],
+      "color": [
+        0.91658765,
+        0.8914587,
+        1.0
+      ],
+      "size": 0.0022188285,
+      "brightness": 0.9321321,
+      "is_star_shape": true,
+      "twinkle_phase": 1.5507932,
+      "twinkle_speed": 2.0031734,
+      "spike_angle": 0.28575215
+    },
+    {
+      "dir": [
+        -0.269779,
+        0.91185176,
+        0.30942792
+      ],
+      "color": [
+        1.0,
+        0.7519392,
+        0.16677067
+      ],
+      "size": 0.002180745,
+      "brightness": 0.917332,
+      "is_star_shape": false,
+      "twinkle_phase": 3.8715844,
+      "twinkle_speed": 1.3443832,
+      "spike_angle": 0.7567651
+    },
+    {
+      "dir": [
+        -0.68002504,
+        0.5274328,
+        0.5092942
+      ],
+      "color": [
+        0.9462586,
+        0.05039421,
+        0.039924882
+      ],
+      "size": 0.0020906515,
+      "brightness": 0.73668134,
+      "is_star_shape": true,
+      "twinkle_phase": 3.3007762,
+      "twinkle_speed": 1.8302232,
+      "spike_angle": 0.8551154
+    },
+    {
+      "dir": [
+        0.8468483,
+        0.35083866,
+        -0.3997002
+      ],
+      "color": [
+        1.0,
+        0.73734754,
+        0.13092422
+      ],
+      "size": 0.0014775014,
+      "brightness": 0.68850267,
+      "is_star_shape": true,
+      "twinkle_phase": 6.0013294,
+      "twinkle_speed": 2.4494905,
+      "spike_angle": 0.25378114
+    },
+    {
+      "dir": [
+        -0.12007736,
+        -0.22496417,
+        0.96693987
+      ],
+      "color": [
+        0.97709984,
+        0.9442253,
+        1.0
+      ],
+      "size": 0.0026923278,
+      "brightness": 0.9485457,
+      "is_star_shape": true,
+      "twinkle_phase": 2.5708563,
+      "twinkle_speed": 2.6359963,
+      "spike_angle": 0.07637509
+    },
+    {
+      "dir": [
+        -0.6460525,
+        0.75510514,
+        0.11150085
+      ],
+      "color": [
+        1.0,
+        0.8183733,
+        0.17378363
+      ],
+      "size": 0.0018266295,
+      "brightness": 0.8376464,
+      "is_star_shape": true,
+      "twinkle_phase": 4.6423464,
+      "twinkle_speed": 2.1837049,
+      "spike_angle": 0.8019736
+    },
+    {
+      "dir": [
+        0.9946391,
+        -0.027935624,
+        -0.09956226
+      ],
+      "color": [
+        0.88544905,
+        0.8619828,
+        1.0
+      ],
+      "size": 0.0022825669,
+      "brightness": 0.6979155,
+      "is_star_shape": false,
+      "twinkle_phase": 6.081845,
+      "twinkle_speed": 2.7162523,
+      "spike_angle": 1.0127721
+    },
+    {
+      "dir": [
+        -0.4236533,
+        -0.1643343,
+        -0.89079297
+      ],
+      "color": [
+        0.9246929,
+        0.9025048,
+        1.0
+      ],
+      "size": 0.0018991043,
+      "brightness": 0.9903563,
+      "is_star_shape": true,
+      "twinkle_phase": 1.3481538,
+      "twinkle_speed": 1.6782141,
+      "spike_angle": 0.82689697
+    },
+    {
+      "dir": [
+        0.2005469,
+        0.6178516,
+        -0.7602896
+      ],
+      "color": [
+        1.0,
+        0.6942651,
+        0.18074492
+      ],
+      "size": 0.0022255282,
+      "brightness": 0.8684249,
+      "is_star_shape": true,
+      "twinkle_phase": 0.7310239,
+      "twinkle_speed": 3.2074752,
+      "spike_angle": 0.08562982
+    },
+    {
+      "dir": [
+        -0.6892208,
+        0.373008,
+        0.62116003
+      ],
+      "color": [
+        0.91778934,
+        0.90524495,
+        1.0
+      ],
+      "size": 0.0018583222,
+      "brightness": 0.8465978,
+      "is_star_shape": false,
+      "twinkle_phase": 0.67573094,
+      "twinkle_speed": 1.3893933,
+      "spike_angle": 0.14816491
+    },
+    {
+      "dir": [
+        0.2573514,
+        -0.4466672,
+        0.85688895
+      ],
+      "color": [
+        0.97660947,
+        0.9689967,
+        1.0
+      ],
+      "size": 0.0020780775,
+      "brightness": 0.9627832,
+      "is_star_shape": false,
+      "twinkle_phase": 2.7956746,
+      "twinkle_speed": 2.6353931,
+      "spike_angle": 0.47419295
+    },
+    {
+      "dir": [
+        0.8539496,
+        -0.061657667,
+        0.51668984
+      ],
+      "color": [
+        0.031588044,
+        0.14856455,
+        0.71455556
+      ],
+      "size": 0.0022704522,
+      "brightness": 0.99618715,
+      "is_star_shape": false,
+      "twinkle_phase": 2.8347929,
+      "twinkle_speed": 2.2710047,
+      "spike_angle": 0.076692484
+    },
+    {
+      "dir": [
+        -0.07879221,
+        -0.99681556,
+        -0.0122690825
+      ],
+      "color": [
+        0.85179275,
+        0.10337506,
+        0.060365982
+      ],
+      "size": 0.002727706,
+      "brightness": 0.68411744,
+      "is_star_shape": true,
+      "twinkle_phase": 5.409086,
+      "twinkle_speed": 1.3816768,
+      "spike_angle": 0.60932475
+    },
+    {
+      "dir": [
+        0.23183893,
+        0.7131757,
+        -0.66153705
+      ],
+      "color": [
+        0.9643923,
+        0.93750197,
+        1.0
+      ],
+      "size": 0.001415007,
+      "brightness": 0.6523468,
+      "is_star_shape": false,
+      "twinkle_phase": 5.823846,
+      "twinkle_speed": 3.5403333,
+      "spike_angle": 0.21387798
+    },
+    {
+      "dir": [
+        0.47151944,
+        -0.8565146,
+        -0.20988622
+      ],
+      "color": [
+        1.0,
+        0.7905231,
+        0.17191312
+      ],
+      "size": 0.0015466642,
+      "brightness": 0.68268836,
+      "is_star_shape": false,
+      "twinkle_phase": 1.0035669,
+      "twinkle_speed": 2.1160035,
+      "spike_angle": 0.2951723
+    },
+    {
+      "dir": [
+        0.6689067,
+        0.4509796,
+        -0.5909156
+      ],
+      "color": [
+        1.0,
+        0.7987269,
+        0.1857474
+      ],
+      "size": 0.0016873303,
+      "brightness": 0.9048837,
+      "is_star_shape": false,
+      "twinkle_phase": 2.2310278,
+      "twinkle_speed": 2.2871437,
+      "spike_angle": 1.5592451
+    },
+    {
+      "dir": [
+        -0.80233604,
+        0.40046883,
+        -0.4425851
+      ],
+      "color": [
+        0.93233687,
+        0.24168178,
+        0.039554853
+      ],
+      "size": 0.0016182349,
+      "brightness": 0.6889678,
+      "is_star_shape": false,
+      "twinkle_phase": 5.5104065,
+      "twinkle_speed": 2.3731513,
+      "spike_angle": 0.042216774
+    },
+    {
+      "dir": [
+        0.75389224,
+        -0.6567756,
+        0.017098494
+      ],
+      "color": [
+        1.0,
+        0.7168998,
+        0.10498738
+      ],
+      "size": 0.0022060466,
+      "brightness": 0.99049413,
+      "is_star_shape": false,
+      "twinkle_phase": 5.675075,
+      "twinkle_speed": 1.4150474,
+      "spike_angle": 1.557731
+    },
+    {
+      "dir": [
+        0.046263326,
+        -0.99336195,
+        -0.10531742
+      ],
+      "color": [
+        0.95910823,
+        0.2672761,
+        0.043853793
+      ],
+      "size": 0.0017040425,
+      "brightness": 0.82692885,
+      "is_star_shape": false,
+      "twinkle_phase": 3.8873186,
+      "twinkle_speed": 1.6801739,
+      "spike_angle": 0.78825355
+    },
+    {
+      "dir": [
+        -0.89460146,
+        0.34370935,
+        0.2855732
+      ],
+      "color": [
+        0.8920121,
+        0.87110585,
+        1.0
+      ],
+      "size": 0.002539111,
+      "brightness": 0.90813136,
+      "is_star_shape": true,
+      "twinkle_phase": 4.0021124,
+      "twinkle_speed": 1.9213766,
+      "spike_angle": 1.3460071
+    },
+    {
+      "dir": [
+        -0.7782856,
+        -0.46474952,
+        -0.4222317
+      ],
+      "color": [
+        0.98902404,
+        0.9786004,
+        1.0
+      ],
+      "size": 0.0025755689,
+      "brightness": 0.7934983,
+      "is_star_shape": true,
+      "twinkle_phase": 5.074219,
+      "twinkle_speed": 1.4823983,
+      "spike_angle": 0.84527916
+    },
+    {
+      "dir": [
+        -0.4431712,
+        0.6047753,
+        0.6616994
+      ],
+      "color": [
+        0.9215934,
+        0.8882565,
+        1.0
+      ],
+      "size": 0.0020826387,
+      "brightness": 0.8518056,
+      "is_star_shape": true,
+      "twinkle_phase": 3.9961689,
+      "twinkle_speed": 2.3457491,
+      "spike_angle": 1.5604972
+    },
+    {
+      "dir": [
+        -0.6249778,
+        -0.19671917,
+        0.7554497
+      ],
+      "color": [
+        0.89387923,
+        0.86971426,
+        1.0
+      ],
+      "size": 0.0021137153,
+      "brightness": 0.7763484,
+      "is_star_shape": true,
+      "twinkle_phase": 2.909193,
+      "twinkle_speed": 2.564282,
+      "spike_angle": 0.119378425
+    },
+    {
+      "dir": [
+        0.34082043,
+        -0.9372784,
+        0.07314797
+      ],
+      "color": [
+        0.9518765,
+        0.93518376,
+        1.0
+      ],
+      "size": 0.0016102691,
+      "brightness": 0.7393486,
+      "is_star_shape": true,
+      "twinkle_phase": 2.5386705,
+      "twinkle_speed": 1.3170035,
+      "spike_angle": 0.41657242
+    },
+    {
+      "dir": [
+        -0.8704875,
+        -0.33656406,
+        -0.35913253
+      ],
+      "color": [
+        0.9708487,
+        0.3090222,
+        0.034732208
+      ],
+      "size": 0.0014207219,
+      "brightness": 0.9879489,
+      "is_star_shape": false,
+      "twinkle_phase": 0.7437586,
+      "twinkle_speed": 1.1683637,
+      "spike_angle": 1.3798122
+    },
+    {
+      "dir": [
+        0.14697094,
+        -0.9891207,
+        -0.00632169
+      ],
+      "color": [
+        0.96852136,
+        0.95771617,
+        1.0
+      ],
+      "size": 0.0022033644,
+      "brightness": 0.7616403,
+      "is_star_shape": true,
+      "twinkle_phase": 1.236899,
+      "twinkle_speed": 3.1014905,
+      "spike_angle": 0.574873
+    },
+    {
+      "dir": [
+        0.2607697,
+        -0.9303801,
+        0.25766647
+      ],
+      "color": [
+        1.0,
+        0.7582021,
+        0.13566741
+      ],
+      "size": 0.0020495148,
+      "brightness": 0.98491347,
+      "is_star_shape": false,
+      "twinkle_phase": 0.8448171,
+      "twinkle_speed": 1.509698,
+      "spike_angle": 0.8882265
+    },
+    {
+      "dir": [
+        -0.033020232,
+        0.27402937,
+        0.96115434
+      ],
+      "color": [
+        0.030025935,
+        0.13386765,
+        0.6905643
+      ],
+      "size": 0.0025953255,
+      "brightness": 0.71590114,
+      "is_star_shape": true,
+      "twinkle_phase": 2.1932256,
+      "twinkle_speed": 2.9494095,
+      "spike_angle": 0.84637916
+    },
+    {
+      "dir": [
+        -0.9955181,
+        0.023979545,
+        0.09148064
+      ],
+      "color": [
+        0.9743623,
+        0.3261053,
+        0.044599794
+      ],
+      "size": 0.002373021,
+      "brightness": 0.7173557,
+      "is_star_shape": true,
+      "twinkle_phase": 0.6180276,
+      "twinkle_speed": 1.9657483,
+      "spike_angle": 0.9284612
+    },
+    {
+      "dir": [
+        -0.16044474,
+        -0.9870386,
+        -0.0034984613
+      ],
+      "color": [
+        1.0,
+        0.80175304,
+        0.18749323
+      ],
+      "size": 0.0023969826,
+      "brightness": 0.8868871,
+      "is_star_shape": true,
+      "twinkle_phase": 0.113885716,
+      "twinkle_speed": 2.4862218,
+      "spike_angle": 1.4164057
+    },
+    {
+      "dir": [
+        0.26132253,
+        0.9625827,
+        0.07172915
+      ],
+      "color": [
+        0.8717318,
+        0.07083809,
+        0.030274557
+      ],
+      "size": 0.0012163015,
+      "brightness": 0.9831238,
+      "is_star_shape": false,
+      "twinkle_phase": 2.2322495,
+      "twinkle_speed": 2.7697835,
+      "spike_angle": 0.84351206
+    },
+    {
+      "dir": [
+        0.69014406,
+        0.0021697285,
+        0.7236688
+      ],
+      "color": [
+        1.0,
+        0.81534994,
+        0.15544894
+      ],
+      "size": 0.0012325771,
+      "brightness": 0.82590884,
+      "is_star_shape": false,
+      "twinkle_phase": 0.08030517,
+      "twinkle_speed": 3.002347,
+      "spike_angle": 0.8349595
+    },
+    {
+      "dir": [
+        -0.75259805,
+        0.08173549,
+        0.6533878
+      ],
+      "color": [
+        0.9881933,
+        0.9832102,
+        1.0
+      ],
+      "size": 0.0020056139,
+      "brightness": 0.62408847,
+      "is_star_shape": true,
+      "twinkle_phase": 5.1050696,
+      "twinkle_speed": 2.0673785,
+      "spike_angle": 1.3287498
+    },
+    {
+      "dir": [
+        0.7668036,
+        -0.12639774,
+        -0.62931395
+      ],
+      "color": [
+        0.98956555,
+        0.9669526,
+        1.0
+      ],
+      "size": 0.0017986649,
+      "brightness": 0.99951965,
+      "is_star_shape": true,
+      "twinkle_phase": 0.070927516,
+      "twinkle_speed": 3.5356283,
+      "spike_angle": 0.7893073
+    },
+    {
+      "dir": [
+        -0.89963365,
+        -0.36658514,
+        0.23722273
+      ],
+      "color": [
+        0.89502877,
+        0.8872818,
+        1.0
+      ],
+      "size": 0.0020598215,
+      "brightness": 0.8415981,
+      "is_star_shape": true,
+      "twinkle_phase": 0.24148738,
+      "twinkle_speed": 2.1843896,
+      "spike_angle": 0.42296574
+    },
+    {
+      "dir": [
+        0.26990193,
+        -0.06570006,
+        -0.9606438
+      ],
+      "color": [
+        0.9089243,
+        0.90156394,
+        1.0
+      ],
+      "size": 0.0020432232,
+      "brightness": 0.6490408,
+      "is_star_shape": true,
+      "twinkle_phase": 5.3323846,
+      "twinkle_speed": 2.1813593,
+      "spike_angle": 1.1651692
+    },
+    {
+      "dir": [
+        0.93662155,
+        -0.33326602,
+        0.108045824
+      ],
+      "color": [
+        0.06333892,
+        0.18686731,
+        0.667335
+      ],
+      "size": 0.0019959079,
+      "brightness": 0.68741226,
+      "is_star_shape": false,
+      "twinkle_phase": 2.2087984,
+      "twinkle_speed": 3.3206897,
+      "spike_angle": 0.6088973
+    },
+    {
+      "dir": [
+        0.7317026,
+        -0.510521,
+        0.45164114
+      ],
+      "color": [
+        0.031166818,
+        0.20758922,
+        0.7402654
+      ],
+      "size": 0.0025572153,
+      "brightness": 0.6372066,
+      "is_star_shape": true,
+      "twinkle_phase": 3.5466712,
+      "twinkle_speed": 1.3976939,
+      "spike_angle": 0.73540026
+    },
+    {
+      "dir": [
+        0.032927833,
+        -0.8183576,
+        0.5737653
+      ],
+      "color": [
+        0.96618503,
+        0.96225893,
+        1.0
+      ],
+      "size": 0.0015560345,
+      "brightness": 0.8584905,
+      "is_star_shape": false,
+      "twinkle_phase": 4.2525463,
+      "twinkle_speed": 3.1815925,
+      "spike_angle": 0.7501275
+    },
+    {
+      "dir": [
+        -0.12854855,
+        -0.9804667,
+        -0.14886335
+      ],
+      "color": [
+        0.91385335,
+        0.90461046,
+        1.0
+      ],
+      "size": 0.002410232,
+      "brightness": 0.88637096,
+      "is_star_shape": true,
+      "twinkle_phase": 2.0509248,
+      "twinkle_speed": 2.5390093,
+      "spike_angle": 0.0018807744
+    },
+    {
+      "dir": [
+        0.9778852,
+        0.1848469,
+        -0.097838596
+      ],
+      "color": [
+        0.9249421,
+        0.2253261,
+        0.04162832
+      ],
+      "size": 0.0021757914,
+      "brightness": 0.7331679,
+      "is_star_shape": false,
+      "twinkle_phase": 0.5812023,
+      "twinkle_speed": 1.1733115,
+      "spike_angle": 0.011925614
+    },
+    {
+      "dir": [
+        -0.58619046,
+        -0.7943541,
+        -0.15931821
+      ],
+      "color": [
+        0.9952402,
+        0.98869586,
+        1.0
+      ],
+      "size": 0.0023919395,
+      "brightness": 0.76621425,
+      "is_star_shape": true,
+      "twinkle_phase": 1.4886247,
+      "twinkle_speed": 3.5784574,
+      "spike_angle": 1.2186484
+    },
+    {
+      "dir": [
+        -0.50648624,
+        0.504338,
+        -0.6993675
+      ],
+      "color": [
+        0.9384062,
+        0.90757835,
+        1.0
+      ],
+      "size": 0.0022719468,
+      "brightness": 0.6312284,
+      "is_star_shape": false,
+      "twinkle_phase": 2.6903443,
+      "twinkle_speed": 3.597063,
+      "spike_angle": 1.4987339
+    },
+    {
+      "dir": [
+        0.11395733,
+        -0.99273455,
+        -0.038624
+      ],
+      "color": [
+        1.0,
+        0.83013284,
+        0.11010731
+      ],
+      "size": 0.002358155,
+      "brightness": 0.8764012,
+      "is_star_shape": false,
+      "twinkle_phase": 4.727081,
+      "twinkle_speed": 1.8110509,
+      "spike_angle": 1.5242546
+    },
+    {
+      "dir": [
+        0.5006282,
+        0.74601865,
+        -0.43912137
+      ],
+      "color": [
+        0.9718203,
+        0.958106,
+        1.0
+      ],
+      "size": 0.0013410583,
+      "brightness": 0.9453937,
+      "is_star_shape": false,
+      "twinkle_phase": 3.0142524,
+      "twinkle_speed": 1.2368248,
+      "spike_angle": 0.5948477
+    },
+    {
+      "dir": [
+        -0.56453204,
+        0.48273772,
+        0.6695282
+      ],
+      "color": [
+        0.038693674,
+        0.13389838,
+        0.68292326
+      ],
+      "size": 0.001290567,
+      "brightness": 0.67696416,
+      "is_star_shape": false,
+      "twinkle_phase": 1.7750417,
+      "twinkle_speed": 2.6054108,
+      "spike_angle": 1.1001204
+    },
+    {
+      "dir": [
+        0.6285848,
+        0.52814215,
+        0.57091784
+      ],
+      "color": [
+        0.9178581,
+        0.9008422,
+        1.0
+      ],
+      "size": 0.0014647893,
+      "brightness": 0.95527375,
+      "is_star_shape": true,
+      "twinkle_phase": 2.9702613,
+      "twinkle_speed": 2.2668216,
+      "spike_angle": 0.5580108
+    },
+    {
+      "dir": [
+        0.3541483,
+        0.42949116,
+        -0.8307324
+      ],
+      "color": [
+        0.92303807,
+        0.8992322,
+        1.0
+      ],
+      "size": 0.0020506857,
+      "brightness": 0.9440972,
+      "is_star_shape": false,
+      "twinkle_phase": 1.7865293,
+      "twinkle_speed": 2.225742,
+      "spike_angle": 0.98558867
+    },
+    {
+      "dir": [
+        0.700918,
+        0.5495985,
+        -0.45459384
+      ],
+      "color": [
+        0.97251785,
+        0.93521553,
+        1.0
+      ],
+      "size": 0.0022010799,
+      "brightness": 0.8168694,
+      "is_star_shape": false,
+      "twinkle_phase": 5.219224,
+      "twinkle_speed": 1.8978149,
+      "spike_angle": 1.0401676
+    },
+    {
+      "dir": [
+        -0.82796717,
+        0.043434385,
+        -0.55909216
+      ],
+      "color": [
+        0.9699313,
+        0.9564646,
+        1.0
+      ],
+      "size": 0.0026376275,
+      "brightness": 0.6688533,
+      "is_star_shape": true,
+      "twinkle_phase": 6.0327134,
+      "twinkle_speed": 1.6613399,
+      "spike_angle": 0.6586237
+    },
+    {
+      "dir": [
+        0.73924744,
+        -0.39491057,
+        0.5454896
+      ],
+      "color": [
+        0.9639753,
+        0.26176682,
+        0.032489933
+      ],
+      "size": 0.0014868027,
+      "brightness": 0.9759797,
+      "is_star_shape": false,
+      "twinkle_phase": 6.085925,
+      "twinkle_speed": 2.4610624,
+      "spike_angle": 1.0330034
+    },
+    {
+      "dir": [
+        0.6727948,
+        0.6547439,
+        -0.344467
+      ],
+      "color": [
+        0.95492595,
+        0.31732127,
+        0.043910243
+      ],
+      "size": 0.002593738,
+      "brightness": 0.8932309,
+      "is_star_shape": true,
+      "twinkle_phase": 0.7460427,
+      "twinkle_speed": 1.592468,
+      "spike_angle": 1.1291094
+    },
+    {
+      "dir": [
+        0.31363887,
+        0.47471094,
+        0.82236254
+      ],
+      "color": [
+        0.901361,
+        0.89291084,
+        1.0
+      ],
+      "size": 0.002021244,
+      "brightness": 0.7203182,
+      "is_star_shape": false,
+      "twinkle_phase": 4.635729,
+      "twinkle_speed": 1.2459201,
+      "spike_angle": 0.29693297
+    },
+    {
+      "dir": [
+        0.8321205,
+        -0.53859967,
+        0.13223507
+      ],
+      "color": [
+        0.8596047,
+        0.053857442,
+        0.030103378
+      ],
+      "size": 0.00196432,
+      "brightness": 0.88272464,
+      "is_star_shape": true,
+      "twinkle_phase": 1.5377398,
+      "twinkle_speed": 3.4941115,
+      "spike_angle": 1.4413769
+    },
+    {
+      "dir": [
+        -0.19873552,
+        0.57497996,
+        0.7936639
+      ],
+      "color": [
+        1.0,
+        0.745142,
+        0.15652595
+      ],
+      "size": 0.002185688,
+      "brightness": 0.76474845,
+      "is_star_shape": false,
+      "twinkle_phase": 5.788159,
+      "twinkle_speed": 2.6039605,
+      "spike_angle": 0.6434243
+    },
+    {
+      "dir": [
+        0.6748824,
+        -0.57190025,
+        0.4663302
+      ],
+      "color": [
+        1.0,
+        0.73829824,
+        0.10689556
+      ],
+      "size": 0.0023075577,
+      "brightness": 0.7833179,
+      "is_star_shape": false,
+      "twinkle_phase": 1.780439,
+      "twinkle_speed": 2.0114527,
+      "spike_angle": 0.4004583
+    },
+    {
+      "dir": [
+        0.6936897,
+        0.6047293,
+        -0.39127627
+      ],
+      "color": [
+        0.9065546,
+        0.8802078,
+        1.0
+      ],
+      "size": 0.0027589803,
+      "brightness": 0.68000233,
+      "is_star_shape": true,
+      "twinkle_phase": 0.4402188,
+      "twinkle_speed": 3.5731316,
+      "spike_angle": 1.3653572
+    },
+    {
+      "dir": [
+        0.21678028,
+        -0.8211819,
+        -0.52788883
+      ],
+      "color": [
+        0.053577345,
+        0.16142464,
+        0.8277393
+      ],
+      "size": 0.0019324105,
+      "brightness": 0.7911843,
+      "is_star_shape": false,
+      "twinkle_phase": 1.6677749,
+      "twinkle_speed": 3.2885423,
+      "spike_angle": 0.026652262
+    },
+    {
+      "dir": [
+        0.5866679,
+        0.3709463,
+        0.71987474
+      ],
+      "color": [
+        0.98347074,
+        0.077223025,
+        0.04788573
+      ],
+      "size": 0.002359162,
+      "brightness": 0.68028885,
+      "is_star_shape": false,
+      "twinkle_phase": 2.4681687,
+      "twinkle_speed": 1.1625757,
+      "spike_angle": 1.2360524
+    },
+    {
+      "dir": [
+        -0.3663938,
+        0.8538846,
+        0.369644
+      ],
+      "color": [
+        1.0,
+        0.7706111,
+        0.17869009
+      ],
+      "size": 0.001639763,
+      "brightness": 0.96301806,
+      "is_star_shape": false,
+      "twinkle_phase": 4.350754,
+      "twinkle_speed": 1.9443884,
+      "spike_angle": 0.9891875
+    },
+    {
+      "dir": [
+        0.17978129,
+        -0.5475749,
+        0.8172151
+      ],
+      "color": [
+        1.0,
+        0.8025185,
+        0.1462867
+      ],
+      "size": 0.0018461593,
+      "brightness": 0.86938494,
+      "is_star_shape": false,
+      "twinkle_phase": 5.098679,
+      "twinkle_speed": 1.3120548,
+      "spike_angle": 0.554935
+    },
+    {
+      "dir": [
+        0.3457445,
+        0.8703481,
+        -0.35064965
+      ],
+      "color": [
+        1.0,
+        0.7579291,
+        0.18640922
+      ],
+      "size": 0.0023828994,
+      "brightness": 0.6627173,
+      "is_star_shape": false,
+      "twinkle_phase": 3.3651333,
+      "twinkle_speed": 1.3650694,
+      "spike_angle": 1.3830785
+    },
+    {
+      "dir": [
+        0.7442102,
+        -0.66007376,
+        0.102243885
+      ],
+      "color": [
+        0.9528379,
+        0.94486827,
+        1.0
+      ],
+      "size": 0.0016731148,
+      "brightness": 0.6994103,
+      "is_star_shape": false,
+      "twinkle_phase": 0.364662,
+      "twinkle_speed": 2.3056662,
+      "spike_angle": 0.71894985
+    },
+    {
+      "dir": [
+        0.39763516,
+        0.05656767,
+        -0.91579825
+      ],
+      "color": [
+        0.9730387,
+        0.9461469,
+        1.0
+      ],
+      "size": 0.0015830696,
+      "brightness": 0.9265015,
+      "is_star_shape": false,
+      "twinkle_phase": 5.9585967,
+      "twinkle_speed": 1.696856,
+      "spike_angle": 1.4605944
+    },
+    {
+      "dir": [
+        0.7871953,
+        -0.54461,
+        0.28934997
+      ],
+      "color": [
+        0.992981,
+        0.9897916,
+        1.0
+      ],
+      "size": 0.0023241434,
+      "brightness": 0.87262356,
+      "is_star_shape": true,
+      "twinkle_phase": 4.771627,
+      "twinkle_speed": 1.9039469,
+      "spike_angle": 1.5496378
+    },
+    {
+      "dir": [
+        0.29931343,
+        0.1740725,
+        0.93814194
+      ],
+      "color": [
+        0.923691,
+        0.071314335,
+        0.061181344
+      ],
+      "size": 0.0020078346,
+      "brightness": 0.87228745,
+      "is_star_shape": false,
+      "twinkle_phase": 5.542103,
+      "twinkle_speed": 3.570827,
+      "spike_angle": 0.65178126
+    },
+    {
+      "dir": [
+        -0.24779812,
+        -0.9686173,
+        -0.019406341
+      ],
+      "color": [
+        0.89471287,
+        0.8660688,
+        1.0
+      ],
+      "size": 0.0021051278,
+      "brightness": 0.9721851,
+      "is_star_shape": false,
+      "twinkle_phase": 6.1117864,
+      "twinkle_speed": 2.236256,
+      "spike_angle": 0.2563629
+    },
+    {
+      "dir": [
+        -0.17265128,
+        -0.7082912,
+        0.6844817
+      ],
+      "color": [
+        1.0,
+        0.75564814,
+        0.1738523
+      ],
+      "size": 0.0023505152,
+      "brightness": 0.8083272,
+      "is_star_shape": false,
+      "twinkle_phase": 0.2395523,
+      "twinkle_speed": 2.0869944,
+      "spike_angle": 0.20367266
+    },
+    {
+      "dir": [
+        0.8995382,
+        -0.09350836,
+        -0.42671672
+      ],
+      "color": [
+        0.93691784,
+        0.93667084,
+        1.0
+      ],
+      "size": 0.0020666646,
+      "brightness": 0.8404296,
+      "is_star_shape": false,
+      "twinkle_phase": 6.054643,
+      "twinkle_speed": 2.3377237,
+      "spike_angle": 0.42619726
+    },
+    {
+      "dir": [
+        -0.92937154,
+        0.3386561,
+        -0.146904
+      ],
+      "color": [
+        0.8995638,
+        0.8650364,
+        1.0
+      ],
+      "size": 0.0015041124,
+      "brightness": 0.69682175,
+      "is_star_shape": false,
+      "twinkle_phase": 3.0144966,
+      "twinkle_speed": 3.5226603,
+      "spike_angle": 1.0637423
+    },
+    {
+      "dir": [
+        0.3030275,
+        0.6755786,
+        -0.6721368
+      ],
+      "color": [
+        0.85564977,
+        0.06537047,
+        0.053939838
+      ],
+      "size": 0.0021638917,
+      "brightness": 0.7491549,
+      "is_star_shape": false,
+      "twinkle_phase": 0.8959347,
+      "twinkle_speed": 1.6777986,
+      "spike_angle": 1.517785
+    },
+    {
+      "dir": [
+        -0.3738134,
+        0.62821627,
+        0.6823546
+      ],
+      "color": [
+        1.0,
+        0.7626389,
+        0.15345399
+      ],
+      "size": 0.0021510788,
+      "brightness": 0.99632794,
+      "is_star_shape": true,
+      "twinkle_phase": 2.9007244,
+      "twinkle_speed": 2.8056502,
+      "spike_angle": 0.48018488
+    },
+    {
+      "dir": [
+        0.38146752,
+        -0.635267,
+        -0.6715045
+      ],
+      "color": [
+        1.0,
+        0.83982706,
+        0.16050181
+      ],
+      "size": 0.0014867268,
+      "brightness": 0.7021441,
+      "is_star_shape": false,
+      "twinkle_phase": 3.1546133,
+      "twinkle_speed": 3.2577877,
+      "spike_angle": 0.10544105
+    }
+  ],
+  "universe_deepsky": [
+    {
+      "kind": "Nebula",
+      "dir": [
+        0.825284,
+        0.24125206,
+        -0.51059157
+      ],
+      "color_core": [
+        0.86,
+        0.3,
+        0.2
+      ],
+      "color_outer": [
+        0.46,
+        0.12,
+        0.42
+      ],
+      "size": 0.21081506,
+      "opacity": 0.22948897,
+      "roll": 3.1109018,
+      "aspect": 0.8797612,
+      "seed": 3.9871302
+    },
+    {
+      "kind": "Nebula",
+      "dir": [
+        0.10861026,
+        0.5946696,
+        0.7966002
+      ],
+      "color_core": [
+        0.22,
+        0.74,
+        0.88
+      ],
+      "color_outer": [
+        0.14,
+        0.22,
+        0.62
+      ],
+      "size": 0.19842495,
+      "opacity": 0.2647832,
+      "roll": 2.8132384,
+      "aspect": 0.9417128,
+      "seed": 78.54569
+    },
+    {
+      "kind": "Nebula",
+      "dir": [
+        -0.9077956,
+        0.31471443,
+        -0.27724028
+      ],
+      "color_core": [
+        0.42,
+        0.56,
+        0.96
+      ],
+      "color_outer": [
+        0.34,
+        0.14,
+        0.58
+      ],
+      "size": 0.24657977,
+      "opacity": 0.23894076,
+      "roll": 3.1972134,
+      "aspect": 0.60697395,
+      "seed": 40.84761
+    },
+    {
+      "kind": "Nebula",
+      "dir": [
+        -0.27088848,
+        -0.6035983,
+        0.74985904
+      ],
+      "color_core": [
+        0.42,
+        0.56,
+        0.96
+      ],
+      "color_outer": [
+        0.34,
+        0.14,
+        0.58
+      ],
+      "size": 0.20879112,
+      "opacity": 0.23831958,
+      "roll": 1.9166458,
+      "aspect": 0.85344017,
+      "seed": 4.31007
+    },
+    {
+      "kind": "Nebula",
+      "dir": [
+        0.51628345,
+        0.85380477,
+        0.06684943
+      ],
+      "color_core": [
+        0.24,
+        0.68,
+        0.64
+      ],
+      "color_outer": [
+        0.7,
+        0.36,
+        0.22
+      ],
+      "size": 0.2739703,
+      "opacity": 0.19878699,
+      "roll": 1.0103084,
+      "aspect": 0.55055386,
+      "seed": 23.55735
+    },
+    {
+      "kind": "SpiralGalaxy",
+      "dir": [
+        0.13048528,
+        0.0336113,
+        -0.9908804
+      ],
+      "color_core": [
+        1.0,
+        0.91807127,
+        0.772976
+      ],
+      "color_outer": [
+        0.68,
+        0.54,
+        0.96
+      ],
+      "size": 0.082920566,
+      "opacity": 0.59413505,
+      "roll": 1.0785395,
+      "aspect": 0.3940891,
+      "seed": -3.1501517
+    },
+    {
+      "kind": "SpiralGalaxy",
+      "dir": [
+        0.9529557,
+        0.3023516,
+        0.021426562
+      ],
+      "color_core": [
+        1.0,
+        0.89195484,
+        0.7440714
+      ],
+      "color_outer": [
+        0.42,
+        0.64,
+        1.0
+      ],
+      "size": 0.07725683,
+      "opacity": 0.57891417,
+      "roll": 2.43405,
+      "aspect": 0.5402568,
+      "seed": -2.563961
+    },
+    {
+      "kind": "SpiralGalaxy",
+      "dir": [
+        -0.85387033,
+        -0.21600893,
+        0.47354594
+      ],
+      "color_core": [
+        1.0,
+        0.90633136,
+        0.6569972
+      ],
+      "color_outer": [
+        0.68,
+        0.54,
+        0.96
+      ],
+      "size": 0.08454173,
+      "opacity": 0.42883542,
+      "roll": 1.0617241,
+      "aspect": 0.3747283,
+      "seed": 3.4975479
+    },
+    {
+      "kind": "EllipticalGalaxy",
+      "dir": [
+        -0.79721904,
+        0.53362966,
+        0.28227854
+      ],
+      "color_core": [
+        1.0,
+        0.9384674,
+        0.7088805
+      ],
+      "color_outer": [
+        0.85,
+        0.7,
+        0.52
+      ],
+      "size": 0.050711945,
+      "opacity": 0.37830603,
+      "roll": 4.1667113,
+      "aspect": 0.67008173,
+      "seed": 2.8889143
+    },
+    {
+      "kind": "SpiralGalaxy",
+      "dir": [
+        -0.44983578,
+        0.50488025,
+        0.73671144
+      ],
+      "color_core": [
+        1.0,
+        0.86542666,
+        0.71878046
+      ],
+      "color_outer": [
+        0.56,
+        0.78,
+        0.96
+      ],
+      "size": 0.10570194,
+      "opacity": 0.42151868,
+      "roll": 2.7698526,
+      "aspect": 0.33046702,
+      "seed": -4.055392
+    },
+    {
+      "kind": "SpiralGalaxy",
+      "dir": [
+        0.059370335,
+        0.62939274,
+        -0.7748161
+      ],
+      "color_core": [
+        1.0,
+        0.87245214,
+        0.6739522
+      ],
+      "color_outer": [
+        0.56,
+        0.78,
+        0.96
+      ],
+      "size": 0.110277705,
+      "opacity": 0.6005815,
+      "roll": 3.3697543,
+      "aspect": 0.34013498,
+      "seed": -3.4031844
+    }
+  ],
+  "universe_seed": 479.06958,
+  "camera_screen_offset": [
+    0.006814809,
+    -0.69745445
+  ],
+  "yaw_detent_ms": 400
+}

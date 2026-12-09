@@ -253,7 +253,8 @@ impl App {
             }
         }
 
-        self.apply_saved_state(SavedState::first_launch_default(), false);
+        self.apply_saved_state(crate::presets::preset_state(self.first_launch_preset), false);
+        self.first_run = false;
 
         self.lasers.clear();
         self.dome_hits.clear();

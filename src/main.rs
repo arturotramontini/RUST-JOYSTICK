@@ -7,6 +7,7 @@ mod geometry;
 mod gpu;
 mod haptics;
 mod mesh_asset;
+mod presets;
 mod state;
 mod ui;
 mod window_overlay;
@@ -239,6 +240,8 @@ struct App {
     app_was_active: bool,
     show_exit_confirm: bool,
     show_first_launch_confirm: bool,
+    first_launch_preset: usize,
+    first_run: bool,
     show_save_dialog: bool,
     save_match_name: String,
     show_load_dialog: bool,
@@ -256,6 +259,7 @@ impl App {
         } else {
             None
         };
+        let first_run = loaded_saved.is_none();
         let (saved, last_save_status) = if let Some(s) = loaded_saved {
             if is_verbose() {
                 println!("Stato caricato da {}", path.display());
@@ -425,7 +429,9 @@ impl App {
             hud_on_top: false,
             app_was_active: true,
             show_exit_confirm: false,
-            show_first_launch_confirm: false,
+            show_first_launch_confirm: first_run,
+            first_launch_preset: 0,
+            first_run,
             show_save_dialog: false,
             save_match_name: String::new(),
             show_load_dialog: false,

@@ -1434,6 +1434,8 @@ impl App {
                 show_help: &mut self.show_help,
                 show_exit_confirm: self.show_exit_confirm,
                 show_first_launch_confirm: self.show_first_launch_confirm,
+                first_launch_preset: &mut self.first_launch_preset,
+                first_run: self.first_run,
                 show_save_dialog: self.show_save_dialog,
                 save_match_name: &mut self.save_match_name,
                 show_load_dialog: self.show_load_dialog,

@@ -127,6 +127,8 @@ pub struct UiStateMut<'a> {
     pub show_help: &'a mut bool,
     pub show_exit_confirm: bool,
     pub show_first_launch_confirm: bool,
+    pub first_launch_preset: &'a mut usize,
+    pub first_run: bool,
     pub show_save_dialog: bool,
     pub save_match_name: &'a mut String,
     pub show_load_dialog: bool,
@@ -1334,12 +1336,19 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
             .show(ctx, |ui| {
                 ui.label(
                     egui::RichText::new(
-                        "Vuoi davvero ripristinare il primo avvio e perdere il setup attuale?",
+                        if state.first_run {
+                            "Primo avvio: scegli il setup di partenza"
+                        } else {
+                            "Vuoi davvero ripristinare il primo avvio e perdere il setup attuale?"
+                        },
                     )
                     .strong()
                     .color(egui::Color32::from_rgb(255, 220, 130)),
                 );
-                ui.small("Elimina ~/Downloads/rust_joystick_state.json e ricarica i default.");
+                ui.small("Elimina ~/Downloads/rust_joystick_state.json e carica il setup scelto:");
+                for (i, name) in crate::presets::preset_names().iter().enumerate() {
+                    ui.radio_value(state.first_launch_preset, i, *name);
+                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui
