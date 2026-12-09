@@ -78,7 +78,7 @@ pub const MAX_HEAVIES_IN_DOME: usize = 2;
 /// Raggio di pattugliamento orbitale delle Corazzate in attesa (distanza doppia della cupola esterna = 90 m).
 pub const HEAVY_ORBIT_RADIUS: f32 = DOME_RADIUS_XZ * 2.0;
 
-pub const MIN_PITCH_RAD: f32 = -15.0 * std::f32::consts::PI / 180.0;
+pub const MIN_PITCH_RAD: f32 = -90.0 * std::f32::consts::PI / 180.0;
 pub const MAX_PITCH_RAD: f32 = 90.0 * std::f32::consts::PI / 180.0;
 pub const MIN_NOSE_PITCH_RAD: f32 = -20.0 * std::f32::consts::PI / 180.0;
 pub const MAX_LOWER_CANNON_PITCH_RAD: f32 = 65.0 * std::f32::consts::PI / 180.0;
@@ -703,6 +703,8 @@ pub struct SavedState {
     #[serde(default = "default_true")]
     pub show_outer_dome: bool,
     #[serde(default = "default_true")]
+    pub show_dome_breaches: bool,
+    #[serde(default = "default_true")]
     pub show_barrier_dome: bool,
     #[serde(default = "default_true")]
     pub show_outer_wire: bool,
@@ -847,6 +849,7 @@ impl SavedState {
             p1_multishot: 0,
             p2_multishot: 0,
             show_outer_dome: false,
+            show_dome_breaches: true,
             show_barrier_dome: false,
             show_outer_wire: false,
             show_barrier_wire: true,

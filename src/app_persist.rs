@@ -81,6 +81,7 @@ impl App {
         self.player_multishot = [saved.p1_multishot.min(100), saved.p2_multishot.min(100)];
 
         self.show_outer_dome = saved.show_outer_dome;
+        self.show_dome_breaches = saved.show_dome_breaches;
         self.show_barrier_dome = saved.show_barrier_dome;
         self.show_universe = saved.show_universe;
         self.universe_twinkle = saved.universe_twinkle;
@@ -150,7 +151,7 @@ impl App {
         self.show_barrier_wire = saved.show_barrier_wire;
         self.cull_outer_wire_back = saved.cull_outer_wire_back;
         self.cull_barrier_wire_back = saved.cull_barrier_wire_back;
-        self.ground_terrain = saved.ground_terrain.min(3);
+        self.ground_terrain = saved.ground_terrain.min(4);
         self.show_enemy_droplines = saved.show_enemy_droplines;
         self.show_aim_arc_guides = saved.show_aim_arc_guides;
 
@@ -418,12 +419,13 @@ impl App {
             p1_multishot: self.player_multishot[0].min(100),
             p2_multishot: self.player_multishot[1].min(100),
             show_outer_dome: self.show_outer_dome,
+            show_dome_breaches: self.show_dome_breaches,
             show_barrier_dome: self.show_barrier_dome,
             show_outer_wire: self.show_outer_wire,
             show_barrier_wire: self.show_barrier_wire,
             cull_outer_wire_back: self.cull_outer_wire_back,
             cull_barrier_wire_back: self.cull_barrier_wire_back,
-            ground_terrain: self.ground_terrain.min(3),
+            ground_terrain: self.ground_terrain.min(4),
             show_enemy_droplines: self.show_enemy_droplines,
             show_aim_arc_guides: self.show_aim_arc_guides,
             depth_lighting_fog: self.depth_lighting_fog,

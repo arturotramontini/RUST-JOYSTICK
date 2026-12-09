@@ -483,6 +483,7 @@ pub fn compute_enemy_approach_velocity(
     enemy: &Enemy,
     player_center: Vec3,
     enemy_speed_mult: f32,
+    dome_trajectory_pct: u8,
 ) -> Vec3 {
     let to_player = player_center - enemy.pos;
     let dist = to_player.length();
@@ -490,17 +491,23 @@ pub fn compute_enemy_approach_velocity(
         return Vec3::ZERO;
     }
     let inward_dir = to_player / dist;
+    let traj_t = (dome_trajectory_pct.min(100) as f32) / 100.0;
+    let orbit_sign = if enemy.id % 2 == 0 { 1.0_f32 } else { -1.0_f32 };
+    let orbit_dir = Vec3::new(-inward_dir.z, 0.0, inward_dir.x).normalize_or_zero();
 
     if enemy.kind == EnemyKind::Heavy {
         let (side_h, side_v) = cannon_aim_basis(inward_dir);
         let weave_scale = ((dist - BARRIER_RADIUS) / 10.0).clamp(0.15, 1.0);
         let sway_h = (enemy.weave_time * enemy.weave_freq_h + enemy.weave_phase_h).sin()
             * enemy.weave_amp_h
-            * weave_scale;
+            * weave_scale
+            * traj_t;
         let sway_v = (enemy.weave_time * enemy.weave_freq_v + enemy.weave_phase_v).sin()
             * enemy.weave_amp_v
-            * weave_scale;
-        let mut move_vec = inward_dir + side_h * sway_h + side_v * sway_v;
+            * weave_scale
+            * traj_t;
+        let orbit_v = orbit_dir * (orbit_sign * 0.35 * traj_t * weave_scale);
+        let mut move_vec = inward_dir + side_h * sway_h + side_v * sway_v + orbit_v;
         if enemy.pos.y < enemy.radius + 1.0 && move_vec.y < 0.0 {
             move_vec.y *= 0.2;
         }
@@ -520,8 +527,8 @@ pub fn compute_enemy_approach_velocity(
     let close_t = ((dist - BARRIER_RADIUS) / 9.5).clamp(0.0, 1.0);
     let weave_scale = 0.16 + 0.84 * smootherstep(close_t);
 
-    let lat_h = sample.h * weave_scale;
-    let mut lat_v = sample.v * weave_scale;
+    let lat_h = sample.h * weave_scale * traj_t;
+    let mut lat_v = sample.v * weave_scale * traj_t;
 
     // Cuscino morbido allo zenit: evita di superare ~72° di elevazione per mantenere la base stabile.
     let zenith_ratio = -inward_dir.y; // = (enemy.pos.y - player_center.y) / dist
@@ -536,9 +543,11 @@ pub fn compute_enemy_approach_velocity(
         + (enemy.pos.z / DOME_RADIUS_XZ).powi(2))
     .sqrt();
     let dome_blend = smootherstep((dome_norm - 0.90) / 0.08);
-    let inward_factor = sample.inward + (sample.inward.max(1.0) - sample.inward) * dome_blend;
+    let inward_factor_raw = sample.inward + (sample.inward.max(1.0) - sample.inward) * dome_blend;
+    let inward_factor = 1.0 + (inward_factor_raw - 1.0) * traj_t;
+    let orbit_v = orbit_dir * (orbit_sign * 0.45 * traj_t * weave_scale);
 
-    let mut vel_unit = inward_dir * inward_factor + side_h * lat_h + side_v * lat_v;
+    let mut vel_unit = inward_dir * inward_factor + side_h * lat_h + side_v * lat_v + orbit_v;
 
     // Cuscino morbido sul terreno: curva dolcemente verso l'alto senza raschiare il suolo.
     let floor_min = enemy.radius + 0.65;
@@ -737,6 +746,7 @@ pub fn step_enemy_flight(
     dt: f32,
     allow_heavy_dome_entry: bool,
     front_extent: f32,
+    dome_trajectory_pct: u8,
     rng: &mut SimpleRng,
 ) -> EnemyStepOutcome {
     let dt = dt.clamp(1e-4, 0.1);
@@ -1002,7 +1012,12 @@ pub fn step_enemy_flight(
             }
 
             enemy.weave_time += dt * enemy_speed_mult;
-            let desired_vel = compute_enemy_approach_velocity(enemy, player_center, enemy_speed_mult);
+            let desired_vel = compute_enemy_approach_velocity(
+                enemy,
+                player_center,
+                enemy_speed_mult,
+                dome_trajectory_pct,
+            );
             // Filtraggio inerziale morbido della velocità: elimina ogni spigolo sia al passaggio
             // dalla tratta profonda dentro la cupola sia nelle inversioni di virata
             if enemy.vel.length_squared() > 1e-4 {
@@ -1183,7 +1198,7 @@ mod tests {
                         break;
                     }
                     enemy.weave_time += dt;
-                    enemy.vel = compute_enemy_approach_velocity(&enemy, player_center, 1.0);
+                    enemy.vel = compute_enemy_approach_velocity(&enemy, player_center, 1.0, 100);
                     enemy.pos += enemy.vel * dt;
                     assert!(
                         enemy.pos.y >= enemy.radius + 0.40,
@@ -1257,7 +1272,7 @@ mod tests {
                 break;
             }
             enemy.weave_time += dt;
-            enemy.vel = compute_enemy_approach_velocity(&enemy, player_center, 1.0);
+            enemy.vel = compute_enemy_approach_velocity(&enemy, player_center, 1.0, 100);
             enemy.pos += enemy.vel * dt;
         }
         assert!(reached, "Corazzato deve sempre raggiungere la barriera");
@@ -1288,7 +1303,7 @@ mod tests {
                             }
                             enemy.weave_time += dt * speed_mult;
                             enemy.vel =
-                                compute_enemy_approach_velocity(&enemy, player_center, speed_mult);
+                                compute_enemy_approach_velocity(&enemy, player_center, speed_mult, 100);
                             assert!(enemy.vel.is_finite(), "Velocità non finita!");
                             enemy.pos += enemy.vel * dt;
                             if enemy.pos.y < enemy.radius + 0.45 {
@@ -1389,7 +1404,7 @@ mod tests {
             let mut entered = false;
 
             for _ in 0..800 {
-                let outcome = step_enemy_flight(&mut enemy, center, 1.0, dt, true, 0.0, &mut rng);
+                let outcome = step_enemy_flight(&mut enemy, center, 1.0, dt, true, 0.0, 100, &mut rng);
                 assert_eq!(outcome, EnemyStepOutcome::Active);
                 if enemy.flight_phase == EnemyFlightPhase::DeepApproach {
                     let sp = enemy.vel.length();
@@ -1432,7 +1447,7 @@ mod tests {
             let mut saw_retreating = false;
 
             for _ in 0..4000 {
-                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, &mut rng);
+                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, 100, &mut rng);
                 if enemy.flight_phase == EnemyFlightPhase::Retreating {
                     saw_retreating = true;
                 }
@@ -1513,7 +1528,7 @@ mod tests {
             let mut entered_upper = false;
             let mut prev = enemy.pos;
             for step in 0..1600 {
-                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, &mut rng);
+                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, 100, &mut rng);
                 assert_eq!(out, EnemyStepOutcome::Active);
                 let cur = enemy.pos;
                 let cur_r_xz = (cur.x * cur.x + cur.z * cur.z).sqrt();
@@ -1578,7 +1593,7 @@ mod tests {
             let mut prev = enemy.pos;
             let mut entered = false;
             for step in 0..1600 {
-                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, &mut rng);
+                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, 100, &mut rng);
                 assert_eq!(out, EnemyStepOutcome::Active);
                 let cur = enemy.pos;
                 min_y = min_y.min(cur.y);
@@ -1637,7 +1652,7 @@ mod tests {
             let mut prev = enemy.pos;
             let mut entered = false;
             for step in 0..1600 {
-                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, &mut rng);
+                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, 100, &mut rng);
                 assert_eq!(out, EnemyStepOutcome::Active);
                 let cur = enemy.pos;
                 let cur_r_xz = (cur.x * cur.x + cur.z * cur.z).sqrt();
@@ -1692,7 +1707,7 @@ mod tests {
         let mut saw_recon = false;
         let mut entered = false;
         for _ in 0..1600 {
-            let out = step_enemy_flight(&mut attacker, center, 1.0, 0.04, true, 0.0, &mut rng);
+            let out = step_enemy_flight(&mut attacker, center, 1.0, 0.04, true, 0.0, 100, &mut rng);
             assert_eq!(out, EnemyStepOutcome::Active);
             if attacker.flight_phase == EnemyFlightPhase::ReconSpiral {
                 saw_recon = true;
@@ -1724,7 +1739,7 @@ mod tests {
         let mut aborter_saw_recon = false;
         let mut aborter_retreated = false;
         for _ in 0..2000 {
-            let out = step_enemy_flight(&mut aborter, center, 1.0, 0.04, true, 0.0, &mut rng);
+            let out = step_enemy_flight(&mut aborter, center, 1.0, 0.04, true, 0.0, 100, &mut rng);
             if aborter.flight_phase == EnemyFlightPhase::ReconSpiral {
                 aborter_saw_recon = true;
             }
@@ -1767,7 +1782,7 @@ mod tests {
             for e in &mut heavies {
                 let before = heavy_holds_dome_slot(e);
                 let allow = before || holding < MAX_HEAVIES_IN_DOME;
-                let _ = step_enemy_flight(e, center, 1.0, 0.04, allow, 0.0, &mut rng);
+                let _ = step_enemy_flight(e, center, 1.0, 0.04, allow, 0.0, 100, &mut rng);
                 let after = heavy_holds_dome_slot(e);
                 if !before && after {
                     holding += 1;
@@ -1805,7 +1820,7 @@ mod tests {
             for e in &mut heavies {
                 let before = heavy_holds_dome_slot(e);
                 let allow = before || holding < MAX_HEAVIES_IN_DOME;
-                let _ = step_enemy_flight(e, center, 1.0, 0.04, allow, 0.0, &mut rng);
+                let _ = step_enemy_flight(e, center, 1.0, 0.04, allow, 0.0, 100, &mut rng);
                 let after = heavy_holds_dome_slot(e);
                 if !before && after {
                     holding += 1;
@@ -1853,7 +1868,7 @@ mod tests {
         // Con centro a 9.4 m (prua a ~5.1 m > BARRIER_RADIUS = 4.5 m): non ha ancora toccato
         heavy.pos = Vec3::new(0.0, 0.15, -(BARRIER_RADIUS + mesh_extent + 0.6));
         assert!(!enemy_touches_inner_barrier(&heavy, center, mesh_extent));
-        let out_far = step_enemy_flight(&mut heavy, center, 1.0, 0.04, true, mesh_extent, &mut rng);
+        let out_far = step_enemy_flight(&mut heavy, center, 1.0, 0.04, true, mesh_extent, 100, &mut rng);
         assert_eq!(out_far, EnemyStepOutcome::Active);
 
         // Con centro a BARRIER_RADIUS + mesh_extent - 0.15 (~8.6 m): il centro è molto fuori dalla cupola
@@ -1861,7 +1876,7 @@ mod tests {
         heavy.pos = Vec3::new(0.0, 0.15, -(BARRIER_RADIUS + mesh_extent - 0.15));
         assert!(heavy.pos.length() > BARRIER_RADIUS + 3.0);
         assert!(enemy_touches_inner_barrier(&heavy, center, mesh_extent));
-        let out_hit = step_enemy_flight(&mut heavy, center, 1.0, 0.04, true, mesh_extent, &mut rng);
+        let out_hit = step_enemy_flight(&mut heavy, center, 1.0, 0.04, true, mesh_extent, 100, &mut rng);
         assert_eq!(out_hit, EnemyStepOutcome::ReachedBarrier);
 
         // In modalità solido geometrico (cubo): estensione pari al raggio base (~0.62 m)

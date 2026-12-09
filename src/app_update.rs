@@ -1261,6 +1261,7 @@ impl App {
             let front_extent = self
                 .enemy_options
                 .enemy_front_extent(enemy.kind, enemy.radius);
+            let dome_trajectory_pct = self.enemy_options.dome_trajectory_pct(enemy.kind);
             match step_enemy_flight(
                 &mut enemy,
                 player_center,
@@ -1268,6 +1269,7 @@ impl App {
                 dt,
                 allow_heavy_entry,
                 front_extent,
+                dome_trajectory_pct,
                 &mut self.rng,
             ) {
                 EnemyStepOutcome::ReachedBarrier => {

@@ -910,7 +910,9 @@ impl App {
         self.heavy_trails
             .append_geometry(&self.enemy_options, &mut toxic_line_verts);
         append_striker_thrusters(&self.enemies, &self.enemy_options, &mut toxic_fill_verts);
-        append_distant_enemy_glints(&self.enemies, eye, &mut toxic_fill_verts);
+        if self.enemy_options.show_outside_dome {
+            append_distant_enemy_glints(&self.enemies, eye, &mut toxic_fill_verts);
+        }
         append_spawn_origin_markers(
             &self.enemy_options,
             eye,
@@ -943,6 +945,9 @@ impl App {
             let is_carrier = self.enemy_options.toxic_trails_enabled
                 && self.toxic_trails.is_toxic_carrier(enemy.id);
             toxic_carrier_mask.push(is_carrier);
+            if !self.enemy_options.show_outside_dome && !enemy.is_inside_dome() {
+                continue;
+            }
             let is_primary = locked_idx[0] == Some(idx) || locked_idx[1] == Some(idx);
             let is_centered = centered_idx[0] == Some(idx) || centered_idx[1] == Some(idx);
             let mask = in_pyramid_mask[idx];
@@ -1117,12 +1122,49 @@ impl App {
                 }
             }
         }
-        for breach in &self.dome_breaches {
-            crate::geometry::append_dome_breach_crack(
-                breach,
-                &mut hex_fill_verts,
-                &mut outline_verts,
-            );
+        if self.show_dome_breaches {
+            for breach in &self.dome_breaches {
+                crate::geometry::append_dome_breach_crack(
+                    breach,
+                    &mut hex_fill_verts,
+                    &mut outline_verts,
+                );
+            }
+        }
+
+        if self.show_outer_dome && self.show_outer_wire {
+            const CARDINAL_SEGS: usize = 24;
+            let cardinals: [([f32; 2], [f32; 4]); 4] = [
+                ([0.0, -1.0], [0.18, 0.50, 1.0, 0.95]), // Nord (-Z): Blu
+                ([1.0, 0.0], [1.0, 0.22, 0.22, 0.95]),  // Est (+X): Rosso
+                ([0.0, 1.0], [0.20, 0.95, 0.30, 0.95]), // Sud (+Z): Verde
+                ([-1.0, 0.0], [1.0, 0.90, 0.15, 0.95]), // Ovest (-X): Giallo
+            ];
+            for (dir_xz, col) in cardinals {
+                for s in 0..CARDINAL_SEGS {
+                    let phi0 = (s as f32 / CARDINAL_SEGS as f32) * std::f32::consts::FRAC_PI_2;
+                    let phi1 =
+                        ((s + 1) as f32 / CARDINAL_SEGS as f32) * std::f32::consts::FRAC_PI_2;
+                    let p0 = [
+                        dir_xz[0] * DOME_RADIUS_XZ * phi0.cos(),
+                        DOME_HEIGHT_Y * phi0.sin(),
+                        dir_xz[1] * DOME_RADIUS_XZ * phi0.cos(),
+                    ];
+                    let p1 = [
+                        dir_xz[0] * DOME_RADIUS_XZ * phi1.cos(),
+                        DOME_HEIGHT_Y * phi1.sin(),
+                        dir_xz[1] * DOME_RADIUS_XZ * phi1.cos(),
+                    ];
+                    outline_verts.push(LineVertex {
+                        world_pos: p0,
+                        color: col,
+                    });
+                    outline_verts.push(LineVertex {
+                        world_pos: p1,
+                        color: col,
+                    });
+                }
+            }
         }
 
         outline_verts.truncate(MAX_OUTLINE_VERTICES);
@@ -1403,6 +1445,7 @@ impl App {
                 show_minimap: &mut self.show_minimap,
                 show_arrow: &mut self.show_arrow,
                 show_outer_dome: &mut self.show_outer_dome,
+                show_dome_breaches: &mut self.show_dome_breaches,
                 show_barrier_dome: &mut self.show_barrier_dome,
                 show_universe: &mut self.show_universe,
                 universe_twinkle: &mut self.universe_twinkle,
@@ -1707,8 +1750,8 @@ impl App {
                 }
             }
 
-            // 0. Piano terreno texturizzato 128×128 (0: nessuno, 1: erba, 2: sabbia, 3: terriccio)
-            if self.ground_terrain >= 1 && self.ground_terrain <= 3 {
+            // 0. Piano terreno texturizzato 128×128 (0: nessuno, 1: erba, 2: sabbia, 3: terriccio, 4: vetro)
+            if self.ground_terrain >= 1 && self.ground_terrain <= 4 {
                 let bg = &gpu.ground_bind_groups[(self.ground_terrain - 1) as usize];
                 pass.set_pipeline(&gpu.ground_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);

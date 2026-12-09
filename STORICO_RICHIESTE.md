@@ -231,3 +231,11 @@ Elenco puntato delle richieste e modifiche implementate in questo progetto:
 - **Squarcio cupola esterna (alone irregolare)**: resi irregolari e frastagliati i bordi interno ed esterno dell'alone attorno allo squarcio tramite modulazione angolare multi-frequenza dipendente dal `seed` e 64 segmenti.
 - **Cupola esterna più trasparente e sfaccettata**: aumentata la suddivisione della mesh a 14 anelli × 40 sezioni e ridotta l'opacità di vetro (`14/255`) e reticolo (`56/255`).
 - **Release `v2.1.8` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.8` (`v2.1.8`), rigenerato `dist/RustJoystick-v2.1.8-arm64.dmg`, committato, taggato `v2.1.8` e pubblicato su GitHub.
+- **Opzioni visive cupola, avversari e terreno (`v2.1.9`)**:
+  - Aggiunta opzione on/off per abilitare o disabilitare la visualizzazione degli avversari fuori dalla cupola esterna.
+  - Aggiunta opzione on/off per lo squarcio con alone sulla cupola esterna.
+  - Estesi i limiti del pitch della visione da `-90°` a `+90°`.
+  - Aggiunto slider 0–100% per la traiettoria in cupola di ciascun avversario (0% lineare verso la torretta, 100% spline completa + movimento in circolo).
+  - Con "Fili cupola est." attivo, aggiunti 4 meridiani colorati alle posizioni cardinali (Nord blu, Est rosso, Sud verde, Ovest giallo).
+  - Aggiunto il piano terreno `4:Vetro` (azzurrino con trasparenza quasi totale).
+- **Release `v2.1.9` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.9` (`v2.1.9`), rigenerato `dist/RustJoystick-v2.1.9-arm64.dmg`, committato, taggato `v2.1.9` e pubblicato su GitHub.

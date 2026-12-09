@@ -41,12 +41,23 @@ pub fn default_heavy_mesh_scale() -> f32 {
     3.0
 }
 
+pub fn default_show_outside_dome() -> bool {
+    true
+}
+
+pub fn default_dome_trajectory_pct() -> u8 {
+    100
+}
+
 /// Opzioni dedicate alla gestione e visualizzazione degli avversari.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnemyOptions {
     /// Disegna una linea `#80808080` da ogni avversario attivo verso il centro torretta.
     #[serde(default)]
     pub show_turret_lines: bool,
+    /// Abilita la visualizzazione degli avversari fuori dalla cupola esterna.
+    #[serde(default = "default_show_outside_dome")]
+    pub show_outside_dome: bool,
     /// Mostra l'ultimo tratto di traiettoria percorsa dietro alle Sonde.
     #[serde(default)]
     pub show_scout_trajectory: bool,
@@ -86,6 +97,9 @@ pub struct EnemyOptions {
     /// Fattore di scala visiva applicato alla mesh 3D `sonda_aliena` (rispetto al raggio della Sonda).
     #[serde(default = "default_scout_mesh_scale")]
     pub scout_mesh_scale: f32,
+    /// Ampiezza traiettoria Sonde dentro la cupola esterna (0% = dritta, 100% = spline + moto circolare).
+    #[serde(default = "default_dome_trajectory_pct")]
+    pub scout_dome_trajectory_pct: u8,
     /// Abilita la generazione, visualizzazione e conteggio dei Caccia.
     #[serde(default = "default_enemy_enabled")]
     pub striker_enabled: bool,
@@ -98,6 +112,9 @@ pub struct EnemyOptions {
     /// Fattore di scala visiva applicato alla mesh 3D `caccia_alieno` (rispetto al raggio del Caccia).
     #[serde(default = "default_striker_mesh_scale")]
     pub striker_mesh_scale: f32,
+    /// Ampiezza traiettoria Caccia dentro la cupola esterna (0% = dritta, 100% = spline + moto circolare).
+    #[serde(default = "default_dome_trajectory_pct")]
+    pub striker_dome_trajectory_pct: u8,
     /// Abilita la generazione, visualizzazione e conteggio dei Corazzati.
     #[serde(default = "default_enemy_enabled")]
     pub heavy_enabled: bool,
@@ -110,12 +127,16 @@ pub struct EnemyOptions {
     /// Fattore di scala visiva applicato alla mesh 3D `corazzato_alieno` (rispetto al raggio del Corazzato).
     #[serde(default = "default_heavy_mesh_scale")]
     pub heavy_mesh_scale: f32,
+    /// Ampiezza traiettoria Corazzati dentro la cupola esterna (0% = dritta, 100% = sinusoidale + moto circolare).
+    #[serde(default = "default_dome_trajectory_pct")]
+    pub heavy_dome_trajectory_pct: u8,
 }
 
 impl Default for EnemyOptions {
     fn default() -> Self {
         Self {
             show_turret_lines: false,
+            show_outside_dome: default_show_outside_dome(),
             show_scout_trajectory: false,
             show_striker_trajectory: false,
             show_heavy_trajectory: false,
@@ -129,19 +150,31 @@ impl Default for EnemyOptions {
             use_scout_mesh: default_use_scout_mesh(),
             scout_mesh_mh: false,
             scout_mesh_scale: default_scout_mesh_scale(),
+            scout_dome_trajectory_pct: default_dome_trajectory_pct(),
             striker_enabled: default_enemy_enabled(),
             use_striker_mesh: default_use_striker_mesh(),
             striker_mesh_mh: false,
             striker_mesh_scale: default_striker_mesh_scale(),
+            striker_dome_trajectory_pct: default_dome_trajectory_pct(),
             heavy_enabled: default_enemy_enabled(),
             use_heavy_mesh: default_use_heavy_mesh(),
             heavy_mesh_mh: false,
             heavy_mesh_scale: default_heavy_mesh_scale(),
+            heavy_dome_trajectory_pct: default_dome_trajectory_pct(),
         }
     }
 }
 
 impl EnemyOptions {
+    /// Restituisce la percentuale di traiettoria in cupola (0..=100) per la categoria data.
+    pub fn dome_trajectory_pct(&self, kind: EnemyKind) -> u8 {
+        match kind {
+            EnemyKind::Scout => self.scout_dome_trajectory_pct,
+            EnemyKind::Striker => self.striker_dome_trajectory_pct,
+            EnemyKind::Heavy => self.heavy_dome_trajectory_pct,
+        }
+    }
+
     /// Restituisce `true` se la categoria di avversario è abilitata (non impostata su `Nessuno`).
     pub fn is_kind_enabled(&self, kind: EnemyKind) -> bool {
         match kind {

@@ -34,6 +34,13 @@ pub fn draw_enemies_panel(
                     &mut opts.show_turret_lines,
                     "Linea avversario → torretta (#80808080)",
                 );
+                ui.checkbox(
+                    &mut opts.show_outside_dome,
+                    "Mostra avversari fuori dalla cupola esterna",
+                )
+                .on_hover_text(
+                    "Se disattivato, nasconde gli avversari (e i loro bagliori/propulsori) finché non entrano nella cupola esterna.",
+                );
                 ui.label("Ultimo tratto traiettoria:");
                 ui.horizontal(|ui| {
                     ui.add_space(12.0);
@@ -126,7 +133,8 @@ pub fn draw_enemies_panel(
                                            use_mesh: &mut bool,
                                            mesh_mh: &mut bool,
                                            scale_label: &str,
-                                           scale: &mut f32| {
+                                           scale: &mut f32,
+                                           dome_traj_pct: &mut u8| {
                     ui.horizontal(|ui| {
                         ui.label(format!("{name}:"));
                         if ui
@@ -176,6 +184,16 @@ pub fn draw_enemies_panel(
                             );
                         });
                     }
+                    if *enabled {
+                        ui.horizontal(|ui| {
+                            ui.add_space(12.0);
+                            ui.label("Traiettoria cupola:");
+                            ui.add(egui::Slider::new(dome_traj_pct, 0..=100).suffix("%"))
+                                .on_hover_text(
+                                    "0% = traiettoria dritta verso la torretta; 100% = ampiezza spline completa + movimento in circolo.",
+                                );
+                        });
+                    }
                 };
 
                 draw_enemy_mode_row(
@@ -188,6 +206,7 @@ pub fn draw_enemies_panel(
                     &mut opts.scout_mesh_mh,
                     "Scala Sonda:",
                     &mut opts.scout_mesh_scale,
+                    &mut opts.scout_dome_trajectory_pct,
                 );
                 draw_enemy_mode_row(
                     ui,
@@ -199,6 +218,7 @@ pub fn draw_enemies_panel(
                     &mut opts.striker_mesh_mh,
                     "Scala Caccia:",
                     &mut opts.striker_mesh_scale,
+                    &mut opts.striker_dome_trajectory_pct,
                 );
                 draw_enemy_mode_row(
                     ui,
@@ -210,6 +230,7 @@ pub fn draw_enemies_panel(
                     &mut opts.heavy_mesh_mh,
                     "Scala Corazzato:",
                     &mut opts.heavy_mesh_scale,
+                    &mut opts.heavy_dome_trajectory_pct,
                 );
                 ui.separator();
                 ui.checkbox(

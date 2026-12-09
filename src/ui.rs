@@ -96,6 +96,7 @@ pub struct UiStateMut<'a> {
     pub show_minimap: &'a mut bool,
     pub show_arrow: &'a mut bool,
     pub show_outer_dome: &'a mut bool,
+    pub show_dome_breaches: &'a mut bool,
     pub show_barrier_dome: &'a mut bool,
     pub show_universe: &'a mut bool,
     pub universe_twinkle: &'a mut bool,
@@ -1066,6 +1067,10 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     ui.checkbox(state.show_outer_dome, "Cupola esterna");
                     ui.checkbox(state.show_barrier_dome, "Cupola protezione interna");
                 });
+                ui.checkbox(state.show_dome_breaches, "Squarcio con alone su cupola")
+                    .on_hover_text(
+                        "Mostra lo squarcio luminoso con alone sulla cupola esterna quando un avversario la attraversa.",
+                    );
                 ui.horizontal(|ui| {
                     ui.checkbox(state.show_universe, "Sfera universo");
                     ui.add_enabled(
@@ -1103,6 +1108,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         (1_u8, "1:Erba"),
                         (2_u8, "2:Sabbia"),
                         (3_u8, "3:Terriccio"),
+                        (4_u8, "4:Vetro"),
                     ] {
                         ui.selectable_value(state.ground_terrain, val, label);
                     }

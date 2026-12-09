@@ -145,6 +145,9 @@ pub fn append_striker_thrusters(
         if enemy.kind != EnemyKind::Striker || enemy.thruster_intensity <= 0.02 {
             continue;
         }
+        if !opts.show_outside_dome && !enemy.is_inside_dome() {
+            continue;
+        }
         let (right, up, forward) = enemy.local_basis();
         let back = -forward;
         let intensity = enemy.thruster_intensity.clamp(0.0, 1.0);

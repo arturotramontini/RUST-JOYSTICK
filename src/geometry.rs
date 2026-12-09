@@ -1445,12 +1445,13 @@ fn lerp_rgb(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
 //
 //blk
 //--------------------------------------
-/// Genera le 3 texture RGBA8 seamless 128×128: `[erba, sabbia, terriccio]`.
-pub fn build_terrain_textures_128() -> [Vec<u8>; 3] {
+/// Genera le 4 texture RGBA8 seamless 128×128: `[erba, sabbia, terriccio, vetro]`.
+pub fn build_terrain_textures_128() -> [Vec<u8>; 4] {
     const SIZE: usize = 128;
     let mut grass = vec![0u8; SIZE * SIZE * 4];
     let mut sand = vec![0u8; SIZE * SIZE * 4];
     let mut soil = vec![0u8; SIZE * SIZE * 4];
+    let mut glass = vec![0u8; SIZE * SIZE * 4];
 
     for py in 0..SIZE {
         let v = py as f32 / SIZE as f32;
@@ -1518,10 +1519,20 @@ pub fn build_terrain_textures_128() -> [Vec<u8>; 3] {
             soil[idx + 1] = (d_col[1] + grain_d * 0.88).clamp(0.0, 255.0) as u8;
             soil[idx + 2] = (d_col[2] + grain_d * 0.75).clamp(0.0, 255.0) as u8;
             soil[idx + 3] = 255;
+
+            // 4. VETRO: azzurrino chiaro con trasparenza quasi totale
+            let gl_macro = periodic_noise(u, v, 8, 307);
+            let gl_fine = periodic_noise(u, v, 32, 331);
+            let gl_t = (gl_macro * 0.65 + gl_fine * 0.35).clamp(0.0, 1.0);
+            let gl_col = lerp_rgb([135.0, 210.0, 250.0], [175.0, 232.0, 255.0], gl_t);
+            glass[idx] = gl_col[0] as u8;
+            glass[idx + 1] = gl_col[1] as u8;
+            glass[idx + 2] = gl_col[2] as u8;
+            glass[idx + 3] = (24.0 + gl_t * 14.0).round().clamp(20.0, 42.0) as u8;
         }
     }
 
-    [grass, sand, soil]
+    [grass, sand, soil, glass]
 }
 
 //--------------------------------------

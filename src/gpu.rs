@@ -49,7 +49,7 @@ pub struct GpuState {
     pub hex_fill_pipeline: wgpu::RenderPipeline,
     pub ground_pipeline: wgpu::RenderPipeline,
     pub ground_vertex_buffer: wgpu::Buffer,
-    pub ground_bind_groups: [wgpu::BindGroup; 3],
+    pub ground_bind_groups: [wgpu::BindGroup; 4],
     pub grid_vertex_buffer: wgpu::Buffer,
     pub grid_vertex_count: u32,
     pub aim_guide_vertex_buffer: wgpu::Buffer,
@@ -958,8 +958,13 @@ impl GpuState {
         });
 
         let terrain_tex_data = build_terrain_textures_128();
-        let terrain_labels = ["terrain_grass_128", "terrain_sand_128", "terrain_soil_128"];
-        let mut ground_bgs_vec = Vec::with_capacity(3);
+        let terrain_labels = [
+            "terrain_grass_128",
+            "terrain_sand_128",
+            "terrain_soil_128",
+            "terrain_glass_128",
+        ];
+        let mut ground_bgs_vec = Vec::with_capacity(4);
         for (rgba, tex_label) in terrain_tex_data.iter().zip(terrain_labels.iter()) {
             let tex_size = wgpu::Extent3d {
                 width: 128,
@@ -1008,9 +1013,9 @@ impl GpuState {
             });
             ground_bgs_vec.push(bg);
         }
-        let ground_bind_groups: [wgpu::BindGroup; 3] = ground_bgs_vec
+        let ground_bind_groups: [wgpu::BindGroup; 4] = ground_bgs_vec
             .try_into()
-            .expect("Attese esattamente 3 texture terreno");
+            .expect("Attese esattamente 4 texture terreno");
 
         let grid_vertices = build_ground_grid(62, 1.0);
         let grid_vertex_count = grid_vertices.len() as u32;
