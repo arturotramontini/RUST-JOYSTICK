@@ -226,3 +226,5 @@ Elenco puntato delle richieste e modifiche implementate in questo progetto:
 - **Release `v2.1.5` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.5` (`v2.1.5`), rigenerato `dist/RustJoystick-v2.1.5-arm64.dmg`, committato, taggato `v2.1.5` e pubblicato su GitHub.
 - **Help selezionabile e aggiornato**: il pannello Help mostra ora il testo in un campo di sola lettura selezionabile (`Cmd+A`/`Cmd+C`) con pulsante `Copia tutto`, e la guida include gli slider di trasparenza HUD (`src/ui.rs`).
 - **Release `v2.1.6` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.6` (`v2.1.6`), rigenerato `dist/RustJoystick-v2.1.6-arm64.dmg`, committato, taggato `v2.1.6` e pubblicato su GitHub.
+- **Alone sullo squarcio e contatore cupola**: aggiunto un alone luminoso sfumato attorno allo squarcio della cupola esterna (`src/geometry.rs`) e un numero con gli avversari dentro la cupola sotto la base della torretta (`src/app_render.rs`).
+- **Release `v2.1.7` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.7` (`v2.1.7`), rigenerato `dist/RustJoystick-v2.1.7-arm64.dmg`, committato, taggato `v2.1.7` e pubblicato su GitHub.

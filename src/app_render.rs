@@ -1552,6 +1552,31 @@ impl App {
                         active_origins,
                     );
                 }
+                {
+                    // Numero di avversari nella cupola, poco sotto la base della torretta
+                    let n_in = self.enemies.iter().filter(|e| e.is_inside_dome()).count();
+                    let base = self.player.pos + Vec3::new(0.0, -0.5 * self.player.scale, 0.0);
+                    let clip = view_proj * base.extend(1.0);
+                    if clip.w > 0.0 {
+                        let ndc = clip.truncate() / clip.w;
+                        let sr = ctx.screen_rect();
+                        let pos = egui::pos2(
+                            sr.left() + (ndc.x * 0.5 + 0.5) * sr.width(),
+                            sr.top() + (0.5 - ndc.y * 0.5) * sr.height() + 22.0,
+                        );
+                        ctx.layer_painter(egui::LayerId::new(
+                            egui::Order::Foreground,
+                            egui::Id::new("dome_enemy_count"),
+                        ))
+                        .text(
+                            pos,
+                            egui::Align2::CENTER_CENTER,
+                            n_in.to_string(),
+                            egui::FontId::proportional(24.0),
+                            egui::Color32::from_rgb(120, 230, 255),
+                        );
+                    }
+                }
                 if self.show_exit_confirm {
                     let (act, cancel) = draw_exit_confirm_modal(ctx, true);
                     if act.is_some() {

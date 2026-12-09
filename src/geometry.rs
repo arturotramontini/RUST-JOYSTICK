@@ -1737,6 +1737,32 @@ pub fn append_dome_breach_crack(
         outline_verts.push(LineVertex { world_pos: p_tip, color: edge_col });
     }
 
+    // Alone luminoso sulla cupola attorno allo squarcio (sfuma verso l'esterno)
+    {
+        const SEG: usize = 28;
+        let r_in = breach.max_radius * 0.9 * scale;
+        let r_out = breach.max_radius * 1.8 * scale;
+        let a_in = 0.38 * (1.0 - heal_t);
+        let in_col = [edge_col[0], edge_col[1], edge_col[2], a_in.clamp(0.0, 1.0)];
+        let out_col = [edge_col[0], edge_col[1], edge_col[2], 0.0];
+        let ring = |r: f32, k: usize| {
+            let a = (k % SEG) as f32 / SEG as f32 * std::f32::consts::TAU;
+            project((tangent * a.cos() + bitangent * a.sin()) * r)
+        };
+        for k in 0..SEG {
+            let (i0, i1) = (ring(r_in, k), ring(r_in, k + 1));
+            let (o0, o1) = (ring(r_out, k), ring(r_out, k + 1));
+            for (p, c) in [(i0, in_col), (o0, out_col), (o1, out_col), (i0, in_col), (o1, out_col), (i1, in_col)] {
+                fill_verts.push(LineVertex { world_pos: p, color: c });
+            }
+            // Anello sottile esterno dell'alone
+            let rr = r_out * 0.8;
+            let ring_col = [edge_col[0], edge_col[1], edge_col[2], 0.35 * (1.0 - heal_t)];
+            outline_verts.push(LineVertex { world_pos: ring(rr, k), color: ring_col });
+            outline_verts.push(LineVertex { world_pos: ring(rr, k + 1), color: ring_col });
+        }
+    }
+
     // Nucleo dello squarcio + bordo frastagliato
     for i in 0..RAYS {
         let p0 = ring_pts[i];
