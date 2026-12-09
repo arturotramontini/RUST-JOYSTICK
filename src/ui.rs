@@ -1544,6 +1544,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
             "Riquadri minimizzabili: FPS & Telemetria, Countdown, Giocatore 1/2, Gestione avversari, Audio, Feedback DualSense, Ruota Colore.",
             "Salvataggi JSON in ~/Downloads: salvataggio default (rust_joystick_state.json), partite con nome (Salva JSON… / Carica partita…) e Simula primo avvio con conferma.",
             "Audio: on/off, volume 0–100%, 6 suoni di sparo indipendenti per G1/G2, esplosioni dedicate per categoria, scarica barriera e pulsanti Test.",
+            "In fondo alla finestra HUD: slider \"Trasparenza finestra HUD\" (10–100%, intera finestra) e \"Opacità sfondo HUD\" (10–100%, solo sfondo dei pannelli); entrambi salvati nei salvataggi JSON.",
             "Finestra GPU 3D: punteggi/countdown/dileguati in alto a SX, pulsante Opzioni in basso a SX e minimappa radar rotante in basso a DX.",
         ],
     },
@@ -1714,19 +1715,18 @@ fn draw_help_window(ctx: &egui::Context, show_help: &mut bool) {
             egui::ScrollArea::vertical()
                 .max_height(500.0)
                 .show(ui, |ui| {
-                    for (idx, section) in HELP_SECTIONS.iter().enumerate() {
-                        if idx > 0 {
-                            ui.add_space(6.0);
-                        }
-                        ui.heading(section.title);
-                        for line in section.lines {
-                            if line.starts_with("  - ") {
-                                ui.label(*line);
-                            } else {
-                                ui.label(format!("• {line}"));
-                            }
-                        }
+                    // Testo selezionabile (Cmd+A / Cmd+C) in sola lettura.
+                    let md = build_help_markdown();
+                    if ui.button("Copia tutto").clicked() {
+                        ui.ctx().copy_text(md.clone());
                     }
+                    let mut ro: &str = md.as_str();
+                    ui.add(
+                        egui::TextEdit::multiline(&mut ro)
+                            .font(egui::TextStyle::Monospace)
+                            .desired_width(f32::INFINITY)
+                            .frame(false),
+                    );
                     ui.add_space(8.0);
                     ui.separator();
                     ui.small("File Markdown salvato in ~/Downloads/rust_joystick_help.md");
