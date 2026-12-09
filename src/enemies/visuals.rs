@@ -51,6 +51,7 @@ pub fn append_enemy_turret_lines(
 
 /// Aggiunge un getto reattore 3D multistrato (disco incandescente + nucleo bianco-ciano + piuma afterburner)
 /// uscente da un singolo ugello posteriore del Caccia.
+#[allow(clippy::too_many_arguments)]
 fn append_single_thruster_plume(
     nozzle_pos: Vec3,
     right: Vec3,

@@ -1,0 +1,10 @@
+[package]
+name = "dualsense-mac"
+version = "0.1.0"
+edition = "2021"
+description = "Trasforma il touchpad del Sony PS5 DualSense in un trackpad macOS con controlli audio"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

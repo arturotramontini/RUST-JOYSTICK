@@ -113,7 +113,7 @@ mod macos_window {
         if ns_view.is_null() {
             return None;
         }
-        let sel_window = sel_registerName(b"window\0".as_ptr().cast::<c_char>());
+        let sel_window = sel_registerName(c"window".as_ptr());
         let msg_send: unsafe extern "C" fn(*mut c_void, *const c_void) -> *mut c_void =
             std::mem::transmute(objc_msgSend as *const c_void);
         let ns_win = msg_send(ns_view, sel_window);
@@ -131,8 +131,8 @@ mod macos_window {
             let Some(ns_win) = ns_window_from(hud_window) else {
                 return;
             };
-            let sel_get = sel_registerName(b"collectionBehavior\0".as_ptr().cast::<c_char>());
-            let sel_set = sel_registerName(b"setCollectionBehavior:\0".as_ptr().cast::<c_char>());
+            let sel_get = sel_registerName(c"collectionBehavior".as_ptr());
+            let sel_set = sel_registerName(c"setCollectionBehavior:".as_ptr());
             let get_fn: unsafe extern "C" fn(*mut c_void, *const c_void) -> usize =
                 std::mem::transmute(objc_msgSend as *const c_void);
             let set_fn: unsafe extern "C" fn(*mut c_void, *const c_void, usize) =
@@ -146,18 +146,18 @@ mod macos_window {
             set_fn(ns_win, sel_set, desired);
 
             // Assicura trasparenza reale della finestra HUD su macOS
-            let sel_set_opaque = sel_registerName(b"setOpaque:\0".as_ptr().cast::<c_char>());
+            let sel_set_opaque = sel_registerName(c"setOpaque:".as_ptr());
             let set_bool: unsafe extern "C" fn(*mut c_void, *const c_void, bool) =
                 std::mem::transmute(objc_msgSend as *const c_void);
             set_bool(ns_win, sel_set_opaque, false);
 
-            let cls_nscolor = objc_getClass(b"NSColor\0".as_ptr().cast::<c_char>());
+            let cls_nscolor = objc_getClass(c"NSColor".as_ptr());
             if !cls_nscolor.is_null() {
-                let sel_clear = sel_registerName(b"clearColor\0".as_ptr().cast::<c_char>());
+                let sel_clear = sel_registerName(c"clearColor".as_ptr());
                 let get_obj: unsafe extern "C" fn(*mut c_void, *const c_void) -> *mut c_void =
                     std::mem::transmute(objc_msgSend as *const c_void);
                 let clear_col = get_obj(cls_nscolor, sel_clear);
-                let sel_set_bg = sel_registerName(b"setBackgroundColor:\0".as_ptr().cast::<c_char>());
+                let sel_set_bg = sel_registerName(c"setBackgroundColor:".as_ptr());
                 let set_obj: unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void) =
                     std::mem::transmute(objc_msgSend as *const c_void);
                 set_obj(ns_win, sel_set_bg, clear_col);
@@ -177,12 +177,12 @@ mod macos_window {
             if ns_view.is_null() {
                 return;
             }
-            let sel_layer = sel_registerName(b"layer\0".as_ptr().cast::<c_char>());
+            let sel_layer = sel_registerName(c"layer".as_ptr());
             let get_obj: unsafe extern "C" fn(*mut c_void, *const c_void) -> *mut c_void =
                 std::mem::transmute(objc_msgSend as *const c_void);
             let layer = get_obj(ns_view, sel_layer);
             if !layer.is_null() {
-                let sel_set_opaque = sel_registerName(b"setOpaque:\0".as_ptr().cast::<c_char>());
+                let sel_set_opaque = sel_registerName(c"setOpaque:".as_ptr());
                 let set_bool: unsafe extern "C" fn(*mut c_void, *const c_void, bool) =
                     std::mem::transmute(objc_msgSend as *const c_void);
                 set_bool(layer, sel_set_opaque, false);
@@ -201,7 +201,7 @@ mod macos_window {
             unsafe {
                 if let Some(ns_hud) = ns_window_from(hud_window) {
                     let sel_front =
-                        sel_registerName(b"orderFrontRegardless\0".as_ptr().cast::<c_char>());
+                        sel_registerName(c"orderFrontRegardless".as_ptr());
                     let front_fn: unsafe extern "C" fn(*mut c_void, *const c_void) =
                         std::mem::transmute(objc_msgSend as *const c_void);
                     front_fn(ns_hud, sel_front);
@@ -214,13 +214,13 @@ mod macos_window {
                 if let (Some(ns_hud), Some(ns_game)) =
                     (ns_window_from(hud_window), ns_window_from(game_window))
                 {
-                    let sel_win_num = sel_registerName(b"windowNumber\0".as_ptr().cast::<c_char>());
+                    let sel_win_num = sel_registerName(c"windowNumber".as_ptr());
                     let win_num_fn: unsafe extern "C" fn(*mut c_void, *const c_void) -> isize =
                         std::mem::transmute(objc_msgSend as *const c_void);
                     let game_num = win_num_fn(ns_game, sel_win_num);
 
                     let sel_order =
-                        sel_registerName(b"orderWindow:relativeTo:\0".as_ptr().cast::<c_char>());
+                        sel_registerName(c"orderWindow:relativeTo:".as_ptr());
                     let order_fn: unsafe extern "C" fn(*mut c_void, *const c_void, isize, isize) =
                         std::mem::transmute(objc_msgSend as *const c_void);
                     order_fn(ns_hud, sel_order, NS_WINDOW_BELOW, game_num);
@@ -1458,6 +1458,7 @@ impl App {
 
         // Rileva subito lo stato del tasto sparo per ciascuno slot
         let mut fire_requested = [false; 2];
+        #[allow(clippy::needless_range_loop)]
         for slot in 0..2 {
             if !self.player_enabled[slot] {
                 continue;
@@ -1478,6 +1479,7 @@ impl App {
                 && (self.input.kb_smooth_x.abs() > 1e-4 || self.input.kb_smooth_y.abs() > 1e-4));
         self.world_turned_event = false;
         if world_turned {
+            #[allow(clippy::needless_range_loop)]
             for slot in 0..2 {
                 if self.is_multishot_active(slot) && !fire_requested[slot] {
                     self.cancel_multishot(slot);
@@ -3680,6 +3682,7 @@ impl App {
                     let dist = (e_pos - eye).length();
                     let base_ring_r = (dist * 0.032).clamp(0.68, 1.75);
                     const CAND_CIRCLE_SEGMENTS: usize = 24;
+                    #[allow(clippy::needless_range_loop)]
                     for slot in 0..2 {
                         if (cand_mask & (1_u8 << slot)) == 0 {
                             continue;
@@ -4152,7 +4155,6 @@ impl App {
             };
             let prev_continuous = *ui_state.continuous_mode;
             ui_actions = draw_hud_ui(ctx, &mut ui_state);
-            drop(ui_state);
             if !prev_continuous && self.continuous_mode {
                 if self.match_phase == MatchPhase::Finished {
                     self.match_phase = MatchPhase::Running;

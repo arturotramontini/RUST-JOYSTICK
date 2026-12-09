@@ -16,4 +16,4 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
 rodio = { version = "0.20", default-features = false }
-dualsense-mac = { path = "/Users/arturotramontini/dualsense-mac" }
+dualsense-mac = { path = "vendor/dualsense-mac" }

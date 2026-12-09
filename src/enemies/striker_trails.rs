@@ -255,6 +255,7 @@ impl StrikerTrailsState {
             let mut center_cols: Vec<[f32; 4]> = Vec::with_capacity(n);
             let mut edge_cols: Vec<[f32; 4]> = Vec::with_capacity(n);
 
+            #[allow(clippy::needless_range_loop)]
             for i in 0..n {
                 let p = trail.points[i];
                 let u = u_vals[i];

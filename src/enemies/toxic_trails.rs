@@ -489,7 +489,7 @@ impl ToxicTrailsState {
                 let b = &pair[1];
                 let seg_vec = b.pos - a.pos;
                 let seg_len = seg_vec.length();
-                if seg_len < 0.05 || seg_len > 14.0 {
+                if !(0.05..=14.0).contains(&seg_len) {
                     continue;
                 }
 

@@ -400,9 +400,8 @@ pub fn load_object_with_fallback(
 }
 
 fn candidate_object_dirs(folder_name: &str) -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
+    let mut dirs = vec![PathBuf::from(RUST_TEXTURE_OBJECTS_DIR).join(folder_name)];
     // 1. Cartella diretta di RUST-TEXTURE (così eventuali modifiche in RUST-TEXTURE si vedono subito)
-    dirs.push(PathBuf::from(RUST_TEXTURE_OBJECTS_DIR).join(folder_name));
     // 2. Percorso relativo ../RUST-TEXTURE/objects/<name> dalla directory corrente
     dirs.push(PathBuf::from("../RUST-TEXTURE/objects").join(folder_name));
     // 3. Cartella locale assets/objects/<name>
