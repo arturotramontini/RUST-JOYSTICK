@@ -1,0 +1,167 @@
+//! Gestione overlay HUD su macOS (trasparenza, ordine finestre).
+
+#[cfg(target_os = "macos")]
+pub mod macos_window {
+    use std::ffi::{c_char, c_void};
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use winit::window::{Window, WindowLevel};
+
+    extern "C" {
+        fn sel_registerName(name: *const c_char) -> *const c_void;
+        fn objc_getClass(name: *const c_char) -> *mut c_void;
+        fn objc_msgSend();
+    }
+
+    const NS_WINDOW_COLLECTION_BEHAVIOR_CAN_JOIN_ALL_SPACES: usize = 1 << 0;
+    const NS_WINDOW_COLLECTION_BEHAVIOR_MOVE_TO_ACTIVE_SPACE: usize = 1 << 1;
+    const NS_WINDOW_COLLECTION_BEHAVIOR_FULL_SCREEN_PRIMARY: usize = 1 << 7;
+    const NS_WINDOW_COLLECTION_BEHAVIOR_FULL_SCREEN_AUXILIARY: usize = 1 << 8;
+    const NS_WINDOW_BELOW: isize = -1;
+
+    unsafe fn ns_window_from(window: &Window) -> Option<*mut c_void> {
+        let handle = window.window_handle().ok()?;
+        let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+            return None;
+        };
+        let ns_view = appkit.ns_view.as_ptr();
+        if ns_view.is_null() {
+            return None;
+        }
+        let sel_window = sel_registerName(c"window".as_ptr());
+        let msg_send: unsafe extern "C" fn(*mut c_void, *const c_void) -> *mut c_void =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        let ns_win = msg_send(ns_view, sel_window);
+        if ns_win.is_null() {
+            None
+        } else {
+            Some(ns_win)
+        }
+    }
+
+    /// Configura la finestra Opzioni macOS come ausiliaria così che possa flottare
+    /// anche sopra la finestra GPU in Full Screen nativo senza cambiare Space.
+    pub fn configure_hud_for_fullscreen_overlay(hud_window: &Window) {
+        unsafe {
+            let Some(ns_win) = ns_window_from(hud_window) else {
+                return;
+            };
+            let sel_get = sel_registerName(c"collectionBehavior".as_ptr());
+            let sel_set = sel_registerName(c"setCollectionBehavior:".as_ptr());
+            let get_fn: unsafe extern "C" fn(*mut c_void, *const c_void) -> usize =
+                std::mem::transmute(objc_msgSend as *const c_void);
+            let set_fn: unsafe extern "C" fn(*mut c_void, *const c_void, usize) =
+                std::mem::transmute(objc_msgSend as *const c_void);
+            let current = get_fn(ns_win, sel_get);
+            let desired = (current
+                & !NS_WINDOW_COLLECTION_BEHAVIOR_MOVE_TO_ACTIVE_SPACE
+                & !NS_WINDOW_COLLECTION_BEHAVIOR_FULL_SCREEN_PRIMARY)
+                | NS_WINDOW_COLLECTION_BEHAVIOR_CAN_JOIN_ALL_SPACES
+                | NS_WINDOW_COLLECTION_BEHAVIOR_FULL_SCREEN_AUXILIARY;
+            set_fn(ns_win, sel_set, desired);
+
+            // Assicura trasparenza reale della finestra HUD su macOS
+            let sel_set_opaque = sel_registerName(c"setOpaque:".as_ptr());
+            let set_bool: unsafe extern "C" fn(*mut c_void, *const c_void, bool) =
+                std::mem::transmute(objc_msgSend as *const c_void);
+            set_bool(ns_win, sel_set_opaque, false);
+
+            let cls_nscolor = objc_getClass(c"NSColor".as_ptr());
+            if !cls_nscolor.is_null() {
+                let sel_clear = sel_registerName(c"clearColor".as_ptr());
+                let get_obj: unsafe extern "C" fn(*mut c_void, *const c_void) -> *mut c_void =
+                    std::mem::transmute(objc_msgSend as *const c_void);
+                let clear_col = get_obj(cls_nscolor, sel_clear);
+                let sel_set_bg = sel_registerName(c"setBackgroundColor:".as_ptr());
+                let set_obj: unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void) =
+                    std::mem::transmute(objc_msgSend as *const c_void);
+                set_obj(ns_win, sel_set_bg, clear_col);
+            }
+        }
+    }
+
+    pub fn set_hud_layer_transparent(hud_window: &Window) {
+        unsafe {
+            let Ok(handle) = hud_window.window_handle() else {
+                return;
+            };
+            let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+                return;
+            };
+            let ns_view = appkit.ns_view.as_ptr();
+            if ns_view.is_null() {
+                return;
+            }
+            let sel_layer = sel_registerName(c"layer".as_ptr());
+            let get_obj: unsafe extern "C" fn(*mut c_void, *const c_void) -> *mut c_void =
+                std::mem::transmute(objc_msgSend as *const c_void);
+            let layer = get_obj(ns_view, sel_layer);
+            if !layer.is_null() {
+                let sel_set_opaque = sel_registerName(c"setOpaque:".as_ptr());
+                let set_bool: unsafe extern "C" fn(*mut c_void, *const c_void, bool) =
+                    std::mem::transmute(objc_msgSend as *const c_void);
+                set_bool(layer, sel_set_opaque, false);
+            }
+        }
+    }
+
+    /// Porta la finestra Opzioni in primo piano (anche sopra Full Screen) o la manda dietro la finestra GPU.
+    pub fn set_hud_on_top(hud_window: &Window, game_window: &Window, on_top: bool) {
+        configure_hud_for_fullscreen_overlay(hud_window);
+        set_hud_layer_transparent(hud_window);
+        if on_top {
+            hud_window.set_window_level(WindowLevel::AlwaysOnTop);
+            hud_window.set_minimized(false);
+            hud_window.set_visible(true);
+            unsafe {
+                if let Some(ns_hud) = ns_window_from(hud_window) {
+                    let sel_front =
+                        sel_registerName(c"orderFrontRegardless".as_ptr());
+                    let front_fn: unsafe extern "C" fn(*mut c_void, *const c_void) =
+                        std::mem::transmute(objc_msgSend as *const c_void);
+                    front_fn(ns_hud, sel_front);
+                }
+            }
+            hud_window.focus_window();
+        } else {
+            hud_window.set_window_level(WindowLevel::Normal);
+            unsafe {
+                if let (Some(ns_hud), Some(ns_game)) =
+                    (ns_window_from(hud_window), ns_window_from(game_window))
+                {
+                    let sel_win_num = sel_registerName(c"windowNumber".as_ptr());
+                    let win_num_fn: unsafe extern "C" fn(*mut c_void, *const c_void) -> isize =
+                        std::mem::transmute(objc_msgSend as *const c_void);
+                    let game_num = win_num_fn(ns_game, sel_win_num);
+
+                    let sel_order =
+                        sel_registerName(c"orderWindow:relativeTo:".as_ptr());
+                    let order_fn: unsafe extern "C" fn(*mut c_void, *const c_void, isize, isize) =
+                        std::mem::transmute(objc_msgSend as *const c_void);
+                    order_fn(ns_hud, sel_order, NS_WINDOW_BELOW, game_num);
+                }
+            }
+            game_window.focus_window();
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub mod macos_window {
+    use winit::window::{Window, WindowLevel};
+
+    pub fn configure_hud_for_fullscreen_overlay(_hud_window: &Window) {}
+
+    pub fn set_hud_layer_transparent(_hud_window: &Window) {}
+
+    pub fn set_hud_on_top(hud_window: &Window, game_window: &Window, on_top: bool) {
+        if on_top {
+            hud_window.set_window_level(WindowLevel::AlwaysOnTop);
+            hud_window.set_minimized(false);
+            hud_window.focus_window();
+        } else {
+            hud_window.set_window_level(WindowLevel::Normal);
+            game_window.focus_window();
+        }
+    }
+}
+

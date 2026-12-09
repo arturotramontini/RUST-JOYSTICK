@@ -1,0 +1,2254 @@
+//! Rendering 3D + HUD per frame (`App::render`).
+
+use super::*;
+
+impl App {
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub(crate) fn render(&mut self) {
+        let now = Instant::now();
+        let raw_dt = (now - self.last_frame).as_secs_f64();
+        self.last_frame = now;
+        let dt = (raw_dt as f32).min(0.1);
+        if self.show_universe && self.universe_twinkle {
+            self.universe_time = (self.universe_time + dt) % 10_000.0;
+        }
+
+        let calc_start = Instant::now();
+
+        let frame_ms = raw_dt * 1000.0;
+        if frame_ms > 0.0 {
+            if self.frame_times_ms.len() == ROLLING_WINDOW {
+                self.frame_times_ms.pop_front();
+            }
+            self.frame_times_ms.push_back(frame_ms);
+            let avg = self.frame_times_ms.iter().sum::<f64>() / self.frame_times_ms.len() as f64;
+            if avg > 0.01 {
+                self.fps = 1000.0 / avg;
+            }
+        }
+
+        let (pad_connected, sticks_l, sticks_r) = self.update(dt);
+        let raw_pad_state = if pad_connected {
+            self.pad.state()
+        } else {
+            DualSenseState::default()
+        };
+
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+
+        let aspect = gpu.game_config.width as f32 / gpu.game_config.height.max(1) as f32;
+        let (eye, target) = self.camera.eye_and_target(&self.player);
+        let forward_dir = (target - eye).normalize();
+        let up = if forward_dir.y.abs() > 0.99 {
+            Vec3::new(self.camera.yaw.sin(), 0.0, -self.camera.yaw.cos())
+        } else {
+            Vec3::Y
+        };
+        let mut view = Mat4::look_at_rh(eye, target, up);
+        if self.camera.roll.abs() > 1e-5 {
+            view = Mat4::from_axis_angle(Vec3::Z, self.camera.roll) * view;
+        }
+        let eye_dist = eye.length();
+        // Sfera universo: raggio base 100 m (diametro 200 m = 2x piano 100×100 m), si allarga automaticamente con lo zoom
+        let universe_radius = UNIVERSE_BASE_RADIUS.max(eye_dist + 45.0);
+        let far_plane = (universe_radius * 2.6 + 100.0).max(500.0);
+        let mut proj = Mat4::perspective_rh(60.0_f32.to_radians(), aspect, 0.05, far_plane);
+        if !self.camera.first_person {
+            // Sposta il centro scena (torretta, griglia, terreni) nella finestra GPU (default [0.0, 0.18], regolabile con □ + Stick SX)
+            proj = Mat4::from_translation(Vec3::new(
+                self.camera.screen_offset[0],
+                self.camera.screen_offset[1],
+                0.0,
+            )) * proj;
+        }
+        let view_proj = proj * view;
+
+        let cam_uniform = CameraUniform {
+            view_proj: view_proj.to_cols_array_2d(),
+            camera_pos: [
+                eye.x,
+                eye.y,
+                eye.z,
+                if self.depth_lighting_fog { 1.0 } else { 0.0 },
+            ],
+            sky_params: [
+                self.universe_time,
+                if self.universe_twinkle { 1.0 } else { 0.0 },
+                self.universe_seed,
+                0.0,
+            ],
+        };
+        gpu.queue
+            .write_buffer(&gpu.camera_buffer, 0, bytemuck::cast_slice(&[cam_uniform]));
+
+        if self.show_universe
+            && (self.universe_gpu_dirty || (universe_radius - self.last_universe_radius).abs() > 0.05)
+        {
+            let uni_inst = SphereInstance {
+                pos_and_radius: [0.0, 0.0, 0.0, universe_radius],
+                color: [0.0, 0.0, 0.0, 1.0],
+                yaw_and_pad: [0.0, 0.0, 0.0, 0.0],
+            };
+            gpu.queue.write_buffer(
+                &gpu.universe_sphere_instance_buffer,
+                0,
+                bytemuck::cast_slice(&[uni_inst]),
+            );
+            let deepsky_r = universe_radius * 0.996;
+            let deepsky_instances: Vec<DeepSkyInstance> = self
+                .universe_deepsky
+                .iter()
+                .take(MAX_UNIVERSE_DEEPSKY)
+                .map(|o| DeepSkyInstance {
+                    pos_and_size: [
+                        o.dir[0] * deepsky_r,
+                        o.dir[1] * deepsky_r,
+                        o.dir[2] * deepsky_r,
+                        o.size,
+                    ],
+                    color_core: [o.color_core[0], o.color_core[1], o.color_core[2], o.opacity],
+                    color_outer_and_kind: [
+                        o.color_outer[0],
+                        o.color_outer[1],
+                        o.color_outer[2],
+                        o.kind.shader_code(),
+                    ],
+                    params: [o.roll, o.aspect, o.seed, 0.0],
+                })
+                .collect();
+            if !deepsky_instances.is_empty() {
+                gpu.queue.write_buffer(
+                    &gpu.universe_deepsky_instance_buffer,
+                    0,
+                    bytemuck::cast_slice(&deepsky_instances),
+                );
+            }
+            let star_r = universe_radius * 0.992;
+            let star_instances: Vec<StarInstance> = self
+                .universe_stars
+                .iter()
+                .take(MAX_UNIVERSE_STARS)
+                .map(|s| StarInstance {
+                    pos_and_size: [s.dir[0] * star_r, s.dir[1] * star_r, s.dir[2] * star_r, s.size],
+                    color: [s.color[0], s.color[1], s.color[2], s.brightness],
+                    style: [
+                        if s.is_star_shape { 1.0 } else { 0.0 },
+                        s.twinkle_phase,
+                        s.twinkle_speed,
+                        s.spike_angle,
+                    ],
+                })
+                .collect();
+            if !star_instances.is_empty() {
+                gpu.queue.write_buffer(
+                    &gpu.universe_star_instance_buffer,
+                    0,
+                    bytemuck::cast_slice(&star_instances),
+                );
+            }
+            self.last_universe_radius = universe_radius;
+            self.universe_gpu_dirty = false;
+        }
+
+        let mut instances = vec![SphereInstance {
+            pos_and_radius: [0.0, 0.03, 0.0, 0.06],
+            color: [0.95, 0.78, 0.25, 1.0],
+            yaw_and_pad: [0.0, 0.0, 0.0, 0.0],
+        }];
+        let mut turret_mesh_instances: Vec<SphereInstance> = Vec::with_capacity(2);
+        let mut cannon_mesh_instances: Vec<SphereInstance> = Vec::with_capacity(4);
+        let mut cannon_recoil_mesh_instances: Vec<SphereInstance> = Vec::with_capacity(4);
+        let mut cyl_instances = Vec::new();
+        let active_slots = [
+            self.player_enabled[0]
+                && (self.player_auto[0] || self.player_devices[0] != ControlDevice::None),
+            self.player_enabled[1]
+                && (self.player_auto[1] || self.player_devices[1] != ControlDevice::None),
+        ];
+        let mut open_cyl_count: usize = 0;
+        let mut arrow_verts = Vec::new();
+        let mut outline_verts = Vec::new();
+        if !self.camera.first_person {
+            let nose_alpha = (self.nose_alpha_pct / 100.0).clamp(0.1, 1.0);
+            if self.use_turret_mesh {
+                let mesh_scale = self.player.turret_mesh_scale();
+                let ground_origin = self.player.turret_ground_origin();
+                let (turret_rgb, turret_shade) = if self.turret_dark_color {
+                    ([0.32, 0.35, 0.40], 1.0_f32)
+                } else {
+                    ([1.0, 1.0, 1.0], 2.0_f32)
+                };
+                turret_mesh_instances.push(SphereInstance {
+                    pos_and_radius: [ground_origin.x, ground_origin.y, ground_origin.z, mesh_scale],
+                    color: [turret_rgb[0], turret_rgb[1], turret_rgb[2], 1.0],
+                    yaw_and_pad: [0.0, 0.0, turret_shade, 0.0],
+                });
+                for slot in 0..2 {
+                    if !self.player_enabled[slot] {
+                        continue;
+                    }
+                    let base = self.player.cannon_base(slot);
+                    let is_recoiling = self.cannon_recoil_timer[slot] > 0.0;
+                    let cannon_rgb = if self.turret_dark_color {
+                        if is_recoiling {
+                            [0.52, 0.50, 0.52]
+                        } else {
+                            turret_rgb
+                        }
+                    } else {
+                        [1.0, 1.0, 1.0]
+                    };
+                    let inst = SphereInstance {
+                        pos_and_radius: [base.x, base.y, base.z, mesh_scale],
+                        color: [cannon_rgb[0], cannon_rgb[1], cannon_rgb[2], nose_alpha],
+                        yaw_and_pad: [
+                            self.player.cannon_yaw(slot),
+                            0.0,
+                            if is_recoiling { 3.0 } else { turret_shade },
+                            self.player.cannon_pitch(slot),
+                        ],
+                    };
+                    if is_recoiling {
+                        cannon_recoil_mesh_instances.push(inst);
+                    } else {
+                        cannon_mesh_instances.push(inst);
+                    }
+                }
+            } else {
+                let sphere_alpha = (self.sphere_alpha_pct / 100.0).clamp(0.0, 1.0);
+                if sphere_alpha > 0.001 {
+                    let hull_rgb = if self.turret_dark_color {
+                        [0.06, 0.28, 0.34]
+                    } else {
+                        [0.15, 0.85, 0.95]
+                    };
+                    instances.push(SphereInstance {
+                        pos_and_radius: [
+                            self.player.pos.x,
+                            self.player.pos.y,
+                            self.player.pos.z,
+                            self.player.radius(),
+                        ],
+                        color: [hull_rgb[0], hull_rgb[1], hull_rgb[2], sphere_alpha],
+                        yaw_and_pad: [0.0, 0.0, 0.0, 0.0],
+                    });
+                }
+                let nose_radius = self.player.nose_radius();
+                let front_len = self.player.nose_front_len();
+                let rear_overhang = 0.04_f32 * self.player.scale;
+                let cone_len = front_len * 0.2;
+
+                let mut cannon_geoms: Vec<(Vec3, Vec3, Vec3)> = Vec::with_capacity(2);
+                let mut slot_geoms: [Option<(Vec3, Vec3, Vec3)>; 2] = [None, None];
+                for (slot, geom_slot) in slot_geoms.iter_mut().enumerate() {
+                    if !self.player_enabled[slot] {
+                        continue;
+                    }
+                    let dir = self.player.cannon_dir(slot);
+                    let base = self.player.cannon_base(slot);
+                    let start = base - dir * (self.player.radius() + rear_overhang);
+                    let body_end = base + dir * (front_len - cone_len);
+                    let tip = base + dir * front_len;
+                    *geom_slot = Some((start, body_end, tip));
+                    cannon_geoms.push((start, body_end, tip));
+                }
+
+                // Corpi aperti dei soli cannoni abilitati
+                if let Some((s0, b0, _)) = slot_geoms[0] {
+                    cyl_instances.push(CylinderInstance {
+                        start_and_radius: [s0.x, s0.y, s0.z, nose_radius],
+                        end_and_pad: [b0.x, b0.y, b0.z, nose_radius],
+                        color: [1.0, 0.45, 0.15, nose_alpha],
+                    });
+                }
+                if let Some((s1, b1, _)) = slot_geoms[1] {
+                    cyl_instances.push(CylinderInstance {
+                        start_and_radius: [s1.x, s1.y, s1.z, -nose_radius],
+                        end_and_pad: [b1.x, b1.y, b1.z, nose_radius],
+                        color: [0.16, 0.72, 0.94, nose_alpha],
+                    });
+                }
+                open_cyl_count = cyl_instances.len();
+
+                // Punte chiuse dei soli cannoni abilitati + tubo verticale fino al cannone più alto attivo
+                if let Some((_, b0, t0)) = slot_geoms[0] {
+                    cyl_instances.push(CylinderInstance {
+                        start_and_radius: [b0.x, b0.y, b0.z, nose_radius],
+                        end_and_pad: [t0.x, t0.y, t0.z, nose_radius * 0.45],
+                        color: [0.18, 0.20, 0.24, nose_alpha],
+                    });
+                }
+                if let Some((_, b1, t1)) = slot_geoms[1] {
+                    cyl_instances.push(CylinderInstance {
+                        start_and_radius: [b1.x, b1.y, b1.z, -nose_radius],
+                        end_and_pad: [t1.x, t1.y, t1.z, nose_radius * 0.45],
+                        color: [0.16, 0.24, 0.34, nose_alpha],
+                    });
+                }
+                if self.player_enabled[0] || self.player_enabled[1] {
+                    let mast_r = MAST_RADIUS * self.player.scale;
+                    let mast_bot = self.player.pos;
+                    let top_slot = if self.player_enabled[1] { 1 } else { 0 };
+                    let mast_top = self.player.mast_top_for(top_slot);
+                    cyl_instances.push(CylinderInstance {
+                        start_and_radius: [mast_bot.x, mast_bot.y, mast_bot.z, -mast_r],
+                        end_and_pad: [mast_top.x, mast_top.y, mast_top.z, mast_r],
+                        color: [0.46, 0.52, 0.60, 1.0],
+                    });
+                }
+                outline_verts = build_body_outlines(&self.player, &cannon_geoms, nose_radius);
+            }
+
+            arrow_verts = build_direction_arrow(
+                &self.player,
+                self.show_arrow,
+                self.show_compass,
+                active_slots,
+            );
+            if !arrow_verts.is_empty() {
+                gpu.queue.write_buffer(
+                    &gpu.arrow_vertex_buffer,
+                    0,
+                    bytemuck::cast_slice(&arrow_verts),
+                );
+            }
+        }
+        let draw_turret_mh = self.turret_mesh_mh;
+        let active_turret_mesh = gpu.active_turret_mesh(draw_turret_mh);
+        let active_cannon_mesh = gpu.active_cannon_mesh(draw_turret_mh);
+        let active_cannon_recoil_mesh = gpu.active_cannon_recoil_mesh(draw_turret_mh);
+        if !turret_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &active_turret_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&turret_mesh_instances),
+            );
+        }
+        if !cannon_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &active_cannon_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&cannon_mesh_instances),
+            );
+        }
+        if !cannon_recoil_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &active_cannon_recoil_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&cannon_recoil_mesh_instances),
+            );
+        }
+
+        let mut aim_guide_verts: Vec<LineVertex> = Vec::with_capacity(MAX_AIM_GUIDE_VERTICES);
+        if self.show_aim_arc_guides {
+            // Colore del giocatore con trasparenza al 50% (G1 verde, G2 ciano)
+            let guide_colors = [
+                [0.0, 240.0 / 255.0, 0.0, 0.5],
+                [0.16, 0.92, 1.0, 0.5],
+            ];
+            let turret_plane_center = Vec3::new(self.player.pos.x, 0.0, self.player.pos.z);
+            for slot in 0..2 {
+                if !active_slots[slot] {
+                    continue;
+                }
+                let guide_col = guide_colors[slot];
+                let yaw = self.player.cannon_yaw(slot);
+                let horiz_dir = Vec3::new(yaw.sin(), 0.0, -yaw.cos());
+                let p_plane_hit = ray_hit_dome(turret_plane_center, horiz_dir)
+                    .map(|(_, p)| Vec3::new(p.x, 0.0, p.z))
+                    .unwrap_or_else(|| turret_plane_center + horiz_dir * DOME_RADIUS_XZ);
+
+                // 1) Riga sul piano: centro torretta -> bordo cupola esterna
+                aim_guide_verts.push(LineVertex {
+                    world_pos: turret_plane_center.to_array(),
+                    color: guide_col,
+                });
+                aim_guide_verts.push(LineVertex {
+                    world_pos: p_plane_hit.to_array(),
+                    color: guide_col,
+                });
+
+                // 2) Riga uscente dal cannone fino alla cupola esterna
+                let cannon_tip = self.player.cannon_tip(slot);
+                let cannon_dir = self.player.cannon_dir(slot);
+                if let Some((_, p_dome_hit)) = ray_hit_dome(cannon_tip, cannon_dir) {
+                    aim_guide_verts.push(LineVertex {
+                        world_pos: cannon_tip.to_array(),
+                        color: guide_col,
+                    });
+                    aim_guide_verts.push(LineVertex {
+                        world_pos: p_dome_hit.to_array(),
+                        color: guide_col,
+                    });
+
+                    // 3) Arco sulla cupola esterna tra le due intersezioni (piano e cannone)
+                    let u0 = Vec3::new(
+                        p_plane_hit.x / DOME_RADIUS_XZ,
+                        p_plane_hit.y / DOME_HEIGHT_Y,
+                        p_plane_hit.z / DOME_RADIUS_XZ,
+                    )
+                    .normalize_or_zero();
+                    let u1 = Vec3::new(
+                        p_dome_hit.x / DOME_RADIUS_XZ,
+                        p_dome_hit.y / DOME_HEIGHT_Y,
+                        p_dome_hit.z / DOME_RADIUS_XZ,
+                    )
+                    .normalize_or_zero();
+                    let cos_a = u0.dot(u1).clamp(-1.0, 1.0);
+                    let angle = cos_a.acos();
+                    if angle > 1e-4 {
+                        const ARC_SEGMENTS: usize = 48;
+                        let sin_a = angle.sin();
+                        let mut prev_pt = p_plane_hit;
+                        for i in 1..=ARC_SEGMENTS {
+                            let pt = if i == ARC_SEGMENTS {
+                                p_dome_hit
+                            } else {
+                                let t = i as f32 / ARC_SEGMENTS as f32;
+                                let u = if sin_a > 1e-4 {
+                                    (u0 * ((1.0 - t) * angle).sin() + u1 * (t * angle).sin())
+                                        / sin_a
+                                } else {
+                                    u0.lerp(u1, t).normalize_or_zero()
+                                };
+                                Vec3::new(
+                                    u.x * DOME_RADIUS_XZ,
+                                    (u.y * DOME_HEIGHT_Y).max(0.0),
+                                    u.z * DOME_RADIUS_XZ,
+                                )
+                            };
+                            aim_guide_verts.push(LineVertex {
+                                world_pos: prev_pt.to_array(),
+                                color: guide_col,
+                            });
+                            aim_guide_verts.push(LineVertex {
+                                world_pos: pt.to_array(),
+                                color: guide_col,
+                            });
+                            prev_pt = pt;
+                        }
+                    }
+                } else if cannon_dir.y < -1e-4 {
+                    let t_ground = (-cannon_tip.y / cannon_dir.y).clamp(0.0, DOME_RADIUS_XZ);
+                    let p_ground = cannon_tip + cannon_dir * t_ground;
+                    aim_guide_verts.push(LineVertex {
+                        world_pos: cannon_tip.to_array(),
+                        color: guide_col,
+                    });
+                    aim_guide_verts.push(LineVertex {
+                        world_pos: p_ground.to_array(),
+                        color: guide_col,
+                    });
+                }
+            }
+        }
+        aim_guide_verts.truncate(MAX_AIM_GUIDE_VERTICES);
+        if !aim_guide_verts.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.aim_guide_vertex_buffer,
+                0,
+                bytemuck::cast_slice(&aim_guide_verts),
+            );
+        }
+
+        let mut dot_instances: Vec<SphereInstance> = Vec::with_capacity(MAX_DOT_INSTANCES);
+        let mut hex_fill_verts: Vec<LineVertex> = Vec::with_capacity(MAX_HEX_FILL_VERTICES);
+
+        // Mirino a 2 fasi per Giocatore 1 (verde) e Giocatore 2 (ciano):
+        // Fase 1 (esplorazione): nessun laser-mirino, solo quadrato + piramide traslucida sulla cupola
+        // Fase 2 (intercettazione/allineamento): cerchi di aggancio + laser-mirino dritto dal cannone
+        let sight_colors = [
+            [0.0, 240.0 / 255.0, 0.0, 1.0], // G1: #00F000FF
+            [0.16, 0.92, 1.0, 1.0],          // G2: ciano brillante
+        ];
+        let sight_active = [
+            self.player_sight_on[0] || self.player_auto[0],
+            self.player_sight_on[1] || self.player_auto[1],
+        ];
+        let multishot_active = [
+            self.multishot_remaining[0] > 0
+                || (self.burst_remaining[0] > 0 && self.multishot_target_id[0].is_some()),
+            self.multishot_remaining[1] > 0
+                || (self.burst_remaining[1] > 0 && self.multishot_target_id[1].is_some()),
+        ];
+        // Calcola sempre i bersagli intercettati nel cono per ogni giocatore attivo (anche senza sparo né Raggio mirino)
+        let mut locked_idx = Self::compute_exclusive_locks_for(
+            &self.player,
+            &self.enemies,
+            self.player_scan_scale,
+            self.player_auto,
+            self.locked_enemy_id,
+            active_slots,
+            active_slots,
+        );
+        for slot in 0..2 {
+            if multishot_active[slot] {
+                if let Some(tid) = self.multishot_target_id[slot] {
+                    if let Some(t_idx) = self.enemies.iter().position(|e| e.id == tid) {
+                        locked_idx[slot] = Some(t_idx);
+                    }
+                }
+            }
+        }
+        // Bitmask per ogni nemico: bit 0 = dentro piramide G1, bit 1 = dentro piramide G2
+        // (sempre calcolata per ogni giocatore attivo; durante il multisparo usa il cono bloccato fermo)
+        let mut in_pyramid_mask: Vec<u8> = vec![0; self.enemies.len()];
+        for slot in 0..2 {
+            if !active_slots[slot] {
+                continue;
+            }
+            let (cone_origin, cone_dir) = if multishot_active[slot] {
+                (
+                    self.multishot_cone_origin[slot],
+                    Self::dir_from_yaw_pitch(
+                        self.multishot_cone_yaw[slot],
+                        self.multishot_cone_pitch[slot],
+                    ),
+                )
+            } else {
+                (self.player.cannon_tip(slot), self.player.cannon_dir(slot))
+            };
+            let scan_scale = self.player_scan_scale[slot].clamp(1, 4) as f32;
+            let bit = 1_u8 << slot;
+            for (idx, enemy) in self.enemies.iter().enumerate() {
+                if enemy_lock_score(cone_origin, cone_dir, enemy, scan_scale).is_some() {
+                    in_pyramid_mask[idx] |= bit;
+                }
+            }
+        }
+        // Bitmask dei bersagli possibili nel cono (sempre visibili: fino a N del multisparo, o tutti nel cono se multisparo=0)
+        let mut multishot_cand_mask: Vec<u8> = vec![0; self.enemies.len()];
+        let inner_center = self.player.pos;
+        for slot in 0..2 {
+            if !active_slots[slot] {
+                continue;
+            }
+            let quota = if multishot_active[slot] {
+                let cur_unfired = self.multishot_target_id[slot]
+                    .is_some_and(|tid| !self.multishot_shot_ids[slot].contains(&tid));
+                (self.multishot_remaining[slot] as usize).saturating_sub(usize::from(cur_unfired))
+            } else if self.player_multishot[slot] > 0 {
+                self.player_multishot[slot].min(100) as usize
+            } else {
+                self.enemies.len()
+            };
+            if quota == 0 {
+                continue;
+            }
+            let bit = 1_u8 << slot;
+            let base = self.player.cannon_base(slot);
+            let max_pitch = PlayerState::max_pitch_for(slot);
+            let mut cands: Vec<(usize, f32)> = self
+                .enemies
+                .iter()
+                .enumerate()
+                .filter(|(idx, e)| {
+                    if (in_pyramid_mask[*idx] & bit) == 0 {
+                        return false;
+                    }
+                    if multishot_active[slot]
+                        && (self.multishot_shot_ids[slot].contains(&e.id)
+                            || self.multishot_target_id[slot] == Some(e.id))
+                    {
+                        return false;
+                    }
+                    if self.player_multishot[slot] > 0 {
+                        let v = (e.pos - base).normalize_or_zero();
+                        let pitch = v.y.clamp(-1.0, 1.0).asin();
+                        pitch >= MIN_NOSE_PITCH_RAD - 0.02 && pitch <= max_pitch + 0.04
+                    } else {
+                        true
+                    }
+                })
+                .map(|(idx, e)| (idx, (e.pos - inner_center).length_squared()))
+                .collect();
+            cands.sort_by(|a, b| a.1.total_cmp(&b.1));
+            for (idx, _) in cands.into_iter().take(quota) {
+                multishot_cand_mask[idx] |= bit;
+            }
+        }
+        let mut centered_idx: [Option<usize>; 2] = [None, None];
+        let mut crosshair_world_pos: [Option<Vec3>; 2] = [None, None];
+
+        for slot in 0..2 {
+            if !active_slots[slot] {
+                continue;
+            }
+            let sight_start = self.player.cannon_tip(slot);
+            let beam_dir = self.player.cannon_dir(slot);
+            let (cone_origin, cone_dir) = if multishot_active[slot] {
+                (
+                    self.multishot_cone_origin[slot],
+                    Self::dir_from_yaw_pitch(
+                        self.multishot_cone_yaw[slot],
+                        self.multishot_cone_pitch[slot],
+                    ),
+                )
+            } else {
+                (sight_start, beam_dir)
+            };
+            let s_col = sight_colors[slot];
+            let scan_scale = self.player_scan_scale[slot].clamp(1, 4) as f32;
+            let slot_locked = locked_idx[slot];
+            let dome_hit = ray_hit_dome(cone_origin, cone_dir);
+            let beam_dome_hit = if multishot_active[slot] {
+                ray_hit_dome(sight_start, beam_dir)
+            } else {
+                dome_hit
+            };
+            crosshair_world_pos[slot] = beam_dome_hit.map(|(_, hp)| hp);
+
+            // Visibilità del cono/piramide controllata direttamente da "Nascondi piramide" (si/no),
+            // con luminosità modulata in base alla distanza del bersaglio più vicino nel cono
+            if !self.hide_scan_on_lock {
+                let bit = 1_u8 << slot;
+                let nearest_dist = self
+                    .enemies
+                    .iter()
+                    .enumerate()
+                    .filter(|(idx, _)| (in_pyramid_mask[*idx] & bit) != 0)
+                    .map(|(_, e)| (e.pos - inner_center).length())
+                    .min_by(|a, b| a.total_cmp(b))
+                    .or_else(|| slot_locked.map(|i| (self.enemies[i].pos - inner_center).length()));
+                let cone_proximity = if let Some(dist) = nearest_dist {
+                    let far_t = ((dist - BARRIER_RADIUS) / (DOME_RADIUS_XZ - BARRIER_RADIUS))
+                        .clamp(0.0, 1.0);
+                    (1.0 - far_t).powf(1.35)
+                } else {
+                    0.0
+                };
+                append_dome_scan_pyramid_square(
+                    cone_origin,
+                    cone_dir,
+                    s_col,
+                    scan_scale,
+                    cone_proximity,
+                    &mut hex_fill_verts,
+                    &mut outline_verts,
+                );
+                if self.show_scan_tunnel {
+                    let tunnel_max_dist = dome_hit.map(|(t, _)| t).unwrap_or(45.0);
+                    append_scan_tunnel_frames(
+                        cone_origin,
+                        cone_dir,
+                        tunnel_max_dist,
+                        s_col,
+                        scan_scale,
+                        &mut outline_verts,
+                    );
+                }
+            }
+            if sight_active[slot] && self.show_scan_target_slice {
+                let slice_idx =
+                    slot_locked.or_else(|| find_nearest_ahead_enemy(cone_origin, cone_dir, &self.enemies));
+                if let Some(s_idx) = slice_idx {
+                    append_scan_target_slice(
+                        cone_origin,
+                        cone_dir,
+                        self.enemies[s_idx].pos,
+                        slot_locked == Some(s_idx),
+                        s_col,
+                        scan_scale,
+                        &mut outline_verts,
+                    );
+                }
+            }
+
+            if let Some(idx) = slot_locked {
+                // Verifica se il laser-mirino sta centrando effettivamente il bersaglio -> cerchio rosso #FF0000FF
+                let enemy = &self.enemies[idx];
+                let to_e = enemy.pos - sight_start;
+                let proj = to_e.dot(beam_dir);
+                let perp = (to_e - beam_dir * proj).length();
+                let enemy_vis_r = enemy.radius;
+                let is_centered = proj > 0.1 && perp <= enemy_vis_r;
+                if is_centered {
+                    centered_idx[slot] = Some(idx);
+                }
+
+                // Fase 2: doppio cerchio concentrico + 4 tacche mirino sul bersaglio primario
+                let e_pos = enemy.pos;
+                let to_cam = (eye - e_pos).normalize_or_zero();
+                let up_ref = if to_cam.y.abs() > 0.92 { Vec3::Z } else { Vec3::Y };
+                let right_v = to_cam.cross(up_ref).normalize_or_zero();
+                let up_v = right_v.cross(to_cam).normalize_or_zero();
+                let dist = (e_pos - eye).length();
+                let r = (dist * 0.036).clamp(0.75, 1.95);
+                let ring_col = if is_centered {
+                    [1.0, 0.0, 0.0, 1.0] // #FF0000FF quando centrato dal laser-mirino
+                } else {
+                    s_col
+                };
+                const CIRCLE_SEGMENTS: usize = 24;
+                for ring_r in [r, r * 1.15] {
+                    for i in 0..CIRCLE_SEGMENTS {
+                        let a0 = (i as f32 / CIRCLE_SEGMENTS as f32) * std::f32::consts::TAU;
+                        let a1 = ((i + 1) as f32 / CIRCLE_SEGMENTS as f32) * std::f32::consts::TAU;
+                        let p0 = e_pos + (right_v * a0.cos() + up_v * a0.sin()) * ring_r;
+                        let p1 = e_pos + (right_v * a1.cos() + up_v * a1.sin()) * ring_r;
+                        outline_verts.push(LineVertex {
+                            world_pos: p0.to_array(),
+                            color: ring_col,
+                        });
+                        outline_verts.push(LineVertex {
+                            world_pos: p1.to_array(),
+                            color: ring_col,
+                        });
+                    }
+                }
+                let tick_col = if is_centered {
+                    [1.0, 0.0, 0.0, 1.0]
+                } else if slot == 0 {
+                    [0.82, 1.0, 0.82, 1.0]
+                } else {
+                    [0.82, 0.98, 1.0, 1.0]
+                };
+                for dir_v in [right_v, -right_v, up_v, -up_v] {
+                    let p0 = e_pos + dir_v * (r * 0.82);
+                    let p1 = e_pos + dir_v * (r * 1.48);
+                    outline_verts.push(LineVertex {
+                        world_pos: p0.to_array(),
+                        color: tick_col,
+                    });
+                    outline_verts.push(LineVertex {
+                        world_pos: p1.to_array(),
+                        color: tick_col,
+                    });
+                }
+            }
+
+            if (slot_locked.is_some() && sight_active[slot]) || multishot_active[slot] {
+                // Fase 2: laser-mirino attivo lungo l'asse del cannone (attivo con Raggio mirino/Auto o durante Multisparo)
+                if cyl_instances.len() < MAX_CYLINDER_INSTANCES {
+                    let upper_block_t = if slot == 0 {
+                        self.player
+                            .lower_fire_upper_cannon_hit(self.player_enabled[1])
+                    } else {
+                        None
+                    };
+                    let max_len = if let Some((t_dome, _)) = beam_dome_hit {
+                        t_dome
+                    } else if beam_dir.y < -1e-4 {
+                        (-sight_start.y / beam_dir.y).clamp(0.2, 160.0)
+                    } else {
+                        160.0
+                    };
+                    let (sight_end, beam_col) = if let Some(t_block) = upper_block_t {
+                        (
+                            sight_start + beam_dir * t_block.clamp(0.05, max_len),
+                            [1.0, 0.65, 0.10, 1.0],
+                        )
+                    } else if let Some(idx) = slot_locked {
+                        let enemy = &self.enemies[idx];
+                        let to_e = enemy.pos - sight_start;
+                        let proj = to_e.dot(beam_dir);
+                        let perp = (to_e - beam_dir * proj).length();
+                        let enemy_vis_r = enemy.radius;
+                        let end = if proj > 0.1 && proj < max_len && perp <= enemy_vis_r {
+                            let half_chord = (enemy_vis_r * enemy_vis_r - perp * perp).max(0.0).sqrt();
+                            let t_hit = (proj - half_chord).max(0.1);
+                            sight_start + beam_dir * t_hit
+                        } else {
+                            sight_start + beam_dir * max_len
+                        };
+                        (end, s_col)
+                    } else {
+                        (sight_start + beam_dir * max_len, s_col)
+                    };
+                    crosshair_world_pos[slot] = Some(sight_end);
+                    let sight_r = 0.0045_f32 * self.player.scale.sqrt();
+                    cyl_instances.push(CylinderInstance {
+                        start_and_radius: [sight_start.x, sight_start.y, sight_start.z, sight_r],
+                        end_and_pad: [sight_end.x, sight_end.y, sight_end.z, -sight_r],
+                        color: beam_col,
+                    });
+                    if dot_instances.len() < MAX_DOT_INSTANCES {
+                        dot_instances.push(SphereInstance {
+                            pos_and_radius: [sight_end.x, sight_end.y, sight_end.z, 0.24],
+                            color: beam_col,
+                            yaw_and_pad: [0.0, 1.0, 0.0, 0.0],
+                        });
+                    }
+                }
+            } else {
+                if let Some((_, hit_pos)) = dome_hit {
+                    let n = Vec3::new(
+                        hit_pos.x / (DOME_RADIUS_XZ * DOME_RADIUS_XZ),
+                        hit_pos.y / (DOME_HEIGHT_Y * DOME_HEIGHT_Y),
+                        hit_pos.z / (DOME_RADIUS_XZ * DOME_RADIUS_XZ),
+                    )
+                    .normalize_or_zero();
+                    let up_ref = if n.y.abs() > 0.92 { Vec3::Z } else { Vec3::Y };
+                    let t1 = n.cross(up_ref).normalize_or_zero();
+                    let t2 = n.cross(t1).normalize_or_zero();
+                    let p = hit_pos - n * 0.06;
+                    let cross_r = 0.60_f32;
+                    for (a, b) in [
+                        (p - t1 * cross_r, p + t1 * cross_r),
+                        (p - t2 * cross_r, p + t2 * cross_r),
+                    ] {
+                        outline_verts.push(LineVertex {
+                            world_pos: a.to_array(),
+                            color: s_col,
+                        });
+                        outline_verts.push(LineVertex {
+                            world_pos: b.to_array(),
+                            color: s_col,
+                        });
+                    }
+                }
+            }
+        }
+        // Circonferenze di riferimento (#40404040 se cupola interna ON) e di pre-allarme/allarme
+        // (arancione #FF8800FF a 4x cupola interna, rosso #FF0000FF a 2x cupola interna) sul piano
+        let ref_ring_col = [64.0 / 255.0, 64.0 / 255.0, 64.0 / 255.0, 64.0 / 255.0]; // #40404040
+        let cx = self.player.pos.x;
+        let cz = self.player.pos.z;
+        if self.prealarm_threat_present || self.show_barrier_dome {
+            const PREALARM_RING_SEGS: usize = 96;
+            let ring_r = BARRIER_RADIUS * 4.0;
+            let ring_y = 0.042_f32;
+            let col = if self.prealarm_threat_present {
+                [1.0, 136.0 / 255.0, 0.0, 0.30] // Pre-allarme arancione-giallo semitrasparente
+            } else {
+                ref_ring_col
+            };
+            for i in 0..PREALARM_RING_SEGS {
+                let a0 = (i as f32 / PREALARM_RING_SEGS as f32) * std::f32::consts::TAU;
+                let a1 = ((i + 1) as f32 / PREALARM_RING_SEGS as f32) * std::f32::consts::TAU;
+                outline_verts.push(LineVertex {
+                    world_pos: [cx + a0.cos() * ring_r, ring_y, cz + a0.sin() * ring_r],
+                    color: col,
+                });
+                outline_verts.push(LineVertex {
+                    world_pos: [cx + a1.cos() * ring_r, ring_y, cz + a1.sin() * ring_r],
+                    color: col,
+                });
+            }
+        }
+        if self.close_threat_present || self.show_barrier_dome {
+            const THREAT_RING_SEGS: usize = 72;
+            let ring_r = BARRIER_RADIUS * 2.0;
+            let ring_y = 0.045_f32;
+            let col = if self.close_threat_present {
+                [1.0, 0.0, 0.0, 0.38] // Allarme rosso semitrasparente
+            } else {
+                ref_ring_col
+            };
+            for i in 0..THREAT_RING_SEGS {
+                let a0 = (i as f32 / THREAT_RING_SEGS as f32) * std::f32::consts::TAU;
+                let a1 = ((i + 1) as f32 / THREAT_RING_SEGS as f32) * std::f32::consts::TAU;
+                outline_verts.push(LineVertex {
+                    world_pos: [cx + a0.cos() * ring_r, ring_y, cz + a0.sin() * ring_r],
+                    color: col,
+                });
+                outline_verts.push(LineVertex {
+                    world_pos: [cx + a1.cos() * ring_r, ring_y, cz + a1.sin() * ring_r],
+                    color: col,
+                });
+            }
+        }
+
+        // Nemici attivi (3 categorie: mesh 3D Sonda/Caccia/Corazzato o forme geometriche classiche)
+        let mut scout_mesh_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_ENEMY_INSTANCES);
+        let mut striker_mesh_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_ENEMY_INSTANCES);
+        let mut heavy_mesh_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_ENEMY_INSTANCES);
+        let mut enemy_frustum_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_ENEMY_INSTANCES);
+        let mut enemy_octa_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_ENEMY_INSTANCES);
+        let mut enemy_cube_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_ENEMY_INSTANCES);
+        let turret_center = self.player.pos + Vec3::Y * 0.15;
+        let mut enemy_line_verts: Vec<LineVertex> = Vec::with_capacity(MAX_ENEMY_LINE_VERTICES);
+        append_enemy_turret_lines(
+            &self.enemies,
+            turret_center,
+            &self.enemy_options,
+            &mut enemy_line_verts,
+        );
+        if !enemy_line_verts.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.enemy_line_vertex_buffer,
+                0,
+                bytemuck::cast_slice(&enemy_line_verts),
+            );
+        }
+        let mut toxic_fill_verts: Vec<LineVertex> = Vec::with_capacity(MAX_TOXIC_FILL_VERTICES);
+        let mut toxic_line_verts: Vec<LineVertex> = Vec::with_capacity(MAX_TOXIC_LINE_VERTICES);
+        self.striker_trails.append_geometry(
+            eye,
+            &self.enemy_options,
+            &mut toxic_fill_verts,
+            &mut toxic_line_verts,
+        );
+        self.heavy_trails
+            .append_geometry(&self.enemy_options, &mut toxic_line_verts);
+        append_striker_thrusters(&self.enemies, &self.enemy_options, &mut toxic_fill_verts);
+        append_distant_enemy_glints(&self.enemies, eye, &mut toxic_fill_verts);
+        append_spawn_origin_markers(
+            &self.enemy_options,
+            eye,
+            self.app_start_instant.elapsed().as_secs_f32(),
+            &mut toxic_fill_verts,
+            &mut toxic_line_verts,
+        );
+        self.toxic_trails.append_geometry(
+            eye,
+            &self.enemy_options,
+            &mut toxic_fill_verts,
+            &mut toxic_line_verts,
+        );
+        if !toxic_fill_verts.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.toxic_fill_vertex_buffer,
+                0,
+                bytemuck::cast_slice(&toxic_fill_verts),
+            );
+        }
+        if !toxic_line_verts.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.toxic_line_vertex_buffer,
+                0,
+                bytemuck::cast_slice(&toxic_line_verts),
+            );
+        }
+        let mut toxic_carrier_mask: Vec<bool> = Vec::with_capacity(self.enemies.len());
+        for (idx, enemy) in self.enemies.iter().enumerate() {
+            let is_carrier = self.enemy_options.toxic_trails_enabled
+                && self.toxic_trails.is_toxic_carrier(enemy.id);
+            toxic_carrier_mask.push(is_carrier);
+            let is_primary = locked_idx[0] == Some(idx) || locked_idx[1] == Some(idx);
+            let is_centered = centered_idx[0] == Some(idx) || centered_idx[1] == Some(idx);
+            let mask = in_pyramid_mask[idx];
+            let cand_mask = multishot_cand_mask[idx];
+            // Colore fisso nella colorazione normale della categoria (o giallo-verde acido se Corazzata portatrice di scia);
+            // filo a piombo + cerchio alla base seguono esattamente il colore della circonferenza attorno al bersaglio
+            let (col, r, fixed_mode, dropline_hl) = if is_primary {
+                let c = if is_carrier {
+                    TOXIC_CARRIER_PRIMARY_COLOR
+                } else {
+                    enemy.kind.primary_color()
+                };
+                let ring_rgb = if is_centered {
+                    [1.0, 0.0, 0.0] // #FF0000FF
+                } else if locked_idx[0] == Some(idx) {
+                    [sight_colors[0][0], sight_colors[0][1], sight_colors[0][2]]
+                } else {
+                    [sight_colors[1][0], sight_colors[1][1], sight_colors[1][2]]
+                };
+                (c, enemy.radius, 3.0_f32, Some((ring_rgb, true)))
+            } else if mask != 0 {
+                let c = if is_carrier {
+                    TOXIC_CARRIER_CAPTURED_COLOR
+                } else {
+                    enemy.kind.captured_color()
+                };
+                let cand_hl = if cand_mask != 0 {
+                    // Singolo cerchio attorno ai potenziali obiettivi del multisparo
+                    let e_pos = enemy.pos;
+                    let to_cam = (eye - e_pos).normalize_or_zero();
+                    let up_ref = if to_cam.y.abs() > 0.92 { Vec3::Z } else { Vec3::Y };
+                    let right_v = to_cam.cross(up_ref).normalize_or_zero();
+                    let up_v = right_v.cross(to_cam).normalize_or_zero();
+                    let dist = (e_pos - eye).length();
+                    let base_ring_r = (dist * 0.032).clamp(0.68, 1.75);
+                    const CAND_CIRCLE_SEGMENTS: usize = 24;
+                    #[allow(clippy::needless_range_loop)]
+                    for slot in 0..2 {
+                        if (cand_mask & (1_u8 << slot)) == 0 {
+                            continue;
+                        }
+                        let ring_r = if cand_mask == 3 && slot == 1 {
+                            base_ring_r * 1.12
+                        } else {
+                            base_ring_r
+                        };
+                        let sc = sight_colors[slot];
+                        let cand_ring_col = [sc[0], sc[1], sc[2], 0.85];
+                        for i in 0..CAND_CIRCLE_SEGMENTS {
+                            let a0 = (i as f32 / CAND_CIRCLE_SEGMENTS as f32)
+                                * std::f32::consts::TAU;
+                            let a1 = ((i + 1) as f32 / CAND_CIRCLE_SEGMENTS as f32)
+                                * std::f32::consts::TAU;
+                            let p0 = e_pos + (right_v * a0.cos() + up_v * a0.sin()) * ring_r;
+                            let p1 = e_pos + (right_v * a1.cos() + up_v * a1.sin()) * ring_r;
+                            outline_verts.push(LineVertex {
+                                world_pos: p0.to_array(),
+                                color: cand_ring_col,
+                            });
+                            outline_verts.push(LineVertex {
+                                world_pos: p1.to_array(),
+                                color: cand_ring_col,
+                            });
+                        }
+                    }
+                    let sc = sight_colors[if (cand_mask & 1) != 0 { 0 } else { 1 }];
+                    Some(([sc[0], sc[1], sc[2]], false))
+                } else {
+                    None
+                };
+                (c, enemy.radius, 2.0_f32, cand_hl)
+            } else {
+                let c = if is_carrier {
+                    TOXIC_CARRIER_BASE_COLOR
+                } else {
+                    enemy.kind.base_color()
+                };
+                (c, enemy.radius, 1.0_f32, None)
+            };
+            if self.show_enemy_droplines && enemy.is_inside_dome() {
+                let (mr, mg, mb) = if is_carrier {
+                    TOXIC_CARRIER_MINIMAP_RGB
+                } else {
+                    enemy.kind.minimap_rgb()
+                };
+                append_enemy_dropline(
+                    enemy.pos,
+                    r,
+                    [mr as f32 / 255.0, mg as f32 / 255.0, mb as f32 / 255.0],
+                    dropline_hl,
+                    &mut hex_fill_verts,
+                    &mut outline_verts,
+                );
+            }
+            let flash_t = (enemy.hit_flash / 0.14).clamp(0.0, 1.0);
+            let scorch_enc = -(enemy.scorch_factor() * (1.0 - flash_t * 0.65));
+            let apply_flash = |base: [f32; 4]| -> [f32; 4] {
+                if flash_t <= 0.001 {
+                    base
+                } else {
+                    [
+                        base[0] + (2.3 - base[0]) * flash_t,
+                        base[1] + (1.9 - base[1]) * flash_t,
+                        base[2] + (1.2 - base[2]) * flash_t,
+                        base[3],
+                    ]
+                }
+            };
+            let (enemy_yaw, enemy_pitch) = enemy.yaw_pitch();
+            match enemy.kind {
+                EnemyKind::Scout => {
+                    // Sonda con l'asse longitudinale allineato alla traiettoria di volo
+                    if self.enemy_options.use_scout_mesh {
+                        if scout_mesh_instances.len() < MAX_ENEMY_INSTANCES {
+                            let scale = r * self.enemy_options.scout_mesh_scale.clamp(0.25, 3.0);
+                            scout_mesh_instances.push(SphereInstance {
+                                pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, scale],
+                                color: apply_flash([1.0, 1.0, 1.0, 1.0]),
+                                yaw_and_pad: [enemy_yaw, scorch_enc, fixed_mode, enemy_pitch],
+                            });
+                        }
+                    } else if enemy_frustum_instances.len() < MAX_ENEMY_INSTANCES {
+                        enemy_frustum_instances.push(SphereInstance {
+                            pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, r],
+                            color: apply_flash(col),
+                            yaw_and_pad: [enemy_yaw, scorch_enc, fixed_mode, enemy_pitch],
+                        });
+                    }
+                }
+                EnemyKind::Striker => {
+                    if self.enemy_options.use_striker_mesh {
+                        if striker_mesh_instances.len() < MAX_ENEMY_INSTANCES {
+                            // Caccia alieno con il muso allineato alla traiettoria di volo
+                            let scale = r * self.enemy_options.striker_mesh_scale.clamp(0.25, 3.0);
+                            striker_mesh_instances.push(SphereInstance {
+                                pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, scale],
+                                color: apply_flash([1.0, 1.0, 1.0, 1.0]),
+                                yaw_and_pad: [enemy_yaw, scorch_enc, fixed_mode, enemy_pitch],
+                            });
+                        }
+                    } else if enemy_octa_instances.len() < MAX_ENEMY_INSTANCES {
+                        enemy_octa_instances.push(SphereInstance {
+                            pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, r],
+                            color: apply_flash(col),
+                            yaw_and_pad: [enemy.spin_yaw, scorch_enc, fixed_mode, 0.0],
+                        });
+                    }
+                }
+                EnemyKind::Heavy => {
+                    if self.enemy_options.use_heavy_mesh {
+                        if heavy_mesh_instances.len() < MAX_ENEMY_INSTANCES {
+                            // Corazzato alieno con l'asse longitudinale allineato alla traiettoria di volo
+                            let scale = r * self.enemy_options.heavy_mesh_scale.clamp(0.25, 3.0);
+                            let tint = if is_carrier {
+                                [1.15, 1.45, 0.45, 1.0]
+                            } else {
+                                [1.0, 1.0, 1.0, 1.0]
+                            };
+                            heavy_mesh_instances.push(SphereInstance {
+                                pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, scale],
+                                color: apply_flash(tint),
+                                yaw_and_pad: [enemy_yaw, scorch_enc, fixed_mode, enemy_pitch],
+                            });
+                        }
+                    } else if enemy_cube_instances.len() < MAX_ENEMY_INSTANCES {
+                        enemy_cube_instances.push(SphereInstance {
+                            pos_and_radius: [enemy.pos.x, enemy.pos.y, enemy.pos.z, r],
+                            color: apply_flash(col),
+                            yaw_and_pad: [enemy.spin_yaw, scorch_enc, fixed_mode, 0.0],
+                        });
+                    }
+                }
+            }
+        }
+        for breach in &self.dome_breaches {
+            crate::geometry::append_dome_breach_crack(
+                breach,
+                &mut hex_fill_verts,
+                &mut outline_verts,
+            );
+        }
+
+        outline_verts.truncate(MAX_OUTLINE_VERTICES);
+        if !outline_verts.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.outline_vertex_buffer,
+                0,
+                bytemuck::cast_slice(&outline_verts),
+            );
+        }
+        hex_fill_verts.truncate(MAX_HEX_FILL_VERTICES);
+        if !hex_fill_verts.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.hex_fill_vertex_buffer,
+                0,
+                bytemuck::cast_slice(&hex_fill_verts),
+            );
+        }
+        let draw_scout_mh = self.enemy_options.scout_mesh_mh;
+        let draw_striker_mh = self.enemy_options.striker_mesh_mh;
+        let draw_heavy_mh = self.enemy_options.heavy_mesh_mh;
+        let active_scout_mesh = gpu.active_scout_mesh(draw_scout_mh);
+        let active_striker_mesh = gpu.active_striker_mesh(draw_striker_mh);
+        let active_heavy_mesh = gpu.active_heavy_mesh(draw_heavy_mh);
+        if !scout_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &active_scout_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&scout_mesh_instances),
+            );
+        }
+        if !striker_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &active_striker_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&striker_mesh_instances),
+            );
+        }
+        if !heavy_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &active_heavy_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&heavy_mesh_instances),
+            );
+        }
+        if !enemy_frustum_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.enemy_frustum_instance_buffer,
+                0,
+                bytemuck::cast_slice(&enemy_frustum_instances),
+            );
+        }
+        if !enemy_octa_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.enemy_octa_instance_buffer,
+                0,
+                bytemuck::cast_slice(&enemy_octa_instances),
+            );
+        }
+        if !enemy_cube_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.enemy_cube_instance_buffer,
+                0,
+                bytemuck::cast_slice(&enemy_cube_instances),
+            );
+        }
+
+        // Scintille di esplosione / disintegrazione sulla barriera
+        for p in &self.particles {
+            if dot_instances.len() >= MAX_DOT_INSTANCES {
+                break;
+            }
+            let fade = (p.ttl / p.max_ttl).clamp(0.0, 1.0);
+            dot_instances.push(SphereInstance {
+                pos_and_radius: [
+                    p.pos.x,
+                    p.pos.y,
+                    p.pos.z,
+                    p.radius * (0.4 + 0.6 * fade),
+                ],
+                color: [p.color[0], p.color[1], p.color[2], fade],
+                yaw_and_pad: [0.0, 1.0, 0.0, 0.0],
+            });
+        }
+
+        // Punti rossi di impatto sulla cupola
+        for hit in &self.dome_hits {
+            if dot_instances.len() >= MAX_DOT_INSTANCES {
+                break;
+            }
+            let fade = (hit.ttl / hit.max_ttl).clamp(0.0, 1.0);
+            dot_instances.push(SphereInstance {
+                pos_and_radius: [hit.pos.x, hit.pos.y, hit.pos.z, 0.42],
+                color: [1.0, 0.0, 0.0, fade],
+                yaw_and_pad: [0.0, 1.0, 0.0, 0.0],
+            });
+        }
+        if !dot_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.dot_instance_buffer,
+                0,
+                bytemuck::cast_slice(&dot_instances),
+            );
+        }
+
+        // Raggi laser emissivi (G1 rosso, G2 ciano): spessore e lunghezza adattivi alla distanza camera
+        for laser in &self.lasers {
+            if cyl_instances.len() >= MAX_CYLINDER_INSTANCES {
+                break;
+            }
+            let tail = laser.pos;
+            let dist_cam = (tail - eye).length();
+            let laser_r = (dist_cam * 0.0026).max(0.013);
+            let vis_len = laser.length.max(dist_cam * 0.045);
+            let head = tail + laser.dir * vis_len;
+            let col = if laser.owner == 0 {
+                [1.0, 0.0, 0.0, 1.0]
+            } else {
+                [0.0, 0.85, 1.0, 1.0]
+            };
+            cyl_instances.push(CylinderInstance {
+                start_and_radius: [tail.x, tail.y, tail.z, laser_r],
+                end_and_pad: [head.x, head.y, head.z, -laser_r],
+                color: col,
+            });
+        }
+        if !cyl_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.cylinder_instance_buffer,
+                0,
+                bytemuck::cast_slice(&cyl_instances),
+            );
+        }
+        gpu.queue.write_buffer(
+            &gpu.sphere_instance_buffer,
+            0,
+            bytemuck::cast_slice(&instances),
+        );
+
+        let barrier_wire_draw_count: u32 = if self.show_barrier_dome && self.show_barrier_wire {
+            if self.cull_barrier_wire_back {
+                let front = filter_dome_wire_front(
+                    &gpu.barrier_wire_all,
+                    eye,
+                    BARRIER_RADIUS,
+                    BARRIER_RADIUS,
+                );
+                if !front.is_empty() {
+                    gpu.queue.write_buffer(
+                        &gpu.barrier_wire_vertex_buffer,
+                        0,
+                        bytemuck::cast_slice(&front),
+                    );
+                }
+                front.len() as u32
+            } else {
+                gpu.queue.write_buffer(
+                    &gpu.barrier_wire_vertex_buffer,
+                    0,
+                    bytemuck::cast_slice(&gpu.barrier_wire_all),
+                );
+                gpu.barrier_wire_all.len() as u32
+            }
+        } else {
+            0
+        };
+        let dome_wire_draw_count: u32 = if self.show_outer_dome && self.show_outer_wire {
+            if self.cull_outer_wire_back {
+                let front = filter_dome_wire_front(
+                    &gpu.dome_wire_all,
+                    eye,
+                    DOME_RADIUS_XZ,
+                    DOME_HEIGHT_Y,
+                );
+                if !front.is_empty() {
+                    gpu.queue.write_buffer(
+                        &gpu.dome_wire_vertex_buffer,
+                        0,
+                        bytemuck::cast_slice(&front),
+                    );
+                }
+                front.len() as u32
+            } else {
+                gpu.queue.write_buffer(
+                    &gpu.dome_wire_vertex_buffer,
+                    0,
+                    bytemuck::cast_slice(&gpu.dome_wire_all),
+                );
+                gpu.dome_wire_all.len() as u32
+            }
+        } else {
+            0
+        };
+
+        let game_frame = match gpu.game_surface.get_current_texture() {
+            Ok(f) => f,
+            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+                let size = gpu.game_window.inner_size();
+                gpu.resize_game(size.width, size.height);
+                return;
+            }
+            Err(_) => return,
+        };
+        let game_color_view = game_frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+
+        let hud_frame = match gpu.hud_surface.get_current_texture() {
+            Ok(f) => Some(f),
+            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+                let size = gpu.hud_window.inner_size();
+                gpu.resize_hud(size.width, size.height);
+                None
+            }
+            Err(_) => None,
+        };
+
+        let raw_input = gpu.egui_state.take_egui_input(&gpu.hud_window);
+        let budget_ms = FRAME_DURATION.as_secs_f64() * 1000.0;
+        let mut ui_actions = Default::default();
+
+        let enemies_remaining = self
+            .match_total_enemies
+            .saturating_sub(self.enemies_spawned_total)
+            + self.enemies.len() as u32;
+        let full_output = gpu.egui_ctx.run(raw_input, |ctx| {
+            let mut ui_state = UiStateMut {
+                fps: self.fps,
+                avg_calc_ms: self.avg_calc_ms,
+                budget_ms,
+                pad_connected,
+                pad_usb_connected: self.pad.is_usb_connected(),
+                pad_bt_connected: self.pad.is_bluetooth_connected(),
+                pad_output_io_return: self.pad.last_output_io_return(),
+                pad_output_sent_count: self.pad.output_sent_count(),
+                raw_pad_state: &raw_pad_state,
+                sticks: (sticks_l, sticks_r),
+                player: &self.player,
+                camera: &self.camera,
+                active_lasers: self.lasers.len(),
+                enemies: &self.enemies,
+                player_enabled: &mut self.player_enabled,
+                player_auto: &mut self.player_auto,
+                player_sniffer: &mut self.player_sniffer,
+                player_auto_elevation: &mut self.player_auto_elevation,
+                player_fire_only_centered: &mut self.player_fire_only_centered,
+                player_devices: &mut self.player_devices,
+                player_sight_on: &mut self.player_sight_on,
+                player_burst_count: &mut self.player_burst_count,
+                player_scan_scale: &mut self.player_scan_scale,
+                player_multishot: &mut self.player_multishot,
+                locked_enemy_idx: locked_idx,
+                player_scores: self.player_scores,
+                player_kills: self.player_kills,
+                player_shots_fired: self.player_shots_fired,
+                player_misses: self.player_misses,
+                match_phase: self.match_phase,
+                paused: self.paused,
+                match_duration_secs: &mut self.match_duration_secs,
+                continuous_mode: &mut self.continuous_mode,
+                match_time_left: self.match_time_left,
+                match_elapsed_secs: self.match_elapsed_secs,
+                match_total_enemies: &mut self.match_total_enemies,
+                max_concurrent_enemies: &mut self.max_concurrent_enemies,
+                enemy_speed_mult: &mut self.enemy_speed_mult,
+                enemies_remaining,
+                enemies_shot_down: self.enemies_shot_down,
+                enemies_barrier_destroyed: self.enemies_barrier_destroyed,
+                enemies_retreated: self.enemies_retreated,
+                swap_sticks: &mut self.swap_sticks,
+                invert_cannon_y: &mut self.invert_cannon_y,
+                rotate_turret_with_world: &mut self.rotate_turret_with_world,
+                yaw_detent_ms: &mut self.yaw_detent_ms,
+                show_joystick_widget: &mut self.show_joystick_widget,
+                show_grid: &mut self.show_grid,
+                show_compass: &mut self.show_compass,
+                show_minimap: &mut self.show_minimap,
+                show_arrow: &mut self.show_arrow,
+                show_outer_dome: &mut self.show_outer_dome,
+                show_barrier_dome: &mut self.show_barrier_dome,
+                show_universe: &mut self.show_universe,
+                universe_twinkle: &mut self.universe_twinkle,
+                show_outer_wire: &mut self.show_outer_wire,
+                show_barrier_wire: &mut self.show_barrier_wire,
+                cull_outer_wire_back: &mut self.cull_outer_wire_back,
+                cull_barrier_wire_back: &mut self.cull_barrier_wire_back,
+                ground_terrain: &mut self.ground_terrain,
+                show_enemy_droplines: &mut self.show_enemy_droplines,
+                show_aim_arc_guides: &mut self.show_aim_arc_guides,
+                enemy_options: &mut self.enemy_options,
+                active_striker_trails_count: self.striker_trails.active_count(),
+                active_toxic_trails_count: self.toxic_trails.active_count(),
+                armed_toxic_carriers_count: self.toxic_trails.armed_count(),
+                depth_lighting_fog: &mut self.depth_lighting_fog,
+                hide_scan_on_lock: &mut self.hide_scan_on_lock,
+                show_scan_tunnel: &mut self.show_scan_tunnel,
+                show_scan_target_slice: &mut self.show_scan_target_slice,
+                audio_available: self.audio.is_available(),
+                audio_enabled: &mut self.audio_enabled,
+                audio_laser_enabled: &mut self.audio_laser_enabled,
+                player_shot_sound: &mut self.player_shot_sound,
+                audio_hit_enabled: &mut self.audio_hit_enabled,
+                audio_barrier_enabled: &mut self.audio_barrier_enabled,
+                audio_volume_pct: &mut self.audio_volume_pct,
+                haptics_options: &mut self.haptics_options,
+                color_wheel_hsva: &mut self.color_wheel_hsva,
+                color_wheel_hex: &mut self.color_wheel_hex,
+                show_help: &mut self.show_help,
+                show_exit_confirm: self.show_exit_confirm,
+                show_first_launch_confirm: self.show_first_launch_confirm,
+                show_save_dialog: self.show_save_dialog,
+                save_match_name: &mut self.save_match_name,
+                show_load_dialog: self.show_load_dialog,
+                saved_match_names: &self.saved_match_names,
+                move_speed_pct: &mut self.move_speed_pct,
+                rot_speed_pct: &mut self.rot_speed_pct,
+                auto_yaw_enabled: &mut self.auto_yaw_enabled,
+                auto_yaw_deg_per_sec: &mut self.auto_yaw_deg_per_sec,
+                mouse_sens_pct: &mut self.mouse_sens_pct,
+                sphere_alpha_pct: &mut self.sphere_alpha_pct,
+                nose_alpha_pct: &mut self.nose_alpha_pct,
+                turret_scale: &mut self.turret_scale,
+                use_turret_mesh: &mut self.use_turret_mesh,
+                turret_mesh_mh: &mut self.turret_mesh_mh,
+                turret_dark_color: &mut self.turret_dark_color,
+                last_save_status: &self.last_save_status,
+            };
+            let prev_continuous = *ui_state.continuous_mode;
+            ui_actions = draw_hud_ui(ctx, &mut ui_state);
+            if !prev_continuous && self.continuous_mode {
+                if self.match_phase == MatchPhase::Finished {
+                    self.match_phase = MatchPhase::Running;
+                    self.match_ended_by_timeout = false;
+                    self.match_end_enemies_remaining = 0;
+                }
+            } else if prev_continuous && !self.continuous_mode {
+                // Ripristina la modalità a tempo/nemici con le impostazioni salvate intatte
+                self.match_time_left = self.match_duration_secs as f32;
+                self.enemies_spawned_total =
+                    (self.enemies.len() as u32).min(self.match_total_enemies.saturating_sub(1));
+            }
+        });
+
+        gpu.egui_state
+            .handle_platform_output(&gpu.hud_window, full_output.platform_output);
+        let paint_jobs = gpu
+            .egui_ctx
+            .tessellate(full_output.shapes, full_output.pixels_per_point);
+        let screen_descriptor = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: [gpu.hud_config.width, gpu.hud_config.height],
+            pixels_per_point: full_output.pixels_per_point,
+        };
+
+        let mut toggle_hud_clicked = false;
+        let mut game_exit_action: Option<bool> = None;
+        let mut game_cancel_exit = false;
+        let game_overlay = {
+            let game_raw_input = gpu.game_egui_state.take_egui_input(&gpu.game_window);
+            let game_full_output = gpu.game_egui_ctx.run(game_raw_input, |ctx| {
+                let lower_fire_blocked = self.player_enabled[0]
+                    && self
+                        .player
+                        .lower_fire_upper_cannon_hit(self.player_enabled[1])
+                        .is_some();
+                draw_game_scores_overlay(
+                    ctx,
+                    self.player_enabled,
+                    self.player_auto,
+                    self.player_devices,
+                    self.player_scores,
+                    self.player_kills,
+                    self.player_shots_fired,
+                    self.player_misses,
+                    locked_idx,
+                    lower_fire_blocked,
+                    self.enemies_barrier_destroyed,
+                    self.enemies_retreated,
+                    self.match_phase,
+                    self.continuous_mode,
+                    self.match_ended_by_timeout,
+                    self.paused,
+                    self.match_time_left,
+                    self.match_elapsed_secs,
+                    self.match_total_enemies,
+                    enemies_remaining,
+                    self.match_end_enemies_remaining,
+                    self.enemies.iter().filter(|e| e.is_inside_dome()).count(),
+                );
+                if draw_game_clock_overlay(
+                    ctx,
+                    &self.app_start_label,
+                    self.app_start_instant.elapsed().as_secs(),
+                    self.hud_on_top,
+                ) {
+                    toggle_hud_clicked = true;
+                }
+                if self.show_minimap {
+                    let active_origins: &[[f32; 3]] = if self.enemy_options.use_spawn_origins {
+                        &self.enemy_options.spawn_origins
+                    } else {
+                        &[]
+                    };
+                    draw_game_minimap_overlay(
+                        ctx,
+                        &self.player,
+                        self.camera.yaw,
+                        self.radar_angle,
+                        &self.enemies,
+                        &self.lasers,
+                        active_slots,
+                        locked_idx,
+                        centered_idx,
+                        &in_pyramid_mask,
+                        &multishot_cand_mask,
+                        &toxic_carrier_mask,
+                        self.close_threat_present,
+                        self.prealarm_threat_present,
+                        self.show_barrier_dome,
+                        crosshair_world_pos,
+                        active_origins,
+                    );
+                }
+                if self.show_exit_confirm {
+                    let (act, cancel) = draw_exit_confirm_modal(ctx, true);
+                    if act.is_some() {
+                        game_exit_action = act;
+                    }
+                    if cancel {
+                        game_cancel_exit = true;
+                    }
+                }
+            });
+            gpu.game_egui_state
+                .handle_platform_output(&gpu.game_window, game_full_output.platform_output);
+            let game_paint_jobs = gpu.game_egui_ctx.tessellate(
+                game_full_output.shapes,
+                game_full_output.pixels_per_point,
+            );
+            let game_screen_desc = egui_wgpu::ScreenDescriptor {
+                size_in_pixels: [gpu.game_config.width, gpu.game_config.height],
+                pixels_per_point: game_full_output.pixels_per_point,
+            };
+            Some((
+                game_paint_jobs,
+                game_screen_desc,
+                game_full_output.textures_delta,
+            ))
+        };
+
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("render_encoder"),
+            });
+
+        for (id, delta) in &full_output.textures_delta.set {
+            gpu.egui_renderer
+                .update_texture(&gpu.device, &gpu.queue, *id, delta);
+        }
+        gpu.egui_renderer.update_buffers(
+            &gpu.device,
+            &gpu.queue,
+            &mut encoder,
+            &paint_jobs,
+            &screen_descriptor,
+        );
+
+        if let Some((ref game_paint_jobs, ref game_screen_desc, ref game_textures_delta)) =
+            game_overlay
+        {
+            for (id, delta) in &game_textures_delta.set {
+                gpu.game_egui_renderer
+                    .update_texture(&gpu.device, &gpu.queue, *id, delta);
+            }
+            gpu.game_egui_renderer.update_buffers(
+                &gpu.device,
+                &gpu.queue,
+                &mut encoder,
+                game_paint_jobs,
+                game_screen_desc,
+            );
+        }
+
+        // Pass 1: Scena 3D pulita sulla finestra Gioco 3D
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("main_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &gpu.msaa_view,
+                    resolve_target: Some(&game_color_view),
+                    ops: wgpu::Operations {
+                        // Blu molto scuro (~#08102F in sRGB) quando la sfera universo è disattiva
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 0.0025,
+                            g: 0.006,
+                            b: 0.028,
+                            a: 1.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &gpu.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+
+            // -1. Sfera universo esterna (nera, vista dall'interno) + stelle puntiformi ancorate al Nord del piano
+            if self.show_universe {
+                pass.set_pipeline(&gpu.universe_sphere_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.universe_sphere_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.universe_sphere_instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.universe_sphere_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint16,
+                );
+                pass.draw_indexed(0..gpu.universe_sphere_index_count, 0, 0..1);
+
+                let deepsky_count = self.universe_deepsky.len().min(MAX_UNIVERSE_DEEPSKY) as u32;
+                if deepsky_count > 0 {
+                    pass.set_pipeline(&gpu.universe_deepsky_pipeline);
+                    pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                    pass.set_vertex_buffer(0, gpu.universe_star_vertex_buffer.slice(..));
+                    pass.set_vertex_buffer(1, gpu.universe_deepsky_instance_buffer.slice(..));
+                    pass.set_index_buffer(
+                        gpu.universe_star_index_buffer.slice(..),
+                        wgpu::IndexFormat::Uint16,
+                    );
+                    pass.draw_indexed(0..6, 0, 0..deepsky_count);
+                }
+
+                let star_count = self.universe_stars.len().min(MAX_UNIVERSE_STARS) as u32;
+                if star_count > 0 {
+                    pass.set_pipeline(&gpu.universe_star_pipeline);
+                    pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                    pass.set_vertex_buffer(0, gpu.universe_star_vertex_buffer.slice(..));
+                    pass.set_vertex_buffer(1, gpu.universe_star_instance_buffer.slice(..));
+                    pass.set_index_buffer(
+                        gpu.universe_star_index_buffer.slice(..),
+                        wgpu::IndexFormat::Uint16,
+                    );
+                    pass.draw_indexed(0..6, 0, 0..star_count);
+                }
+            }
+
+            // 0. Piano terreno texturizzato 128×128 (0: nessuno, 1: erba, 2: sabbia, 3: terriccio)
+            if self.ground_terrain >= 1 && self.ground_terrain <= 3 {
+                let bg = &gpu.ground_bind_groups[(self.ground_terrain - 1) as usize];
+                pass.set_pipeline(&gpu.ground_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, bg, &[]);
+                pass.set_vertex_buffer(0, gpu.ground_vertex_buffer.slice(..));
+                pass.draw(0..6, 0..1);
+            }
+
+            // 0b. Linee guida alzo e arco cupola esterna (#808000F0, priorità minima nel disegno)
+            if !aim_guide_verts.is_empty() {
+                pass.set_pipeline(&gpu.bg_line_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.aim_guide_vertex_buffer.slice(..));
+                pass.draw(0..aim_guide_verts.len() as u32, 0..1);
+            }
+
+            // 0c. Linee gestione avversari (es. avversario -> torretta #80808080)
+            if !enemy_line_verts.is_empty() {
+                pass.set_pipeline(&gpu.bg_line_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.enemy_line_vertex_buffer.slice(..));
+                pass.draw(0..enemy_line_verts.len() as u32, 0..1);
+            }
+
+            // 1. Griglia 3D (tondo irregolare con bordi sfumati coerente coi terreni)
+            if self.show_grid {
+                pass.set_pipeline(&gpu.grid_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.grid_vertex_buffer.slice(..));
+                pass.draw(0..gpu.grid_vertex_count, 0..1);
+            }
+
+            // 2. Freccia direzionale e bussola 3D
+            if !arrow_verts.is_empty() {
+                pass.set_pipeline(&gpu.line_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.arrow_vertex_buffer.slice(..));
+                pass.draw(0..arrow_verts.len() as u32, 0..1);
+            }
+
+            // 3. Naso (parallelepipedo + piramide) e raggi laser
+            if !cyl_instances.is_empty() {
+                pass.set_pipeline(&gpu.cylinder_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.cylinder_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.cylinder_instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.cylinder_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint16,
+                );
+                if open_cyl_count > 0 {
+                    pass.draw_indexed(
+                        0..gpu.cylinder_open_index_count,
+                        0,
+                        0..open_cyl_count as u32,
+                    );
+                }
+                if cyl_instances.len() > open_cyl_count {
+                    pass.draw_indexed(
+                        0..gpu.cylinder_index_count,
+                        0,
+                        open_cyl_count as u32..cyl_instances.len() as u32,
+                    );
+                }
+            }
+
+            // 3b. Torretta e cannoni 3D texturizzati (RUST-TEXTURE, Basso o Medio-Alto _MH)
+            if !turret_mesh_instances.is_empty() {
+                let m = gpu.active_turret_mesh(draw_turret_mh);
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..turret_mesh_instances.len() as u32);
+            }
+            if !cannon_mesh_instances.is_empty() {
+                let m = gpu.active_cannon_mesh(draw_turret_mh);
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..cannon_mesh_instances.len() as u32);
+            }
+            if !cannon_recoil_mesh_instances.is_empty() {
+                let m = gpu.active_cannon_recoil_mesh(draw_turret_mh);
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(
+                    0..m.index_count,
+                    0,
+                    0..cannon_recoil_mesh_instances.len() as u32,
+                );
+            }
+
+            // 4. Scafo cubo (con alpha blending) e marker origine
+            pass.set_pipeline(&gpu.sphere_pipeline);
+            pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+            pass.set_vertex_buffer(0, gpu.sphere_vertex_buffer.slice(..));
+            pass.set_vertex_buffer(1, gpu.sphere_instance_buffer.slice(..));
+            pass.set_index_buffer(gpu.sphere_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw_indexed(0..gpu.sphere_index_count, 0, 0..instances.len() as u32);
+
+            // 5. Contorni spigoli + crocetta verde sulla cupola
+            if !outline_verts.is_empty() {
+                pass.set_pipeline(&gpu.line_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.outline_vertex_buffer.slice(..));
+                pass.draw(0..outline_verts.len() as u32, 0..1);
+            }
+
+            // 6. Cupola di protezione interna (opzionale, rosa chiarissimo trasparente) + cupola esterna
+            if self.show_barrier_dome {
+                if barrier_wire_draw_count > 0 {
+                    pass.set_pipeline(&gpu.line_pipeline);
+                    pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                    pass.set_vertex_buffer(0, gpu.barrier_wire_vertex_buffer.slice(..));
+                    pass.draw(0..barrier_wire_draw_count, 0..1);
+                }
+
+                pass.set_pipeline(&gpu.barrier_dome_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.barrier_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.barrier_instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.barrier_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint16,
+                );
+                pass.draw_indexed(0..gpu.barrier_index_count, 0, 0..1);
+            }
+
+            if self.show_outer_dome {
+                if dome_wire_draw_count > 0 {
+                    pass.set_pipeline(&gpu.line_pipeline);
+                    pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                    pass.set_vertex_buffer(0, gpu.dome_wire_vertex_buffer.slice(..));
+                    pass.draw(0..dome_wire_draw_count, 0..1);
+                }
+
+                pass.set_pipeline(&gpu.dome_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.dome_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.dome_instance_buffer.slice(..));
+                pass.set_index_buffer(gpu.dome_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                pass.draw_indexed(0..gpu.dome_index_count, 0, 0..1);
+            }
+
+            if !hex_fill_verts.is_empty() {
+                pass.set_pipeline(&gpu.hex_fill_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.hex_fill_vertex_buffer.slice(..));
+                pass.draw(0..hex_fill_verts.len() as u32, 0..1);
+            }
+
+            // 7. Puntini/sfere (scintille, impatti cupola) + nemici Sonda (tronco di piramide), Caccia (ottaedro) e Corazzato (cubo)
+            if !dot_instances.is_empty() {
+                pass.set_pipeline(&gpu.sphere_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.dot_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.dot_instance_buffer.slice(..));
+                pass.set_index_buffer(gpu.dot_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                pass.draw_indexed(0..gpu.dot_index_count, 0, 0..dot_instances.len() as u32);
+            }
+            if !scout_mesh_instances.is_empty() {
+                let m = gpu.active_scout_mesh(draw_scout_mh);
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..scout_mesh_instances.len() as u32);
+            }
+            if !striker_mesh_instances.is_empty() {
+                let m = gpu.active_striker_mesh(draw_striker_mh);
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..striker_mesh_instances.len() as u32);
+            }
+            if !heavy_mesh_instances.is_empty() {
+                let m = gpu.active_heavy_mesh(draw_heavy_mh);
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..heavy_mesh_instances.len() as u32);
+            }
+            if !enemy_frustum_instances.is_empty() {
+                pass.set_pipeline(&gpu.sphere_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.enemy_frustum_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.enemy_frustum_instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.enemy_frustum_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint16,
+                );
+                pass.draw_indexed(
+                    0..gpu.enemy_frustum_index_count,
+                    0,
+                    0..enemy_frustum_instances.len() as u32,
+                );
+            }
+            if !enemy_octa_instances.is_empty() {
+                pass.set_pipeline(&gpu.sphere_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.enemy_octa_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.enemy_octa_instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.enemy_octa_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint16,
+                );
+                pass.draw_indexed(
+                    0..gpu.enemy_octa_index_count,
+                    0,
+                    0..enemy_octa_instances.len() as u32,
+                );
+            }
+            if !enemy_cube_instances.is_empty() {
+                pass.set_pipeline(&gpu.sphere_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.enemy_cube_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.enemy_cube_instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.enemy_cube_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint16,
+                );
+                pass.draw_indexed(
+                    0..gpu.enemy_cube_index_count,
+                    0,
+                    0..enemy_cube_instances.len() as u32,
+                );
+            }
+
+            // 8. Scie chimiche tossiche (nubi morbide + ragnatele/spore) dei Corazzati
+            if !toxic_fill_verts.is_empty() {
+                pass.set_pipeline(&gpu.hex_fill_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.toxic_fill_vertex_buffer.slice(..));
+                pass.draw(0..toxic_fill_verts.len() as u32, 0..1);
+            }
+            if !toxic_line_verts.is_empty() {
+                pass.set_pipeline(&gpu.bg_line_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.toxic_line_vertex_buffer.slice(..));
+                pass.draw(0..toxic_line_verts.len() as u32, 0..1);
+            }
+        }
+
+        // Pass 1b: Minimappa 2D radar in overlay sulla finestra GPU 3D
+        if let Some((ref game_paint_jobs, ref game_screen_desc, _)) = game_overlay {
+            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("game_minimap_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &game_color_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            let mut pass = pass.forget_lifetime();
+            gpu.game_egui_renderer
+                .render(&mut pass, game_paint_jobs, game_screen_desc);
+        }
+
+        // Pass 2: Pannello egui + joystick sulla finestra Controlli
+        if let Some(ref hf) = hud_frame {
+            let hud_color_view = hf
+                .texture
+                .create_view(&wgpu::TextureViewDescriptor::default());
+            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("egui_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &hud_color_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            let mut pass = pass.forget_lifetime();
+            gpu.egui_renderer
+                .render(&mut pass, &paint_jobs, &screen_descriptor);
+        }
+
+        for id in &full_output.textures_delta.free {
+            gpu.egui_renderer.free_texture(id);
+        }
+        if let Some((_, _, ref game_textures_delta)) = game_overlay {
+            for id in &game_textures_delta.free {
+                gpu.game_egui_renderer.free_texture(id);
+            }
+        }
+
+        gpu.queue.submit(std::iter::once(encoder.finish()));
+        game_frame.present();
+        if let Some(hf) = hud_frame {
+            hf.present();
+        }
+
+        let calc_ms = calc_start.elapsed().as_secs_f64() * 1000.0;
+        if self.calc_times_ms.len() == ROLLING_WINDOW {
+            self.calc_times_ms.pop_front();
+        }
+        self.calc_times_ms.push_back(calc_ms);
+        self.avg_calc_ms =
+            self.calc_times_ms.iter().sum::<f64>() / self.calc_times_ms.len() as f64;
+
+        if ui_actions.open_save_dialog_clicked {
+            self.show_save_dialog = true;
+            self.show_load_dialog = false;
+            self.show_first_launch_confirm = false;
+            self.set_hud_on_top(true);
+        }
+        if ui_actions.save_default_only_clicked {
+            self.save_state_with_optional_name(None);
+            self.show_save_dialog = false;
+            self.last_frame = Instant::now();
+        }
+        if ui_actions.save_with_name_clicked {
+            let name = self.save_match_name.clone();
+            self.save_state_with_optional_name(Some(&name));
+            self.show_save_dialog = false;
+            self.last_frame = Instant::now();
+        }
+        if ui_actions.cancel_save_dialog {
+            self.show_save_dialog = false;
+            self.last_frame = Instant::now();
+        }
+        if ui_actions.open_load_dialog_clicked {
+            self.saved_match_names = list_saved_match_names();
+            self.show_load_dialog = true;
+            self.show_save_dialog = false;
+            self.show_first_launch_confirm = false;
+            self.set_hud_on_top(true);
+        }
+        if ui_actions.refresh_load_list_clicked {
+            self.saved_match_names = list_saved_match_names();
+        }
+        if ui_actions.load_default_clicked {
+            let path = state_json_path();
+            self.load_state_from_path(&path, "default (rust_joystick_state.json)");
+            self.show_load_dialog = false;
+        }
+        if let Some(name) = ui_actions.load_named_match {
+            if let Some(path) = named_state_json_path(&name) {
+                self.load_state_from_path(&path, &format!("partita '{name}'"));
+            }
+            self.show_load_dialog = false;
+        }
+        if let Some(name) = ui_actions.delete_named_match {
+            if let Some(path) = named_state_json_path(&name) {
+                match std::fs::remove_file(&path) {
+                    Ok(()) => {
+                        self.last_save_status = format!("Eliminata partita '{name}'");
+                    }
+                    Err(err) => {
+                        self.last_save_status = format!("Errore eliminazione '{name}': {err}");
+                    }
+                }
+            }
+            self.saved_match_names = list_saved_match_names();
+        }
+        if ui_actions.cancel_load_dialog {
+            self.show_load_dialog = false;
+            self.last_frame = Instant::now();
+        }
+        if ui_actions.reset_clicked {
+            self.player = PlayerState::default();
+            self.camera.roll = 0.0;
+        }
+        if ui_actions.reset_view_clicked {
+            self.reset_view();
+        }
+        if ui_actions.open_first_launch_confirm_clicked {
+            self.show_first_launch_confirm = true;
+            self.show_save_dialog = false;
+            self.show_load_dialog = false;
+            self.set_hud_on_top(true);
+        }
+        if ui_actions.confirm_first_launch {
+            self.show_first_launch_confirm = false;
+            self.simulate_first_launch();
+            self.last_frame = Instant::now();
+        }
+        if ui_actions.cancel_first_launch {
+            self.show_first_launch_confirm = false;
+            self.last_frame = Instant::now();
+        }
+        if ui_actions.reset_scores_clicked {
+            self.player_scores = [0, 0];
+            self.player_kills = [0, 0];
+            self.player_shots_fired = [0, 0];
+            self.player_misses = [0, 0];
+            self.enemies_shot_down = 0;
+            self.enemies_barrier_destroyed = 0;
+            self.enemies_retreated = 0;
+            self.enemies.clear();
+            self.striker_trails.clear();
+            self.heavy_trails.clear();
+        self.toxic_trails.clear();
+            self.locked_enemy_id = [None, None];
+            self.burst_remaining = [0, 0];
+            self.multishot_remaining = [0, 0];
+            self.multishot_target_id = [None, None];
+            self.multishot_shot_ids = [Vec::new(), Vec::new()];
+            self.auto_threat_timer = [0.0, 0.0];
+            self.auto_priority_id = [None, None];
+            self.close_threat_check_timer = 0.0;
+            self.close_threat_present = false;
+            self.prealarm_threat_present = false;
+            self.enemies_spawned_total = 0;
+            self.enemy_spawn_timer = 0.4;
+            self.match_time_left = self.match_duration_secs as f32;
+            self.match_elapsed_secs = 0.0;
+            self.match_ended_by_timeout = false;
+            self.match_end_enemies_remaining = 0;
+            self.paused = false;
+            self.auto_sniffer_mult = [
+                self.rng.range_f32(0.10, 0.40),
+                self.rng.range_f32(0.10, 0.40),
+            ];
+            if self.match_phase == MatchPhase::Finished {
+                self.match_phase = MatchPhase::Running;
+            }
+        }
+        if ui_actions.start_match_clicked {
+            self.player_scores = [0, 0];
+            self.player_kills = [0, 0];
+            self.player_shots_fired = [0, 0];
+            self.player_misses = [0, 0];
+            self.enemies_shot_down = 0;
+            self.enemies_barrier_destroyed = 0;
+            self.enemies_retreated = 0;
+            self.enemies.clear();
+            self.striker_trails.clear();
+            self.heavy_trails.clear();
+        self.toxic_trails.clear();
+            self.locked_enemy_id = [None, None];
+            self.burst_remaining = [0, 0];
+            self.multishot_remaining = [0, 0];
+            self.multishot_target_id = [None, None];
+            self.multishot_shot_ids = [Vec::new(), Vec::new()];
+            self.auto_threat_timer = [0.0, 0.0];
+            self.auto_priority_id = [None, None];
+            self.close_threat_check_timer = 0.0;
+            self.close_threat_present = false;
+            self.prealarm_threat_present = false;
+            self.enemies_spawned_total = 0;
+            self.enemy_spawn_timer = 0.4;
+            self.match_time_left = self.match_duration_secs as f32;
+            self.match_elapsed_secs = 0.0;
+            self.match_ended_by_timeout = false;
+            self.match_end_enemies_remaining = 0;
+            self.paused = false;
+            self.auto_sniffer_mult = [
+                self.rng.range_f32(0.10, 0.40),
+                self.rng.range_f32(0.10, 0.40),
+            ];
+            self.match_phase = MatchPhase::Running;
+        }
+        if ui_actions.regenerate_spawn_origins_clicked
+            || (self.enemy_options.use_spawn_origins && self.enemy_options.spawn_origins.is_empty())
+        {
+            self.enemy_options.spawn_origins = generate_visible_spawn_origin(
+                &mut self.rng,
+                &self.camera,
+                &self.player,
+                aspect,
+            );
+            self.enemy_options.use_spawn_origins = true;
+        }
+        if ui_actions.change_universe_clicked {
+            self.universe_stars = generate_universe_stars(&mut self.rng, UNIVERSE_STAR_COUNT);
+            self.universe_deepsky = generate_universe_deepsky(
+                &mut self.rng,
+                UNIVERSE_GALAXY_COUNT,
+                UNIVERSE_NEBULA_COUNT,
+            );
+            self.universe_seed = self.rng.range_f32(1.0, 999.0);
+            self.universe_gpu_dirty = true;
+        }
+        if ui_actions.toggle_pause_clicked && self.match_phase != MatchPhase::Finished {
+            self.paused = !self.paused;
+            if !self.paused {
+                self.last_frame = Instant::now();
+            }
+        }
+        if ui_actions.stop_match_clicked {
+            self.match_phase = MatchPhase::Idle;
+            self.match_ended_by_timeout = false;
+            self.match_end_enemies_remaining = 0;
+            self.paused = false;
+            self.match_time_left = self.match_duration_secs as f32;
+            self.match_elapsed_secs = 0.0;
+        }
+        if let Some(kind) = ui_actions.test_shot_sound {
+            self.audio.play(
+                SoundEffect::EnemyShotDown(kind),
+                self.audio_enabled,
+                self.audio_volume_pct,
+            );
+        }
+        if ui_actions.test_barrier_sound {
+            self.audio.play(
+                SoundEffect::BarrierDisintegrate,
+                self.audio_enabled,
+                self.audio_volume_pct,
+            );
+        }
+        if let Some(slot) = ui_actions.test_laser_sound {
+            self.audio.play(
+                SoundEffect::LaserBurst {
+                    sound: self.player_shot_sound[slot],
+                    owner: slot as u8,
+                },
+                self.audio_enabled,
+                self.audio_volume_pct,
+            );
+        }
+        if toggle_hud_clicked {
+            self.set_hud_on_top(!self.hud_on_top);
+        }
+        if let Some(test_act) = ui_actions.test_haptics {
+            self.haptics.trigger_test(test_act);
+        }
+        if ui_actions.cancel_exit || game_cancel_exit {
+            self.show_exit_confirm = false;
+        }
+        if let Some(save_before_exit) = ui_actions.exit_action.or(game_exit_action) {
+            if save_before_exit {
+                self.save_state();
+            }
+            self.show_exit_confirm = false;
+            self.should_exit = true;
+        }
+
+        // Aggiorna e trasmette lo stato di feedback DualSense (USB e Bluetooth opzionale)
+        let joy_slot = (0..2).find(|&s| {
+            self.player_enabled[s] && self.player_devices[s] == ControlDevice::Joystick1
+        });
+        let joy_locked = joy_slot.is_some_and(|s| self.locked_enemy_id[s].is_some());
+        let haptics_ctx = HapticsFrameContext {
+            options: &self.haptics_options,
+            paused: self.paused,
+            match_phase: self.match_phase,
+            close_threat: self.close_threat_present,
+            prealarm_threat: self.prealarm_threat_present,
+            joy_slot,
+            joy_locked,
+        };
+        self.haptics.update_and_send(dt, &self.pad, &haptics_ctx);
+    }
+}

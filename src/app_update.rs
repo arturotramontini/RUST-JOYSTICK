@@ -1,0 +1,1419 @@
+//! Logica di simulazione per frame (`App::update`).
+
+use super::*;
+
+impl App {
+
+    //--------------------------------------
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //blk
+    //--------------------------------------
+    pub(crate) fn update(&mut self, dt: f32) -> (bool, (f32, f32), (f32, f32)) {
+        let mut lx = 0.0f32;
+        let mut ly = 0.0f32;
+        let mut rx = 0.0f32;
+        let mut ry = 0.0f32;
+        let mut pad_r1 = false;
+        let mut pad_square = false;
+        let mut jump = self.input.jump_pressed;
+        let kb_fire = self.input.fire_pressed || self.input.fire_held;
+        let mouse_fire = self.input.mouse_left_down || self.input.mouse_fire_pressed;
+        let mouse_dx = self.input.mouse_aim_dx;
+        let mouse_dy = self.input.mouse_aim_dy;
+        self.input.jump_pressed = false;
+        self.input.fire_pressed = false;
+        self.input.mouse_fire_pressed = false;
+        self.input.mouse_aim_dx = 0.0;
+        self.input.mouse_aim_dy = 0.0;
+
+        let pad_connected = self.pad.is_connected();
+        let mut resumed_this_frame = false;
+        if pad_connected {
+            let st = self.pad.state();
+            if st.options_button && !self.prev_options && self.match_phase != MatchPhase::Finished {
+                let was_paused = self.paused;
+                self.paused = !self.paused;
+                if was_paused && !self.paused {
+                    resumed_this_frame = true;
+                    self.last_frame = Instant::now();
+                }
+            }
+            self.prev_options = st.options_button;
+
+            if st.cross && !self.prev_cross && !self.has_modal_open() {
+                self.player_devices.swap(0, 1);
+            }
+            self.prev_cross = st.cross;
+        }
+
+        if self.paused || self.has_modal_open() {
+            return (pad_connected, (0.0, 0.0), (0.0, 0.0));
+        }
+        let dt = if resumed_this_frame { 0.0 } else { dt };
+
+        for cd in &mut self.fire_cooldown {
+            *cd = (*cd - dt).max(0.0);
+        }
+        for rt in &mut self.cannon_recoil_timer {
+            *rt = (*rt - dt).max(0.0);
+        }
+        for d in &mut self.auto_fire_delay {
+            *d = (*d - dt).max(0.0);
+        }
+
+        // Aggiornamento tempo trascorso e countdown partita
+        if self.continuous_mode && self.match_phase == MatchPhase::Finished {
+            self.match_phase = MatchPhase::Running;
+            self.match_ended_by_timeout = false;
+            self.match_end_enemies_remaining = 0;
+        }
+        if self.match_phase != MatchPhase::Finished {
+            self.match_elapsed_secs += dt;
+        }
+        if !self.continuous_mode && self.match_phase == MatchPhase::Running {
+            self.match_time_left = (self.match_time_left - dt).max(0.0);
+            if self.match_time_left <= 0.0 {
+                self.match_phase = MatchPhase::Finished;
+                self.match_ended_by_timeout = true;
+                self.match_end_enemies_remaining = self
+                    .match_total_enemies
+                    .saturating_sub(self.enemies_spawned_total)
+                    + self.enemies.len() as u32;
+                self.paused = false;
+            }
+        }
+
+        if pad_connected {
+            let st = self.pad.state();
+            let (raw_lx, raw_ly) = st.left_stick(0.10);
+            let (raw_rx, raw_ry) = st.right_stick(0.10);
+            if self.swap_sticks {
+                (lx, ly) = (raw_rx, raw_ry);
+                (rx, ry) = (raw_lx, raw_ly);
+            } else {
+                (lx, ly) = (raw_lx, raw_ly);
+                (rx, ry) = (raw_rx, raw_ry);
+            }
+
+            let pad_r2_fire =
+                self.haptics_options.r2_fire_enabled && (st.r2 || st.r2_analog > 0.45);
+            pad_r1 = st.r1 || pad_r2_fire;
+            pad_square = st.square;
+            if st.dpad_down && !self.prev_dpad_down {
+                jump = true;
+            }
+            if st.triangle && !self.prev_triangle {
+                self.camera.first_person = !self.camera.first_person;
+                self.camera.clamp_pitch();
+            }
+            if st.circle && !self.prev_circle {
+                self.player = PlayerState::default();
+                self.camera.roll = 0.0;
+            }
+            if !self.camera.first_person {
+                let zoom_step = (self.camera.distance * 1.4).max(1.5);
+                let zoom_in = if self.haptics_options.r2_fire_enabled {
+                    0.0
+                } else {
+                    st.r2_analog
+                };
+                let dpad_zoom = if self.haptics_options.r2_fire_enabled {
+                    -(st.dpad_up as i8) as f32 * 0.65
+                } else {
+                    0.0
+                };
+                self.camera.distance = (self.camera.distance
+                    + (st.l2_analog - zoom_in + dpad_zoom) * zoom_step * dt)
+                    .clamp(MIN_ZOOM_DIST, MAX_ZOOM_DIST);
+            }
+
+            self.prev_dpad_down = st.dpad_down;
+            self.prev_triangle = st.triangle;
+            self.prev_circle = st.circle;
+            if st.create_button && !self.prev_create {
+                self.reset_view();
+            }
+            self.prev_create = st.create_button;
+        }
+
+        let rot_mult = self.rot_speed_pct / 100.0;
+        if self.auto_yaw_enabled && self.auto_yaw_deg_per_sec.abs() > 1e-4 {
+            self.camera.yaw = (self.camera.yaw + self.auto_yaw_deg_per_sec.to_radians() * dt)
+                .rem_euclid(std::f32::consts::TAU);
+        }
+        let mouse_sens = self.mouse_sens_pct / 100.0;
+
+        let kb_target_x = (self.input.right as i32 - self.input.left as i32) as f32;
+        let kb_target_y = ((self.input.forward as i32 - self.input.backward as i32)
+            + (self.input.pitch_up as i32 - self.input.pitch_down as i32))
+            .clamp(-1, 1) as f32;
+        self.input.kb_smooth_x = smooth_axis(self.input.kb_smooth_x, kb_target_x, dt);
+        self.input.kb_smooth_y = smooth_axis(self.input.kb_smooth_y, kb_target_y, dt);
+
+        // Rileva subito lo stato del tasto sparo per ciascuno slot
+        let mut fire_requested = [false; 2];
+        #[allow(clippy::needless_range_loop)]
+        for slot in 0..2 {
+            if !self.player_enabled[slot] {
+                continue;
+            }
+            fire_requested[slot] = match self.player_devices[slot] {
+                ControlDevice::Joystick1 => pad_r1,
+                ControlDevice::Mouse => mouse_fire,
+                ControlDevice::Keyboard => kb_fire,
+                ControlDevice::None | ControlDevice::Joystick2 => false,
+            };
+        }
+
+        // Se il tasto sparo è rilasciato e giro il mondo, termina la sequenza multisparo e ricalcola i bersagli
+        let stick_rotates_world = !pad_square;
+        let world_turned = self.world_turned_event
+            || (stick_rotates_world && (lx.abs() > 1e-4 || ly.abs() > 1e-4))
+            || (self.input.sprint
+                && (self.input.kb_smooth_x.abs() > 1e-4 || self.input.kb_smooth_y.abs() > 1e-4));
+        self.world_turned_event = false;
+        if world_turned {
+            #[allow(clippy::needless_range_loop)]
+            for slot in 0..2 {
+                if self.is_multishot_active(slot) && !fire_requested[slot] {
+                    self.cancel_multishot(slot);
+                }
+            }
+        }
+
+        // Controlli vista mondo condivisi (Stick SX: con Quadrato sposta il centro scena nella finestra GPU,
+        // altrimenti ruota/inclina il mondo; Shift+Frecce/WASD ruota/inclina)
+        let mut world_turned_turret = self.rotate_turret_with_world && self.input.mouse_middle_down;
+        if pad_square {
+            if !self.camera.first_person && (lx.abs() > 1e-4 || ly.abs() > 1e-4) {
+                let pan_speed = 0.85 * rot_mult;
+                self.camera.screen_offset[0] =
+                    (self.camera.screen_offset[0] + lx * pan_speed * dt).clamp(-0.85, 0.85);
+                self.camera.screen_offset[1] =
+                    (self.camera.screen_offset[1] - ly * pan_speed * dt).clamp(-0.85, 0.85);
+            }
+        } else {
+            if lx.abs() > 1e-4 {
+                self.rotate_world_yaw(lx * 2.4 * rot_mult * dt);
+                if self.rotate_turret_with_world {
+                    world_turned_turret = true;
+                }
+            }
+            if ly.abs() > 1e-4 {
+                self.camera.pitch -= ly * 1.6 * rot_mult * dt;
+                self.camera.clamp_pitch();
+            }
+        }
+        if self.input.sprint
+            && (self.input.kb_smooth_x.abs() > 1e-4 || self.input.kb_smooth_y.abs() > 1e-4)
+        {
+            self.rotate_world_yaw(self.input.kb_smooth_x * 2.4 * rot_mult * dt);
+            if self.rotate_turret_with_world && self.input.kb_smooth_x.abs() > 1e-4 {
+                world_turned_turret = true;
+            }
+            self.camera.pitch += self.input.kb_smooth_y * 1.6 * rot_mult * dt;
+            self.camera.clamp_pitch();
+        }
+
+        // Routing controlli separati per Giocatore 1 (slot 0, cannone sotto) e Giocatore 2 (slot 1, cannone sopra)
+        self.lasers
+            .retain(|l| self.player_enabled[l.owner as usize]);
+        let mut manual_aim_active = [world_turned_turret; 2];
+        let mut manual_pitch_active = [false; 2];
+        for slot in 0..2 {
+            if !self.player_enabled[slot] {
+                self.burst_remaining[slot] = 0;
+                continue;
+            }
+            let turret_turned = match self.player_devices[slot] {
+                ControlDevice::Joystick1 => rx.abs() > 0.0 || ry.abs() > 0.0,
+                ControlDevice::Mouse => mouse_dx.abs() > 0.0 || mouse_dy.abs() > 0.0,
+                ControlDevice::Keyboard => {
+                    !self.input.sprint
+                        && (self.input.kb_smooth_x.abs() > 1e-4
+                            || self.input.kb_smooth_y.abs() > 1e-4)
+                }
+                ControlDevice::None | ControlDevice::Joystick2 => false,
+            };
+            // Se il tasto sparo è rilasciato e giro la torretta, termina il multisparo e ricalcola i bersagli
+            if self.is_multishot_active(slot) && !fire_requested[slot] && turret_turned {
+                self.cancel_multishot(slot);
+            }
+            let slot_ms_active = self.is_multishot_active(slot);
+            let max_pitch = PlayerState::max_pitch_for(slot);
+            let mut next_yaw = self.player.cannon_yaw(slot);
+            let mut next_pitch = self.player.cannon_pitch(slot);
+            match self.player_devices[slot] {
+                ControlDevice::None | ControlDevice::Joystick2 => {}
+                ControlDevice::Joystick1 => {
+                    if !slot_ms_active && (rx.abs() > 0.0 || ry.abs() > 0.0) {
+                        let cannon_ry = if self.invert_cannon_y { -ry } else { ry };
+                        next_yaw += rx * 2.4 * rot_mult * dt;
+                        next_pitch = (next_pitch - cannon_ry * 1.8 * rot_mult * dt)
+                            .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                        manual_aim_active[slot] = true;
+                        if ry.abs() > 0.0 {
+                            manual_pitch_active[slot] = true;
+                        }
+                    }
+                }
+                ControlDevice::Mouse => {
+                    if !slot_ms_active && (mouse_dx.abs() > 0.0 || mouse_dy.abs() > 0.0) {
+                        next_yaw += mouse_dx * 0.003 * mouse_sens;
+                        next_pitch = (next_pitch - mouse_dy * 0.006 * mouse_sens)
+                            .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                        manual_aim_active[slot] = true;
+                        if mouse_dy.abs() > 0.0 {
+                            manual_pitch_active[slot] = true;
+                        }
+                    }
+                }
+                ControlDevice::Keyboard => {
+                    if !slot_ms_active
+                        && !self.input.sprint
+                        && (self.input.kb_smooth_x.abs() > 1e-4
+                            || self.input.kb_smooth_y.abs() > 1e-4)
+                    {
+                        next_yaw += self.input.kb_smooth_x * 2.4 * rot_mult * dt;
+                        next_pitch = (next_pitch + self.input.kb_smooth_y * 1.8 * rot_mult * dt)
+                            .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                        manual_aim_active[slot] = true;
+                        if self.input.kb_smooth_y.abs() > 1e-4 {
+                            manual_pitch_active[slot] = true;
+                        }
+                    }
+                }
+            }
+            if !slot_ms_active {
+                self.player
+                    .apply_cannon_aim(slot, next_yaw, next_pitch, self.player_enabled[1 - slot]);
+            }
+        }
+        let manual_fire_just_pressed = [
+            fire_requested[0] && !self.prev_fire_requested[0],
+            fire_requested[1] && !self.prev_fire_requested[1],
+        ];
+        self.prev_fire_requested = fire_requested;
+
+        // Personaggio sempre al centro (X=0, Z=0) e scala/modalità mesh sincronizzate con la UI
+        self.player.scale = self.turret_scale.clamp(1.0, 10.0);
+        self.player.use_turret_mesh = self.use_turret_mesh;
+        self.player.pos.x = 0.0;
+        self.player.pos.z = 0.0;
+        self.player.move_accel_mult = 1.0;
+
+        if jump && self.player.on_ground {
+            self.player.vel_y = JUMP_SPEED;
+            self.player.on_ground = false;
+            self.haptics.trigger_jump(&self.haptics_options);
+        }
+        let ground_y = self.player.half_height();
+        if self.player.on_ground {
+            self.player.pos.y = ground_y;
+        } else {
+            self.player.vel_y -= GRAVITY * dt;
+            self.player.pos.y += self.player.vel_y * dt;
+            if self.player.pos.y <= ground_y {
+                self.player.pos.y = ground_y;
+                self.player.vel_y = 0.0;
+                self.player.on_ground = true;
+            }
+        }
+
+        // Spawn ondate nemici sulla cupola esterna rispettando il totale partita e il massimo simultaneo.
+        // Rimuove immediatamente eventuali avversari appartenenti a categorie impostate su "Nessuno"
+        // (non vengono considerati, visualizzati né conteggiati).
+        self.enemies
+            .retain(|e| self.enemy_options.is_kind_enabled(e.kind));
+        for locked in &mut self.locked_enemy_id {
+            if let Some(lid) = *locked {
+                if !self.enemies.iter().any(|e| e.id == lid) {
+                    *locked = None;
+                }
+            }
+        }
+
+        // Se la partita è finita per tempo scaduto, eventuali nemici residui continuano a scendere e
+        // operare come "screensaver" live (senza alterare i punteggi finali della partita).
+        let allow_activity = self.continuous_mode
+            || self.match_phase != MatchPhase::Finished
+            || self.match_ended_by_timeout;
+        let max_conc = (self.max_concurrent_enemies as usize).clamp(1, 100);
+        let remaining_to_spawn = if self.continuous_mode {
+            max_conc.saturating_sub(self.enemies.len())
+        } else {
+            self.match_total_enemies
+                .saturating_sub(self.enemies_spawned_total) as usize
+        };
+        if allow_activity
+            && self.enemy_options.any_kind_enabled()
+            && self.enemies.len() < max_conc
+            && remaining_to_spawn > 0
+        {
+            self.enemy_spawn_timer -= dt;
+            if self.enemy_spawn_timer <= 0.0 {
+                let target_pos = self.player.pos + Vec3::Y * 0.15;
+                // Ondata casuale da 1 a 8 nemici per volta (nel rispetto di max simultanei e totale partita)
+                let batch = (self.rng.next_u64() % 8) as usize + 1;
+                let slots = (max_conc - self.enemies.len()).min(remaining_to_spawn);
+                for _ in 0..batch.min(slots) {
+                    let Some(kind) = self.enemy_options.sample_enabled_kind(&mut self.rng) else {
+                        break;
+                    };
+                    let id = self.next_enemy_id;
+                    self.next_enemy_id = self.next_enemy_id.wrapping_add(1).max(1);
+                    let forced_origin = if self.enemy_options.use_spawn_origins {
+                        self.enemy_options
+                            .spawn_origins
+                            .first()
+                            .copied()
+                            .map(Vec3::from_array)
+                    } else {
+                        None
+                    };
+                    let enemy = spawn_enemy_deep_space_with_kind(
+                        &mut self.rng,
+                        target_pos,
+                        id,
+                        forced_origin,
+                        kind,
+                    );
+                    self.enemies.push(enemy);
+                    if !self.continuous_mode {
+                        self.enemies_spawned_total = self.enemies_spawned_total.saturating_add(1);
+                    }
+                }
+                self.enemy_spawn_timer = self.rng.range_f32(1.0, 2.8);
+            }
+        }
+
+        // Aggancio mirino esclusivo (se un cannone ha già lockato un bersaglio, l'altro lo evita
+        // e si sposta fuori per cercarne un altro, evitando di sparare due volte allo stesso bersaglio)
+        let active_slots = [
+            self.player_enabled[0]
+                && (self.player_auto[0] || self.player_devices[0] != ControlDevice::None),
+            self.player_enabled[1]
+                && (self.player_auto[1] || self.player_devices[1] != ControlDevice::None),
+        ];
+        let sight_active = [
+            self.player_sight_on[0] || self.player_auto[0],
+            self.player_sight_on[1] || self.player_auto[1],
+        ];
+        // Controllo periodico (~0.2 s) degli obiettivi nelle 2 zone attorno alla cupola interna:
+        // - ALLARME (cerchio rosso #FF0000FF): raggio = 2 * BARRIER_RADIUS (9 m)
+        // - PRE-ALLARME (cerchio arancione #FF8800FF): raggio = 4 * BARRIER_RADIUS (18 m)
+        // I cerchi sul piano/minimappa sono sempre attivi come avviso visivo; lo spostamento
+        // prioritario sul bersaglio più vicino alla torretta avviene quando Sniffer è attivo
+        // (in Automatico lo è sempre).
+        const AUTO_THREAT_CHECK_SECS: f32 = 0.2;
+        let red_radius_sq = (BARRIER_RADIUS * 2.0) * (BARRIER_RADIUS * 2.0);
+        let orange_radius_sq = (BARRIER_RADIUS * 4.0) * (BARRIER_RADIUS * 4.0);
+        let turret_pos = self.player.pos;
+        let planar_dist_sq = |pos: Vec3| -> f32 {
+            let dx = pos.x - turret_pos.x;
+            let dz = pos.z - turret_pos.z;
+            dx * dx + dz * dz
+        };
+        self.close_threat_check_timer -= dt;
+        if self.close_threat_check_timer <= 0.0 {
+            self.close_threat_check_timer = AUTO_THREAT_CHECK_SECS;
+            self.close_threat_present = self
+                .enemies
+                .iter()
+                .any(|e| e.is_inside_dome() && planar_dist_sq(e.pos) <= red_radius_sq);
+            self.prealarm_threat_present = self
+                .enemies
+                .iter()
+                .any(|e| e.is_inside_dome() && planar_dist_sq(e.pos) <= orange_radius_sq);
+        } else {
+            if self.close_threat_present
+                && !self
+                    .enemies
+                    .iter()
+                    .any(|e| e.is_inside_dome() && planar_dist_sq(e.pos) <= red_radius_sq)
+            {
+                self.close_threat_present = false;
+            }
+            if self.prealarm_threat_present
+                && !self
+                    .enemies
+                    .iter()
+                    .any(|e| e.is_inside_dome() && planar_dist_sq(e.pos) <= orange_radius_sq)
+            {
+                self.prealarm_threat_present = false;
+            }
+        }
+        for slot in 0..2 {
+            let sniffer_on = self.player_sniffer[slot] || self.player_auto[slot];
+            if !active_slots[slot] || !sniffer_on || !allow_activity {
+                self.auto_priority_id[slot] = None;
+                self.auto_threat_timer[slot] = 0.0;
+                continue;
+            }
+            if manual_aim_active[slot] {
+                self.auto_priority_id[slot] = None;
+            }
+            if let Some(pid) = self.auto_priority_id[slot] {
+                if !self
+                    .enemies
+                    .iter()
+                    .any(|e| e.id == pid && e.is_inside_dome())
+                {
+                    self.auto_priority_id[slot] = None;
+                }
+            }
+            self.auto_threat_timer[slot] -= dt;
+            if self.auto_threat_timer[slot] <= 0.0 {
+                self.auto_threat_timer[slot] = AUTO_THREAT_CHECK_SECS;
+                let base = self.player.cannon_base(slot);
+                let max_pitch = PlayerState::max_pitch_for(slot);
+                let other_prio = self.auto_priority_id[1 - slot];
+                // Cerca il bersaglio raggiungibile con proiezione al piano più vicina alla torretta entro 4x cupola interna
+                // (dando automaticamente priorità a quelli nella zona rossa 2x essendo più vicini)
+                let pick_threat = |exclude_other: bool| -> Option<u64> {
+                    self.enemies
+                        .iter()
+                        .filter(|e| e.is_inside_dome() && (!exclude_other || Some(e.id) != other_prio))
+                        .filter_map(|e| {
+                            let d2 = planar_dist_sq(e.pos);
+                            if d2 > orange_radius_sq {
+                                return None;
+                            }
+                            let v = (e.pos - base).normalize_or_zero();
+                            let pitch = v.y.clamp(-1.0, 1.0).asin();
+                            (pitch >= MIN_NOSE_PITCH_RAD - 0.02 && pitch <= max_pitch + 0.04)
+                                .then_some((e.id, d2))
+                        })
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                        .map(|(id, _)| id)
+                };
+                let nearest_threat = pick_threat(true).or_else(|| pick_threat(false));
+                if let Some(tid) = nearest_threat {
+                    let already_on_threat = self.auto_priority_id[slot] == Some(tid)
+                        || self.multishot_target_id[slot] == Some(tid)
+                        || (!self.is_multishot_active(slot) && self.locked_enemy_id[slot] == Some(tid));
+                    if !already_on_threat {
+                        self.cancel_multishot(slot);
+                        self.auto_priority_id[slot] = Some(tid);
+                        self.locked_enemy_id[slot] = Some(tid);
+                        self.auto_fire_delay[slot] = 0.0;
+                    }
+                }
+            }
+            if let Some(pid) = self.auto_priority_id[slot] {
+                self.locked_enemy_id[slot] = Some(pid);
+            }
+        }
+
+        let resolved_locked = Self::compute_exclusive_locks_for(
+            &self.player,
+            &self.enemies,
+            self.player_scan_scale,
+            self.player_auto,
+            self.locked_enemy_id,
+            active_slots,
+            active_slots,
+        );
+        self.locked_enemy_id = resolved_locked.map(|opt| opt.map(|i| self.enemies[i].id));
+        let joy_slot = (0..2).find(|&s| {
+            self.player_enabled[s] && self.player_devices[s] == ControlDevice::Joystick1
+        });
+        let cur_joy_lock = joy_slot.and_then(|s| self.locked_enemy_id[s]);
+        if cur_joy_lock.is_some() && cur_joy_lock != self.prev_joy_locked_id {
+            self.haptics.trigger_lock_acquired(&self.haptics_options);
+        }
+        self.prev_joy_locked_id = cur_joy_lock;
+
+        // Aggancio mirino, sniffer/automatico AI, inseguimento, multisparo e sparo per ciascuno dei 2 cannoni
+        for slot in 0..2 {
+            if !active_slots[slot] {
+                self.burst_remaining[slot] = 0;
+                self.multishot_remaining[slot] = 0;
+                self.multishot_target_id[slot] = None;
+                self.multishot_shot_ids[slot].clear();
+                continue;
+            }
+            let max_pitch = PlayerState::max_pitch_for(slot);
+            let aim_dir = self.player.cannon_dir(slot);
+            let aim_origin = self.player.cannon_tip(slot);
+            let scan_scale = self.player_scan_scale[slot].clamp(1, 4) as f32;
+            let locked_idx = resolved_locked[slot];
+            let other_locked_idx = resolved_locked[1 - slot];
+            let multishot_busy = self.is_multishot_active(slot);
+            if locked_idx.is_none() && self.player_auto[slot] && self.auto_prev_locked[slot] {
+                // In modalità Automatico ricalcola volta per volta (0.1x..0.4x) la velocità sniffer al nuovo bersaglio
+                self.auto_sniffer_mult[slot] = self.rng.range_f32(0.10, 0.40);
+            }
+            self.auto_prev_locked[slot] = locked_idx.is_some();
+
+            let use_sniffer = self.player_sniffer[slot] || self.player_auto[slot];
+            let use_auto_elev = !self.player_auto[slot] && self.player_auto_elevation[slot];
+            let meridian_target_idx = if use_auto_elev && !multishot_busy {
+                find_enemy_on_meridian(
+                    self.player.cannon_base(slot),
+                    self.player.cannon_yaw(slot),
+                    max_pitch,
+                    &self.enemies,
+                    scan_scale,
+                    other_locked_idx,
+                )
+            } else {
+                None
+            };
+            let prio_idx = self.auto_priority_id[slot]
+                .and_then(|pid| self.enemies.iter().position(|e| e.id == pid));
+            let auto_target_idx = if multishot_busy {
+                None
+            } else if let Some(p_idx) = prio_idx {
+                // Minaccia ravvicinata entro 2x cupola interna: priorità assoluta verso il più vicino
+                Some(p_idx)
+            } else if let Some(idx) = locked_idx {
+                // Bersaglio intercettato: continua sempre l'allineamento fino al centro del bersaglio
+                Some(idx)
+            } else if let Some(m_idx) = meridian_target_idx {
+                // Alzo automatico (solo manuale): bersaglio rilevato istantaneamente lungo il meridiano verticale
+                Some(m_idx)
+            } else if use_sniffer && sight_active[slot] {
+                // Modalità Sniffer / Automatico: punta il nemico più vicino dentro la cupola escludendo quello già lockato dall'altro cannone
+                let base = self.player.cannon_base(slot);
+                self.enemies
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, e)| e.is_inside_dome() && Some(*i) != other_locked_idx)
+                    .filter_map(|(i, e)| {
+                        let v = e.pos - base;
+                        let dist_sq = v.length_squared();
+                        let pitch = v.normalize_or_zero().y.clamp(-1.0, 1.0).asin();
+                        (pitch <= max_pitch + 0.02).then_some((i, dist_sq))
+                    })
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(i, _)| i)
+                    .or_else(|| {
+                        self.enemies
+                            .iter()
+                            .enumerate()
+                            .filter(|(i, e)| e.is_inside_dome() && Some(*i) != other_locked_idx)
+                            .min_by(|(_, a), (_, b)| {
+                                (a.pos - base)
+                                    .length_squared()
+                                    .total_cmp(&(b.pos - base).length_squared())
+                            })
+                            .map(|(i, _)| i)
+                    })
+            } else {
+                None
+            };
+
+            if let Some(idx) = auto_target_idx {
+                if !manual_aim_active[slot] {
+                    let to_enemy =
+                        (self.enemies[idx].pos - self.player.cannon_base(slot)).normalize_or_zero();
+                    let desired_yaw = to_enemy.x.atan2(-to_enemy.z);
+                    let desired_pitch = to_enemy
+                        .y
+                        .clamp(-1.0, 1.0)
+                        .asin()
+                        .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+
+                    let cur_yaw = self.player.cannon_yaw(slot);
+                    let cur_pitch = self.player.cannon_pitch(slot);
+                    let mut yaw_err = (desired_yaw - cur_yaw + std::f32::consts::PI)
+                        .rem_euclid(std::f32::consts::TAU)
+                        - std::f32::consts::PI;
+                    let mut pitch_err = desired_pitch - cur_pitch;
+
+                    let (yaw_speed, pitch_speed, gain) = if locked_idx.is_none() && prio_idx.is_none() {
+                        if self.player_auto[slot] {
+                            // Automatico (AI): sniffer variabile 0.1x..0.4x della velocità normale;
+                            // se sta liberando un bersaglio già lockato dall'altro cannone, si sposta via più prontamente
+                            let escaping_other_lock = other_locked_idx.is_some_and(|oi| {
+                                enemy_lock_score(aim_origin, aim_dir, &self.enemies[oi], scan_scale)
+                                    .is_some()
+                            });
+                            let base_m = self.auto_sniffer_mult[slot].clamp(0.10, 0.40);
+                            let m = if escaping_other_lock {
+                                base_m.max(0.35)
+                            } else {
+                                base_m
+                            };
+                            (3.2 * m * rot_mult, 2.4 * m * rot_mult, 6.0)
+                        } else if meridian_target_idx == Some(idx) {
+                            // Alzo automatico manuale: porta prontamente il mirino sul bersaglio del meridiano (senza sparare)
+                            ((4.8 * rot_mult).max(1.8), (7.2 * rot_mult).max(3.5), 12.0)
+                        } else {
+                            // Sniffer manuale: velocità 3× rispetto alla centratura normale
+                            (9.6 * rot_mult, 7.2 * rot_mult, 12.0)
+                        }
+                    } else if prio_idx.is_some() && !self.player_auto[slot] {
+                        // Sniffer manuale su emergenza nel cerchio rosso: spostamento pronto
+                        ((9.6 * rot_mult).max(1.8), (7.2 * rot_mult).max(1.4), 12.0)
+                    } else {
+                        // Inseguimento del bersaglio agganciato: garantisce una velocità minima sufficiente
+                        // a mantenerlo sempre centrato anche mentre si muove con traiettoria sinuosa
+                        ((3.2 * rot_mult).max(0.95), (2.4 * rot_mult).max(0.75), 9.0)
+                    };
+                    let next_yaw = cur_yaw + step_toward_delta(&mut yaw_err, yaw_speed, gain, dt);
+                    let next_pitch = (cur_pitch
+                        + step_toward_delta(&mut pitch_err, pitch_speed, gain, dt))
+                    .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                    self.player.apply_cannon_aim(
+                        slot,
+                        next_yaw,
+                        next_pitch,
+                        self.player_enabled[1 - slot],
+                    );
+                } else if use_auto_elev && !manual_pitch_active[slot] {
+                    // Mentre il giocatore ruota solo in orizzontale (longitudine/azimut), adegua al volo
+                    // l'alzo sul bersaglio rilevato nella fetta meridiana senza interferire con lo yaw manuale
+                    if let Some(m_idx) = meridian_target_idx {
+                        let to_enemy = (self.enemies[m_idx].pos - self.player.cannon_base(slot))
+                            .normalize_or_zero();
+                        let desired_pitch = to_enemy
+                            .y
+                            .clamp(-1.0, 1.0)
+                            .asin()
+                            .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                        let cur_yaw = self.player.cannon_yaw(slot);
+                        let cur_pitch = self.player.cannon_pitch(slot);
+                        let mut pitch_err = desired_pitch - cur_pitch;
+                        let pitch_speed = (7.2 * rot_mult).max(3.5);
+                        let next_pitch = (cur_pitch
+                            + step_toward_delta(&mut pitch_err, pitch_speed, 14.0, dt))
+                        .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                        self.player.apply_cannon_aim(
+                            slot,
+                            cur_yaw,
+                            next_pitch,
+                            self.player_enabled[1 - slot],
+                        );
+                    }
+                }
+            } else if !multishot_busy && !manual_aim_active[slot] && sight_active[slot] {
+                // Nessun altro bersaglio libero: se questo cannone sta ancora puntando il nemico
+                // già agganciato dall'altro cannone, si sposta fuori dalla sua area di intercettazione
+                if let Some(other_idx) = other_locked_idx {
+                    let other_enemy = &self.enemies[other_idx];
+                    if enemy_lock_score(aim_origin, aim_dir, other_enemy, scan_scale * 1.15)
+                        .is_some()
+                    {
+                        let to_other =
+                            (other_enemy.pos - self.player.cannon_base(slot)).normalize_or_zero();
+                        let other_yaw = to_other.x.atan2(-to_other.z);
+                        let other_pitch = to_other.y.clamp(-1.0, 1.0).asin();
+                        let cur_yaw = self.player.cannon_yaw(slot);
+                        let cur_pitch = self.player.cannon_pitch(slot);
+                        let yaw_diff = (cur_yaw - other_yaw + std::f32::consts::PI)
+                            .rem_euclid(std::f32::consts::TAU)
+                            - std::f32::consts::PI;
+                        let side = if yaw_diff.abs() > 0.04 {
+                            yaw_diff.signum()
+                        } else if slot == 0 {
+                            -1.0
+                        } else {
+                            1.0
+                        };
+                        let escape_offset =
+                            ((ENEMY_LOCK_TAN * scan_scale).atan() + 0.25).clamp(0.55, 1.25);
+                        let desired_yaw = other_yaw + side * escape_offset;
+                        let desired_pitch = if other_pitch > 0.75 {
+                            0.30_f32.clamp(MIN_NOSE_PITCH_RAD, max_pitch)
+                        } else {
+                            cur_pitch.clamp(0.10_f32.max(MIN_NOSE_PITCH_RAD), max_pitch.min(0.65))
+                        };
+                        let mut yaw_err = (desired_yaw - cur_yaw + std::f32::consts::PI)
+                            .rem_euclid(std::f32::consts::TAU)
+                            - std::f32::consts::PI;
+                        let mut pitch_err = desired_pitch - cur_pitch;
+                        let next_yaw =
+                            cur_yaw + step_toward_delta(&mut yaw_err, 3.2 * rot_mult, 8.0, dt);
+                        let next_pitch = (cur_pitch
+                            + step_toward_delta(&mut pitch_err, 2.4 * rot_mult, 8.0, dt))
+                        .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                        self.player.apply_cannon_aim(
+                            slot,
+                            next_yaw,
+                            next_pitch,
+                            self.player_enabled[1 - slot],
+                        );
+                    }
+                }
+            }
+
+            // Sicurezza linea di tiro: sospende lo sparo del cannone inferiore (slot 0)
+            // se il raggio laser in uscita colpirebbe il cannone superiore (slot 1).
+            let lower_fire_blocked = slot == 0
+                && self
+                    .player
+                    .lower_fire_upper_cannon_hit(self.player_enabled[1])
+                    .is_some();
+
+            // Giocatore Automatico (AI): quando agganciato e centrato sul bersaglio, spara
+            // (continua ad operare anche in modalità screensaver post-timeout)
+            let mut ai_fired = false;
+            if self.player_auto[slot] && allow_activity && !multishot_busy && !lower_fire_blocked {
+                let ai_fire_idx = if let Some(p_idx) = prio_idx {
+                    (locked_idx == Some(p_idx)).then_some(p_idx)
+                } else {
+                    locked_idx
+                };
+                if let Some(idx) = ai_fire_idx {
+                    let cur_origin = self.player.cannon_tip(slot);
+                    let cur_dir = self.player.cannon_dir(slot);
+                    let enemy = &self.enemies[idx];
+                    let to_e = enemy.pos - cur_origin;
+                    let proj = to_e.dot(cur_dir);
+                    let perp = (to_e - cur_dir * proj).length();
+                    let aim_tol = if self.player_fire_only_centered[slot] {
+                        enemy.radius
+                    } else {
+                        (enemy.radius + 0.35).max(ENEMY_HIT_RADIUS * 0.85)
+                    };
+                    if proj > 0.1
+                        && perp <= aim_tol
+                        && self.burst_remaining[slot] == 0
+                        && self.fire_cooldown[slot] <= 0.0
+                        && self.auto_fire_delay[slot] <= 0.0
+                    {
+                        fire_requested[slot] = true;
+                        ai_fired = true;
+                        let travel_s = (proj / LASER_SPEED).clamp(0.08, 0.34);
+                        self.auto_fire_delay[slot] = travel_s + 0.06;
+                    }
+                }
+            }
+
+            // Multisparo sequenziale dentro il cono bloccato:
+            // alla singola pressione del tasto sparo il cono/piramide resta fermo fino a fine sequenza,
+            // mentre il cannone e il laser-mirino si muovono fluidamente (modo normale) dentro il cono fermo
+            // centrando e sparando fino a `N` obiettivi dal più vicino alla cupola interna al più lontano.
+            let multishot_count = self.player_multishot[slot].min(100);
+            let trigger_multishot = multishot_count > 0
+                && (manual_fire_just_pressed[slot] || ai_fired)
+                && !multishot_busy
+                && self.burst_remaining[slot] == 0;
+            if trigger_multishot {
+                let cone_origin = self.player.cannon_tip(slot);
+                let cone_dir = self.player.cannon_dir(slot);
+                let base = self.player.cannon_base(slot);
+                let has_in_cone = self.enemies.iter().any(|e| {
+                    if enemy_lock_score(cone_origin, cone_dir, e, scan_scale).is_none() {
+                        return false;
+                    }
+                    let v = (e.pos - base).normalize_or_zero();
+                    let pitch = v.y.clamp(-1.0, 1.0).asin();
+                    if pitch < MIN_NOSE_PITCH_RAD - 0.02 || pitch > max_pitch + 0.04 {
+                        return false;
+                    }
+                    if slot == 0 && self.player_enabled[1] {
+                        let tip_est = base + v * self.player.nose_front_len();
+                        if self
+                            .player
+                            .ray_hits_upper_cannon(tip_est, v, true)
+                            .is_some()
+                        {
+                            return false;
+                        }
+                    }
+                    true
+                });
+                if has_in_cone {
+                    self.multishot_remaining[slot] = multishot_count;
+                    self.multishot_target_id[slot] = None;
+                    self.multishot_shot_ids[slot].clear();
+                    self.multishot_cone_origin[slot] = cone_origin;
+                    self.multishot_cone_yaw[slot] = self.player.cannon_yaw(slot);
+                    self.multishot_cone_pitch[slot] = self.player.cannon_pitch(slot);
+                    self.fire_cooldown[slot] = 0.0;
+                }
+            }
+
+            let in_multishot = self.is_multishot_active(slot);
+            if in_multishot {
+                let cone_origin = self.multishot_cone_origin[slot];
+                let cone_dir = Self::dir_from_yaw_pitch(
+                    self.multishot_cone_yaw[slot],
+                    self.multishot_cone_pitch[slot],
+                );
+                let base = self.player.cannon_base(slot);
+                if self.burst_remaining[slot] > 0 {
+                    // Durante l'eventuale raffica mantiene il cannone centrato sul bersaglio corrente
+                    if let Some(cur_id) = self.multishot_target_id[slot] {
+                        if let Some(enemy) = self.enemies.iter().find(|e| e.id == cur_id) {
+                            let to_e = enemy.pos - base;
+                            let lead_t = (to_e.length() / LASER_SPEED).clamp(0.0, 0.35);
+                            let aim_v = (enemy.pos + enemy.vel * lead_t - base).normalize_or_zero();
+                            let desired_yaw = aim_v.x.atan2(-aim_v.z);
+                            let desired_pitch = aim_v
+                                .y
+                                .clamp(-1.0, 1.0)
+                                .asin()
+                                .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                            let cur_yaw = self.player.cannon_yaw(slot);
+                            let cur_pitch = self.player.cannon_pitch(slot);
+                            let mut yaw_err = (desired_yaw - cur_yaw + std::f32::consts::PI)
+                                .rem_euclid(std::f32::consts::TAU)
+                                - std::f32::consts::PI;
+                            let mut pitch_err = desired_pitch - cur_pitch;
+                            let next_yaw =
+                                cur_yaw + step_toward_delta(&mut yaw_err, 3.2 * rot_mult, 8.0, dt);
+                            let next_pitch = (cur_pitch
+                                + step_toward_delta(&mut pitch_err, 2.4 * rot_mult, 8.0, dt))
+                            .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                            self.player.apply_cannon_aim(
+                                slot,
+                                next_yaw,
+                                next_pitch,
+                                self.player_enabled[1 - slot],
+                            );
+                        }
+                    }
+                } else if self.multishot_remaining[slot] > 0 {
+                    // Verifica se il bersaglio corrente è ancora valido (vivo, non ancora sparato, nel cono fermo e raggiungibile)
+                    let valid_current = self.multishot_target_id[slot].and_then(|cid| {
+                        if self.multishot_shot_ids[slot].contains(&cid) {
+                            return None;
+                        }
+                        self.enemies
+                            .iter()
+                            .enumerate()
+                            .find(|(_, e)| {
+                                if e.id != cid
+                                    || enemy_lock_score(cone_origin, cone_dir, e, scan_scale)
+                                        .is_none()
+                                {
+                                    return false;
+                                }
+                                let v = (e.pos - base).normalize_or_zero();
+                                let pitch = v.y.clamp(-1.0, 1.0).asin();
+                                if pitch < MIN_NOSE_PITCH_RAD - 0.02 || pitch > max_pitch + 0.04 {
+                                    return false;
+                                }
+                                if slot == 0 && self.player_enabled[1] {
+                                    let tip_est = base + v * self.player.nose_front_len();
+                                    if self
+                                        .player
+                                        .ray_hits_upper_cannon(tip_est, v, true)
+                                        .is_some()
+                                    {
+                                        return false;
+                                    }
+                                }
+                                true
+                            })
+                            .map(|(i, _)| i)
+                    });
+
+                    let target_idx = if let Some(i) = valid_current {
+                        Some(i)
+                    } else {
+                        // Sceglie il prossimo obiettivo dentro il cono fermo, dal più vicino alla cupola interna al più lontano
+                        let inner_center = self.player.pos;
+                        let other_busy = self.is_multishot_active(1 - slot);
+                        let picked = self
+                            .enemies
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, e)| !self.multishot_shot_ids[slot].contains(&e.id))
+                            .filter(|(_, e)| {
+                                !other_busy || !self.multishot_shot_ids[1 - slot].contains(&e.id)
+                            })
+                            .filter(|(_, e)| {
+                                if enemy_lock_score(cone_origin, cone_dir, e, scan_scale).is_none() {
+                                    return false;
+                                }
+                                let v = (e.pos - base).normalize_or_zero();
+                                let pitch = v.y.clamp(-1.0, 1.0).asin();
+                                if pitch < MIN_NOSE_PITCH_RAD - 0.02 || pitch > max_pitch + 0.04 {
+                                    return false;
+                                }
+                                if slot == 0 && self.player_enabled[1] {
+                                    let tip_est = base + v * self.player.nose_front_len();
+                                    if self
+                                        .player
+                                        .ray_hits_upper_cannon(tip_est, v, true)
+                                        .is_some()
+                                    {
+                                        return false;
+                                    }
+                                }
+                                true
+                            })
+                            .min_by(|(_, a), (_, b)| {
+                                (a.pos - inner_center)
+                                    .length_squared()
+                                    .total_cmp(&(b.pos - inner_center).length_squared())
+                            })
+                            .map(|(i, _)| i);
+                        self.multishot_target_id[slot] = picked.map(|i| self.enemies[i].id);
+                        picked
+                    };
+
+                    if let Some(t_idx) = target_idx {
+                        let enemy = &self.enemies[t_idx];
+                        let to_e = enemy.pos - base;
+                        let lead_t = (to_e.length() / LASER_SPEED).clamp(0.0, 0.35);
+                        let target_pos = enemy.pos + enemy.vel * lead_t;
+                        let aim_v = (target_pos - base).normalize_or_zero();
+                        let desired_yaw = aim_v.x.atan2(-aim_v.z);
+                        let desired_pitch = aim_v
+                            .y
+                            .clamp(-1.0, 1.0)
+                            .asin()
+                            .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                        let cur_yaw = self.player.cannon_yaw(slot);
+                        let cur_pitch = self.player.cannon_pitch(slot);
+                        let mut yaw_err = (desired_yaw - cur_yaw + std::f32::consts::PI)
+                            .rem_euclid(std::f32::consts::TAU)
+                            - std::f32::consts::PI;
+                        let mut pitch_err = desired_pitch - cur_pitch;
+                        // Movimento fluido normale del cannone (e del laser-mirino) dentro il cono fermo
+                        let next_yaw =
+                            cur_yaw + step_toward_delta(&mut yaw_err, 3.2 * rot_mult, 8.0, dt);
+                        let next_pitch = (cur_pitch
+                            + step_toward_delta(&mut pitch_err, 2.4 * rot_mult, 8.0, dt))
+                        .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                        self.player.apply_cannon_aim(
+                            slot,
+                            next_yaw,
+                            next_pitch,
+                            self.player_enabled[1 - slot],
+                        );
+
+                        let cur_origin = self.player.cannon_tip(slot);
+                        let cur_dir = self.player.cannon_dir(slot);
+                        let to_target = target_pos - cur_origin;
+                        let proj = to_target.dot(cur_dir);
+                        let perp = (to_target - cur_dir * proj).length();
+                        let aim_tol = (enemy.radius * 0.75).max(0.32);
+                        let cur_blocked = slot == 0
+                            && self
+                                .player
+                                .lower_fire_upper_cannon_hit(self.player_enabled[1])
+                                .is_some();
+                        if proj > 0.1 && perp <= aim_tol && !cur_blocked {
+                            self.locked_enemy_id[slot] = Some(enemy.id);
+                            self.multishot_shot_ids[slot].push(enemy.id);
+                            self.multishot_remaining[slot] -= 1;
+                            self.burst_remaining[slot] = self.player_burst_count[slot].clamp(1, 6);
+                            self.fire_cooldown[slot] = 0.0;
+                            if self.multishot_remaining[slot] == 0 && self.player_auto[slot] {
+                                let travel_s = (proj / LASER_SPEED).clamp(0.08, 0.34);
+                                self.auto_fire_delay[slot] = travel_s + 0.06;
+                            }
+                        }
+                    } else {
+                        // Nessun altro bersaglio dentro il cono: chiude subito la sequenza e sblocca il cono
+                        self.multishot_remaining[slot] = 0;
+                        self.multishot_target_id[slot] = None;
+                        self.multishot_shot_ids[slot].clear();
+                    }
+                }
+            } else {
+                self.multishot_target_id[slot] = None;
+                self.multishot_shot_ids[slot].clear();
+                let centered_ok = !self.player_fire_only_centered[slot]
+                    || has_centered_enemy_in_dome(
+                        self.player.cannon_tip(slot),
+                        self.player.cannon_dir(slot),
+                        &self.enemies,
+                    );
+                if fire_requested[slot]
+                    && centered_ok
+                    && self.burst_remaining[slot] == 0
+                    && self.fire_cooldown[slot] <= 0.0
+                    && (multishot_count == 0 || manual_fire_just_pressed[slot])
+                {
+                    self.burst_remaining[slot] = self.player_burst_count[slot].clamp(1, 6);
+                }
+            }
+
+            // Rivaluta il vincolo di sicurezza dopo l'eventuale aggiornamento della mira
+            let fire_blocked = (slot == 0
+                && self
+                    .player
+                    .lower_fire_upper_cannon_hit(self.player_enabled[1])
+                    .is_some())
+                || (!in_multishot
+                    && self.player_fire_only_centered[slot]
+                    && !has_centered_enemy_in_dome(
+                        self.player.cannon_tip(slot),
+                        self.player.cannon_dir(slot),
+                        &self.enemies,
+                    ));
+            if fire_blocked {
+                self.burst_remaining[slot] = 0;
+            }
+
+            if !fire_blocked
+                && self.burst_remaining[slot] > 0
+                && self.fire_cooldown[slot] <= 0.0
+                && self.lasers.len() < MAX_CYLINDER_INSTANCES - 8
+            {
+                let spawn_origin = self.player.cannon_tip(slot);
+                let spawn_dir = self.player.cannon_dir(slot);
+                // Il raggio laser esce sempre dritto lungo l'asse del cannone (non curva nel vuoto)
+                self.lasers.push(LaserShot {
+                    owner: slot as u8,
+                    pos: spawn_origin,
+                    dir: spawn_dir,
+                    speed: LASER_SPEED,
+                    length: 1.35,
+                    ttl: 4.5,
+                });
+                // Mostra brevemente la mesh `cannone_rinculo` (canna arretrata + fiamma laser)
+                self.cannon_recoil_timer[slot] = 0.065;
+                if self.match_phase != MatchPhase::Finished {
+                    self.player_shots_fired[slot] += 1;
+                }
+                self.audio.play(
+                    SoundEffect::LaserBurst {
+                        sound: self.player_shot_sound[slot],
+                        owner: slot as u8,
+                    },
+                    self.audio_enabled && self.audio_laser_enabled,
+                    self.audio_volume_pct,
+                );
+                if self.player_devices[slot] == ControlDevice::Joystick1 {
+                    self.haptics
+                        .trigger_laser(&self.haptics_options, self.player_shot_sound[slot]);
+                }
+                self.burst_remaining[slot] -= 1;
+                if self.burst_remaining[slot] == 0 && self.multishot_remaining[slot] == 0 {
+                    self.multishot_target_id[slot] = None;
+                    self.multishot_shot_ids[slot].clear();
+                }
+                self.fire_cooldown[slot] = if self.burst_remaining[slot] > 0 {
+                    0.085
+                } else if self.player_burst_count[slot] > 1 {
+                    0.24
+                } else {
+                    0.14
+                };
+            }
+        }
+
+        // Avanzamento dei raggi laser + collisione con nemici e con la mezza cupola
+        let mut surviving_lasers = Vec::with_capacity(self.lasers.len());
+        for mut laser in self.lasers.drain(..) {
+            let prev_pos = laser.pos;
+            let step = laser.speed * dt;
+            let next_pos = prev_pos + laser.dir * step;
+            let seg_end = next_pos + laser.dir * (laser.length * 0.35);
+            laser.ttl -= dt;
+
+            // 1. Impatto sul nemico (solo per bersagli entrati dentro la cupola esterna)
+            let mut hit_enemy_idx = None;
+            for (idx, enemy) in self.enemies.iter().enumerate() {
+                if !enemy.is_inside_dome() {
+                    continue;
+                }
+                let hit_r = (enemy.radius + 0.50).max(ENEMY_HIT_RADIUS);
+                if segment_hits_sphere(prev_pos, seg_end, enemy.pos, hit_r) {
+                    hit_enemy_idx = Some(idx);
+                    break;
+                }
+            }
+            if let Some(idx) = hit_enemy_idx {
+                let dist_from_turret = (self.enemies[idx].pos - self.player.pos).length();
+                let far_t = ((dist_from_turret - BARRIER_RADIUS)
+                    / (DOME_RADIUS_XZ - BARRIER_RADIUS))
+                    .clamp(0.0, 1.0);
+                let dist_gain = 0.22 + 0.78 * (1.0 - far_t).powf(1.6);
+
+                self.enemies[idx].hp = self.enemies[idx].hp.saturating_sub(1);
+                if self.enemies[idx].hp > 0 {
+                    // Colpo a segno ma bersaglio non ancora abbattuto (Caccia: 2 colpi, Corazzato: 4 colpi)
+                    self.enemies[idx].hit_flash = 0.14;
+                    let hit_pos = self.enemies[idx].pos;
+                    let hit_kind = self.enemies[idx].kind;
+                    self.audio.play(
+                        SoundEffect::EnemyShotDown(hit_kind),
+                        self.audio_enabled && self.audio_hit_enabled,
+                        self.audio_volume_pct * dist_gain * 0.45,
+                    );
+                    let owner_slot = (laser.owner as usize).min(1);
+                    let hit_scale = if self.player_devices[owner_slot] == ControlDevice::Joystick1 {
+                        1.0
+                    } else {
+                        0.45
+                    };
+                    self.haptics.trigger_enemy_hit(
+                        &self.haptics_options,
+                        hit_kind,
+                        false,
+                        dist_gain * hit_scale,
+                    );
+                    let sparks =
+                        spawn_disintegration_burst(&mut self.rng, hit_pos, [1.0, 0.86, 0.35], 5);
+                    self.particles.extend(sparks);
+                } else {
+                    // Ultimo colpo: bersaglio abbattuto e aggiornamento conteggi/punteggi
+                    let enemy = self.enemies.remove(idx);
+                    if self.match_phase != MatchPhase::Finished {
+                        self.enemies_shot_down += 1;
+                        let owner = (laser.owner as usize).min(1);
+                        self.player_scores[owner] += enemy.value;
+                        self.player_kills[owner] += 1;
+                    }
+                    // Modula il volume dell'abbattimento in funzione della distanza dalla torretta:
+                    // 100% vicino alla cupola interna (4.5 m) -> ~22% sul bordo esterno (45 m)
+                    self.audio.play(
+                        SoundEffect::EnemyShotDown(enemy.kind),
+                        self.audio_enabled && self.audio_hit_enabled,
+                        self.audio_volume_pct * dist_gain,
+                    );
+                    let owner_slot = (laser.owner as usize).min(1);
+                    let kill_scale =
+                        if self.player_devices[owner_slot] == ControlDevice::Joystick1 {
+                            1.0
+                        } else {
+                            0.55
+                        };
+                    self.haptics.trigger_enemy_hit(
+                        &self.haptics_options,
+                        enemy.kind,
+                        true,
+                        dist_gain * kill_scale,
+                    );
+                    let burst = spawn_disintegration_burst(
+                        &mut self.rng,
+                        enemy.pos,
+                        enemy.kind.explosion_rgb(),
+                        14,
+                    );
+                    self.particles.extend(burst);
+                }
+                let owner_slot = (laser.owner as usize).min(1);
+                if self.burst_remaining[owner_slot] > 0 {
+                    self.burst_remaining[owner_slot] = 0;
+                    if self.multishot_remaining[owner_slot] == 0 {
+                        self.multishot_target_id[owner_slot] = None;
+                        self.multishot_shot_ids[owner_slot].clear();
+                    }
+                }
+                continue;
+            }
+
+            // 2. Impatto sulla mezza cupola esterna (colpo a vuoto)
+            let hit_dome =
+                ray_hit_dome(prev_pos, laser.dir).filter(|(t, _)| *t <= step + 0.08);
+            if let Some((_, hit_pos)) = hit_dome {
+                if self.match_phase != MatchPhase::Finished {
+                    let owner = (laser.owner as usize).min(1);
+                    self.player_misses[owner] += 1;
+                }
+                if self.dome_hits.len() >= MAX_DOT_INSTANCES / 2 {
+                    self.dome_hits.remove(0);
+                }
+                self.dome_hits.push(DomeHitDot {
+                    pos: hit_pos,
+                    ttl: 2.5,
+                    max_ttl: 2.5,
+                });
+                continue;
+            }
+
+            laser.pos = next_pos;
+            if laser.ttl > 0.0 && laser.pos.y > -0.05 {
+                surviving_lasers.push(laser);
+            } else if self.match_phase != MatchPhase::Finished {
+                let owner = (laser.owner as usize).min(1);
+                self.player_misses[owner] += 1;
+            }
+        }
+        self.lasers = surviving_lasers;
+
+        // Avanzamento lancetta radar: velocità standard radar navale (24 RPM = 0.4 giri/sec, 1 giro ogni 2.5 s)
+        let prev_radar = self.radar_angle;
+        let delta_radar = 0.4 * std::f32::consts::TAU * dt;
+        self.radar_angle = (self.radar_angle + delta_radar).rem_euclid(std::f32::consts::TAU);
+
+        // Avanzamento nemici (arrivo da lontano / orbita 2x Corazzati / combattimento in cupola / disimpegno)
+        let player_center = self.player.pos + Vec3::Y * 0.15;
+        let enemy_speed_mult = self.enemy_speed_mult.clamp(0.5, 3.0);
+        let mut heavies_holding_slot = self
+            .enemies
+            .iter()
+            .filter(|e| heavy_holds_dome_slot(e))
+            .count();
+        let mut surviving_enemies = Vec::with_capacity(self.enemies.len());
+        for mut enemy in self.enemies.drain(..) {
+            enemy.hit_flash = (enemy.hit_flash - dt).max(0.0);
+            let held_before = heavy_holds_dome_slot(&enemy);
+            let was_inside_dome = enemy.is_inside_dome();
+            let allow_heavy_entry = held_before || heavies_holding_slot < MAX_HEAVIES_IN_DOME;
+            let front_extent = self
+                .enemy_options
+                .enemy_front_extent(enemy.kind, enemy.radius);
+            match step_enemy_flight(
+                &mut enemy,
+                player_center,
+                enemy_speed_mult,
+                dt,
+                allow_heavy_entry,
+                front_extent,
+                &mut self.rng,
+            ) {
+                EnemyStepOutcome::ReachedBarrier => {
+                    if held_before {
+                        heavies_holding_slot = heavies_holding_slot.saturating_sub(1);
+                    }
+                    if self.match_phase != MatchPhase::Finished {
+                        self.enemies_barrier_destroyed += 1;
+                    }
+                    self.audio.play(
+                        SoundEffect::BarrierDisintegrate,
+                        self.audio_enabled && self.audio_barrier_enabled,
+                        self.audio_volume_pct,
+                    );
+                    self.haptics.trigger_barrier_impact(&self.haptics_options);
+                    let impact_pos = enemy_front_nose_pos(&enemy, player_center, front_extent);
+                    let burst = spawn_disintegration_burst(
+                        &mut self.rng,
+                        impact_pos,
+                        [0.30, 0.90, 1.0],
+                        14,
+                    );
+                    self.particles.extend(burst);
+                    continue;
+                }
+                EnemyStepOutcome::RetreatedOut => {
+                    if held_before {
+                        heavies_holding_slot = heavies_holding_slot.saturating_sub(1);
+                    }
+                    if self.match_phase != MatchPhase::Finished {
+                        self.enemies_retreated += 1;
+                    }
+                    continue;
+                }
+                EnemyStepOutcome::Active => {
+                    if !was_inside_dome && enemy.is_inside_dome() {
+                        let (hit_pos, normal) = crate::state::project_pos_onto_dome(enemy.pos);
+                        let max_radius = match enemy.kind {
+                            EnemyKind::Heavy => 6.2,
+                            EnemyKind::Striker => 4.2,
+                            EnemyKind::Scout => 3.2,
+                        };
+                        self.dome_breaches.push(crate::state::DomeBreach {
+                            pos: hit_pos,
+                            normal,
+                            max_radius,
+                            age: 0.0,
+                            duration: 3.4,
+                            seed: (enemy.id as u32).wrapping_mul(2654435761) ^ 0x9e37_79b9,
+                            spark_accum: 0.0,
+                        });
+                        let burst = spawn_disintegration_burst(
+                            &mut self.rng,
+                            hit_pos,
+                            [1.0, 0.72, 0.24],
+                            16,
+                        );
+                        self.particles.extend(burst);
+                    }
+                    let held_after = heavy_holds_dome_slot(&enemy);
+                    if !held_before && held_after {
+                        heavies_holding_slot += 1;
+                    } else if held_before && !held_after {
+                        heavies_holding_slot = heavies_holding_slot.saturating_sub(1);
+                    }
+                }
+            }
+            enemy.update_heading(dt);
+            enemy.update_thruster(dt, enemy_speed_mult, &mut self.rng);
+            enemy.spin_yaw += enemy.kind.spin_speed() * dt;
+
+            // Controllo intercettazione da parte della lancetta radar (solo per nemici dentro la cupola esterna)
+            if enemy.is_inside_dome() {
+                let enemy_angle = enemy.pos.x.atan2(-enemy.pos.z).rem_euclid(std::f32::consts::TAU);
+                let sweep_diff = (enemy_angle - prev_radar).rem_euclid(std::f32::consts::TAU);
+                if sweep_diff <= delta_radar + 0.02 {
+                    enemy.radar_blip_alpha = 1.0;
+                    enemy.radar_blip_pos = enemy.pos;
+                } else {
+                    // Persistenza fosforo ~2.2 s (si attenua dolcemente fino al passaggio successivo)
+                    enemy.radar_blip_alpha = (enemy.radar_blip_alpha - dt * 0.45).max(0.0);
+                }
+            } else {
+                enemy.radar_blip_alpha = (enemy.radar_blip_alpha - dt * 1.8).max(0.0);
+            }
+            surviving_enemies.push(enemy);
+        }
+        self.enemies = surviving_enemies;
+        self.striker_trails.update(
+            dt,
+            &self.enemies,
+            player_center,
+            &self.enemy_options,
+            &mut self.rng,
+        );
+        self.heavy_trails.update(&self.enemies, &self.enemy_options);
+        self.toxic_trails.update(
+            dt,
+            &self.enemies,
+            &self.enemy_options,
+            self.enemy_speed_mult,
+            &mut self.rng,
+        );
+
+        let enemies_remaining = self
+            .match_total_enemies
+            .saturating_sub(self.enemies_spawned_total)
+            + self.enemies.len() as u32;
+        if !self.continuous_mode && self.match_phase != MatchPhase::Finished && enemies_remaining == 0 {
+            self.match_phase = MatchPhase::Finished;
+            self.match_ended_by_timeout = false;
+            self.match_end_enemies_remaining = 0;
+            self.paused = false;
+        }
+
+        // Avanzamento particelle di esplosione / disintegrazione
+        for breach in &mut self.dome_breaches {
+            breach.age += dt;
+            if breach.age < breach.duration * 0.85 {
+                breach.spark_accum += dt;
+                if breach.spark_accum >= 0.11 {
+                    breach.spark_accum -= 0.11;
+                    let spark_col = if breach.age < 0.45 {
+                        [1.0, 0.78, 0.28]
+                    } else {
+                        [0.35, 0.92, 1.0]
+                    };
+                    let sparks = spawn_disintegration_burst(&mut self.rng, breach.pos, spark_col, 2);
+                    self.particles.extend(sparks);
+                }
+            }
+        }
+        self.dome_breaches.retain(|b| b.age < b.duration);
+
+        for p in &mut self.particles {
+            p.pos += p.vel * dt;
+            p.vel *= (1.0 - 2.2 * dt).max(0.0);
+            p.ttl -= dt;
+        }
+        self.particles.retain(|p| p.ttl > 0.0 && p.pos.y >= 0.02);
+
+        for hit in &mut self.dome_hits {
+            hit.ttl -= dt;
+        }
+        self.dome_hits.retain(|h| h.ttl > 0.0);
+
+        (pad_connected, (lx, ly), (rx, ry))
+    }
+}
