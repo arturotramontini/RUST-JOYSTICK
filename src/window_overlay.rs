@@ -104,6 +104,17 @@ pub mod macos_window {
         }
     }
 
+    pub fn set_hud_window_alpha(hud_window: &Window, alpha: f32) {
+        unsafe {
+            if let Some(ns_win) = ns_window_from(hud_window) {
+                let sel = sel_registerName(c"setAlphaValue:".as_ptr());
+                let f: unsafe extern "C" fn(*mut c_void, *const c_void, f64) =
+                    std::mem::transmute(objc_msgSend as *const c_void);
+                f(ns_win, sel, alpha as f64);
+            }
+        }
+    }
+
     /// Porta la finestra Opzioni in primo piano (anche sopra Full Screen) o la manda dietro la finestra GPU.
     pub fn set_hud_on_top(hud_window: &Window, game_window: &Window, on_top: bool) {
         configure_hud_for_fullscreen_overlay(hud_window);
@@ -152,6 +163,8 @@ pub mod macos_window {
     pub fn configure_hud_for_fullscreen_overlay(_hud_window: &Window) {}
 
     pub fn set_hud_layer_transparent(_hud_window: &Window) {}
+
+    pub fn set_hud_window_alpha(_hud_window: &Window, _alpha: f32) {}
 
     pub fn set_hud_on_top(hud_window: &Window, game_window: &Window, on_top: bool) {
         if on_top {

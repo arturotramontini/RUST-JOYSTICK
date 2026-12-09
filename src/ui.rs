@@ -137,6 +137,8 @@ pub struct UiStateMut<'a> {
     pub auto_yaw_deg_per_sec: &'a mut f32,
     pub mouse_sens_pct: &'a mut f32,
     pub sphere_alpha_pct: &'a mut f32,
+    pub hud_alpha_pct: &'a mut f32,
+    pub hud_bg_pct: &'a mut f32,
     pub nose_alpha_pct: &'a mut f32,
     pub turret_scale: &'a mut f32,
     pub use_turret_mesh: &'a mut bool,
@@ -155,8 +157,9 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
     let ((lx, ly), (rx, ry)) = state.sticks;
     let calc_pct = (state.avg_calc_ms / state.budget_ms * 100.0).min(999.0);
 
+    let bg_a = (*state.hud_bg_pct / 100.0 * 255.0).clamp(25.0, 255.0) as u8;
     ctx.style_mut(|s| {
-        s.visuals.panel_fill = egui::Color32::from_rgba_unmultiplied(12, 14, 20, 56);
+        s.visuals.panel_fill = egui::Color32::from_rgba_unmultiplied(12, 14, 20, bg_a);
         // Menu a tendina (ComboBox) e tooltip restano ben leggibili sopra i controlli sottostanti
         s.visuals.window_fill = egui::Color32::from_rgba_unmultiplied(16, 20, 28, 220);
         s.visuals.extreme_bg_color = egui::Color32::from_rgba_unmultiplied(8, 10, 16, 96);
@@ -170,10 +173,24 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
         s.visuals.widgets.active.bg_fill =
             egui::Color32::from_rgba_unmultiplied(52, 65, 88, 180);
     });
+    egui::TopBottomPanel::bottom("hud_opacity_panel").show(ctx, |ui| {
+        ui.add(
+            egui::Slider::new(state.hud_alpha_pct, 10.0..=100.0)
+                .text("Trasparenza finestra HUD")
+                .suffix("%")
+                .step_by(1.0),
+        );
+        ui.add(
+            egui::Slider::new(state.hud_bg_pct, 10.0..=100.0)
+                .text("Opacità sfondo HUD")
+                .suffix("%")
+                .step_by(1.0),
+        );
+    });
     egui::CentralPanel::default()
         .frame(
             egui::Frame::central_panel(&ctx.style())
-                .fill(egui::Color32::from_rgba_unmultiplied(12, 14, 20, 56))
+                .fill(egui::Color32::from_rgba_unmultiplied(12, 14, 20, bg_a))
                 .inner_margin(egui::Margin::same(12)),
         )
         .show(ctx, |ui| {

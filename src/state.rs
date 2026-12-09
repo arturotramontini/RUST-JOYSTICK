@@ -266,6 +266,14 @@ pub fn default_speed_pct() -> f32 {
 //
 //blk
 //--------------------------------------
+pub fn default_hud_alpha_pct() -> f32 {
+    100.0
+}
+
+pub fn default_hud_bg_pct() -> f32 {
+    22.0
+}
+
 pub fn default_sphere_alpha_pct() -> f32 {
     100.0
 }
@@ -752,6 +760,10 @@ pub struct SavedState {
     pub sphere_alpha_pct: f32,
     #[serde(default = "default_sphere_alpha_pct")]
     pub nose_alpha_pct: f32,
+    #[serde(default = "default_hud_alpha_pct")]
+    pub hud_alpha_pct: f32,
+    #[serde(default = "default_hud_bg_pct")]
+    pub hud_bg_pct: f32,
     #[serde(default = "default_turret_scale")]
     pub turret_scale: f32,
     #[serde(default = "default_use_turret_mesh")]
@@ -864,6 +876,8 @@ impl SavedState {
             mouse_sens_pct: 100.0,
             sphere_alpha_pct: 100.0,
             nose_alpha_pct: 100.0,
+            hud_alpha_pct: 100.0,
+            hud_bg_pct: 22.0,
             turret_scale: 10.0,
             use_turret_mesh: true,
             turret_mesh_mh: false,

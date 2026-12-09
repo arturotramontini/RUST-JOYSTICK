@@ -1343,6 +1343,7 @@ impl App {
         let raw_input = gpu.egui_state.take_egui_input(&gpu.hud_window);
         let budget_ms = FRAME_DURATION.as_secs_f64() * 1000.0;
         let mut ui_actions = Default::default();
+        let mut hud_alpha_now = 1.0_f32;
 
         let enemies_remaining = self
             .match_total_enemies
@@ -1443,6 +1444,8 @@ impl App {
                 auto_yaw_deg_per_sec: &mut self.auto_yaw_deg_per_sec,
                 mouse_sens_pct: &mut self.mouse_sens_pct,
                 sphere_alpha_pct: &mut self.sphere_alpha_pct,
+                hud_alpha_pct: &mut self.hud_alpha_pct,
+                hud_bg_pct: &mut self.hud_bg_pct,
                 nose_alpha_pct: &mut self.nose_alpha_pct,
                 turret_scale: &mut self.turret_scale,
                 use_turret_mesh: &mut self.use_turret_mesh,
@@ -1452,6 +1455,7 @@ impl App {
             };
             let prev_continuous = *ui_state.continuous_mode;
             ui_actions = draw_hud_ui(ctx, &mut ui_state);
+            hud_alpha_now = self.hud_alpha_pct.clamp(10.0, 100.0) / 100.0;
             if !prev_continuous && self.continuous_mode {
                 if self.match_phase == MatchPhase::Finished {
                     self.match_phase = MatchPhase::Running;
@@ -1466,6 +1470,7 @@ impl App {
             }
         });
 
+        macos_window::set_hud_window_alpha(&gpu.hud_window, hud_alpha_now);
         gpu.egui_state
             .handle_platform_output(&gpu.hud_window, full_output.platform_output);
         let paint_jobs = gpu

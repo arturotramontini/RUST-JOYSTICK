@@ -196,6 +196,8 @@ impl App {
         self.mouse_sens_pct = saved.mouse_sens_pct.clamp(10.0, 200.0);
         self.sphere_alpha_pct = saved.sphere_alpha_pct.clamp(0.0, 100.0);
         self.nose_alpha_pct = saved.nose_alpha_pct.clamp(10.0, 100.0);
+        self.hud_alpha_pct = saved.hud_alpha_pct.clamp(10.0, 100.0);
+        self.hud_bg_pct = saved.hud_bg_pct.clamp(10.0, 100.0);
 
         if apply_window_rects {
             self.game_window_rect = saved.game_window_rect;
@@ -446,6 +448,8 @@ impl App {
             mouse_sens_pct: self.mouse_sens_pct,
             sphere_alpha_pct: self.sphere_alpha_pct,
             nose_alpha_pct: self.nose_alpha_pct,
+            hud_alpha_pct: self.hud_alpha_pct,
+            hud_bg_pct: self.hud_bg_pct,
             turret_scale: self.turret_scale,
             use_turret_mesh: self.use_turret_mesh,
             turret_mesh_mh: self.turret_mesh_mh,
