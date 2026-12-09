@@ -228,3 +228,6 @@ Elenco puntato delle richieste e modifiche implementate in questo progetto:
 - **Release `v2.1.6` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.6` (`v2.1.6`), rigenerato `dist/RustJoystick-v2.1.6-arm64.dmg`, committato, taggato `v2.1.6` e pubblicato su GitHub.
 - **Alone sullo squarcio e contatore cupola**: aggiunto un alone luminoso sfumato attorno allo squarcio della cupola esterna (`src/geometry.rs`) e un numero con gli avversari dentro la cupola sotto la base della torretta (`src/app_render.rs`).
 - **Release `v2.1.7` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.7` (`v2.1.7`), rigenerato `dist/RustJoystick-v2.1.7-arm64.dmg`, committato, taggato `v2.1.7` e pubblicato su GitHub.
+- **Squarcio cupola esterna (alone irregolare)**: resi irregolari e frastagliati i bordi interno ed esterno dell'alone attorno allo squarcio tramite modulazione angolare multi-frequenza dipendente dal `seed` e 64 segmenti.
+- **Cupola esterna più trasparente e sfaccettata**: aumentata la suddivisione della mesh a 14 anelli × 40 sezioni e ridotta l'opacità di vetro (`14/255`) e reticolo (`56/255`).
+- **Release `v2.1.8` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.8` (`v2.1.8`), rigenerato `dist/RustJoystick-v2.1.8-arm64.dmg`, committato, taggato `v2.1.8` e pubblicato su GitHub.

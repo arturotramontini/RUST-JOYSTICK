@@ -1104,9 +1104,9 @@ impl GpuState {
         let (dome_verts, dome_indices, dome_wire_verts) = build_dome_mesh(
             DOME_RADIUS_XZ,
             DOME_HEIGHT_Y,
-            9,
-            24,
-            [48.0 / 255.0, 48.0 / 255.0, 48.0 / 255.0, 80.0 / 255.0],
+            14,
+            40,
+            [48.0 / 255.0, 48.0 / 255.0, 48.0 / 255.0, 56.0 / 255.0],
         );
         let dome_index_count = dome_indices.len() as u32;
         let dome_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1122,7 +1122,7 @@ impl GpuState {
         // Colore vetri mezza cupola: #0040401C (un pelino più trasparente)
         let dome_instance = SphereInstance {
             pos_and_radius: [0.0, 0.0, 0.0, 1.0],
-            color: [0.0, 64.0 / 255.0, 64.0 / 255.0, 28.0 / 255.0],
+            color: [0.0, 64.0 / 255.0, 64.0 / 255.0, 14.0 / 255.0],
             yaw_and_pad: [0.0, 0.0, 0.0, 0.0],
         };
         let dome_instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

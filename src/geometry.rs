@@ -1739,27 +1739,34 @@ pub fn append_dome_breach_crack(
 
     // Alone luminoso sulla cupola attorno allo squarcio (sfuma verso l'esterno)
     {
-        const SEG: usize = 28;
+        const SEG: usize = 64;
+        let seed_f = (breach.seed % 1024) as f32 * 0.37;
+        let wob = |a: f32, ph: f32| -> f32 {
+            0.5 * (a * 3.0 + seed_f + ph).sin()
+                + 0.3 * (a * 7.0 + seed_f * 1.7 + ph * 2.0).sin()
+                + 0.2 * (a * 13.0 + seed_f * 2.3 + ph * 3.0).sin()
+        };
         let r_in = breach.max_radius * 0.9 * scale;
         let r_out = breach.max_radius * 1.8 * scale;
         let a_in = 0.38 * (1.0 - heal_t);
         let in_col = [edge_col[0], edge_col[1], edge_col[2], a_in.clamp(0.0, 1.0)];
         let out_col = [edge_col[0], edge_col[1], edge_col[2], 0.0];
-        let ring = |r: f32, k: usize| {
+        let ring = |r: f32, k: usize, ph: f32, amp: f32| {
             let a = (k % SEG) as f32 / SEG as f32 * std::f32::consts::TAU;
-            project((tangent * a.cos() + bitangent * a.sin()) * r)
+            let rr = r * (1.0 + amp * wob(a, ph));
+            project((tangent * a.cos() + bitangent * a.sin()) * rr)
         };
         for k in 0..SEG {
-            let (i0, i1) = (ring(r_in, k), ring(r_in, k + 1));
-            let (o0, o1) = (ring(r_out, k), ring(r_out, k + 1));
+            let (i0, i1) = (ring(r_in, k, 0.0, 0.18), ring(r_in, k + 1, 0.0, 0.18));
+            let (o0, o1) = (ring(r_out, k, 2.1, 0.25), ring(r_out, k + 1, 2.1, 0.25));
             for (p, c) in [(i0, in_col), (o0, out_col), (o1, out_col), (i0, in_col), (o1, out_col), (i1, in_col)] {
                 fill_verts.push(LineVertex { world_pos: p, color: c });
             }
             // Anello sottile esterno dell'alone
             let rr = r_out * 0.8;
             let ring_col = [edge_col[0], edge_col[1], edge_col[2], 0.35 * (1.0 - heal_t)];
-            outline_verts.push(LineVertex { world_pos: ring(rr, k), color: ring_col });
-            outline_verts.push(LineVertex { world_pos: ring(rr, k + 1), color: ring_col });
+            outline_verts.push(LineVertex { world_pos: ring(rr, k, 2.1, 0.25), color: ring_col });
+            outline_verts.push(LineVertex { world_pos: ring(rr, k + 1, 2.1, 0.25), color: ring_col });
         }
     }
 
