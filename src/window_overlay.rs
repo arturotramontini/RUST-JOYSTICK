@@ -104,6 +104,35 @@ pub mod macos_window {
         }
     }
 
+    /// `true` se l'applicazione è quella attiva (in primo piano) nel sistema macOS.
+    pub fn app_is_active() -> bool {
+        unsafe {
+            let cls = objc_getClass(c"NSApplication".as_ptr());
+            if cls.is_null() {
+                return true;
+            }
+            let get_obj: unsafe extern "C" fn(*mut c_void, *const c_void) -> *mut c_void =
+                std::mem::transmute(objc_msgSend as *const c_void);
+            let app = get_obj(cls, sel_registerName(c"sharedApplication".as_ptr()));
+            if app.is_null() {
+                return true;
+            }
+            let get_bool: unsafe extern "C" fn(*mut c_void, *const c_void) -> bool =
+                std::mem::transmute(objc_msgSend as *const c_void);
+            get_bool(app, sel_registerName(c"isActive".as_ptr()))
+        }
+    }
+
+    /// Il livello "sempre in primo piano" vale solo mentre l'app è attiva:
+    /// quando si passa a un'altra app la HUD torna a livello normale.
+    pub fn sync_hud_level_with_app_state(hud_window: &Window, hud_wants_top: bool, active: bool) {
+        if hud_wants_top && active {
+            hud_window.set_window_level(WindowLevel::AlwaysOnTop);
+        } else {
+            hud_window.set_window_level(WindowLevel::Normal);
+        }
+    }
+
     pub fn set_hud_window_alpha(hud_window: &Window, alpha: f32) {
         unsafe {
             if let Some(ns_win) = ns_window_from(hud_window) {
@@ -165,6 +194,18 @@ pub mod macos_window {
     pub fn set_hud_layer_transparent(_hud_window: &Window) {}
 
     pub fn set_hud_window_alpha(_hud_window: &Window, _alpha: f32) {}
+
+    pub fn app_is_active() -> bool {
+        true
+    }
+
+    pub fn sync_hud_level_with_app_state(hud_window: &Window, hud_wants_top: bool, _active: bool) {
+        hud_window.set_window_level(if hud_wants_top {
+            WindowLevel::AlwaysOnTop
+        } else {
+            WindowLevel::Normal
+        });
+    }
 
     pub fn set_hud_on_top(hud_window: &Window, game_window: &Window, on_top: bool) {
         if on_top {

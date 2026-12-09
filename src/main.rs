@@ -236,6 +236,7 @@ struct App {
     hud_window_rect: Option<WindowRect>,
     last_save_status: String,
     hud_on_top: bool,
+    app_was_active: bool,
     show_exit_confirm: bool,
     show_first_launch_confirm: bool,
     show_save_dialog: bool,
@@ -422,6 +423,7 @@ impl App {
             hud_window_rect: None,
             last_save_status,
             hud_on_top: false,
+            app_was_active: true,
             show_exit_confirm: false,
             show_first_launch_confirm: false,
             show_save_dialog: false,
@@ -1014,6 +1016,17 @@ impl ApplicationHandler for App {
             std::thread::sleep(std::time::Duration::from_millis(25));
             event_loop.exit();
             return;
+        }
+        let active = macos_window::app_is_active();
+        if active != self.app_was_active {
+            self.app_was_active = active;
+            if let Some(gpu) = self.gpu.as_ref() {
+                macos_window::sync_hud_level_with_app_state(
+                    &gpu.hud_window,
+                    self.hud_on_top,
+                    active,
+                );
+            }
         }
         let now = Instant::now();
         if now >= self.next_frame_deadline {

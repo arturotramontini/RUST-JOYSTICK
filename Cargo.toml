@@ -8,7 +8,7 @@ wgpu = "24.0"
 winit = "0.30"
 egui = "0.31.1"
 egui-wgpu = "0.31.1"
-egui-winit = { version = "0.31.1", default-features = false, features = ["links"] }
+egui-winit = { version = "0.31.1", default-features = false, features = ["links", "clipboard"] }
 glam = "0.29"
 bytemuck = { version = "1.21", features = ["derive"] }
 pollster = "0.4"
