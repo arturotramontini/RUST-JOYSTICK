@@ -517,7 +517,7 @@ impl App {
             show_help: false,
             move_speed_pct: 100.0,
             rot_speed_pct: 100.0,
-            auto_yaw_enabled: false,
+            auto_yaw_enabled: true,
             auto_yaw_deg_per_sec: crate::state::default_auto_yaw_deg_per_sec(),
             mouse_sens_pct: 100.0,
             sphere_alpha_pct: default_sphere_alpha_pct(),

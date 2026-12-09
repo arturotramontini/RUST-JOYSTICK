@@ -826,7 +826,7 @@ impl SavedState {
             p2_sight_laser_on: true,
             p1_device: ControlDevice::Mouse,
             p2_device: ControlDevice::Joystick1,
-            auto_yaw_enabled: false,
+            auto_yaw_enabled: true,
             auto_yaw_deg_per_sec: default_auto_yaw_deg_per_sec(),
             p1_burst_count: 1,
             p2_burst_count: 1,
