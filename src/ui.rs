@@ -145,22 +145,42 @@ pub struct UiStateMut<'a> {
     pub last_save_status: &'a str,
 }
 
+#[inline]
+pub(crate) fn hud_group_fill() -> egui::Color32 {
+    egui::Color32::from_rgba_unmultiplied(18, 22, 32, 76)
+}
+
 pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions {
     let mut actions = UiActions::default();
     let ((lx, ly), (rx, ry)) = state.sticks;
     let calc_pct = (state.avg_calc_ms / state.budget_ms * 100.0).min(999.0);
 
+    ctx.style_mut(|s| {
+        s.visuals.panel_fill = egui::Color32::from_rgba_unmultiplied(12, 14, 20, 56);
+        // Menu a tendina (ComboBox) e tooltip restano ben leggibili sopra i controlli sottostanti
+        s.visuals.window_fill = egui::Color32::from_rgba_unmultiplied(16, 20, 28, 220);
+        s.visuals.extreme_bg_color = egui::Color32::from_rgba_unmultiplied(8, 10, 16, 96);
+        s.visuals.faint_bg_color = egui::Color32::from_rgba_unmultiplied(16, 20, 28, 52);
+        s.visuals.widgets.noninteractive.bg_fill =
+            egui::Color32::from_rgba_unmultiplied(14, 17, 24, 68);
+        s.visuals.widgets.inactive.bg_fill =
+            egui::Color32::from_rgba_unmultiplied(28, 35, 48, 110);
+        s.visuals.widgets.hovered.bg_fill =
+            egui::Color32::from_rgba_unmultiplied(40, 50, 68, 150);
+        s.visuals.widgets.active.bg_fill =
+            egui::Color32::from_rgba_unmultiplied(52, 65, 88, 180);
+    });
     egui::CentralPanel::default()
         .frame(
             egui::Frame::central_panel(&ctx.style())
-                .fill(egui::Color32::from_rgb(16, 19, 26))
+                .fill(egui::Color32::from_rgba_unmultiplied(12, 14, 20, 56))
                 .inner_margin(egui::Margin::same(12)),
         )
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 // Riquadro 1: FPS & Telemetria (minimizzabile)
                 egui::Frame::group(ui.style())
-                    .fill(egui::Color32::from_rgb(20, 24, 33))
+                    .fill(hud_group_fill())
                     .show(ui, |ui| {
                         egui::CollapsingHeader::new(
                             egui::RichText::new(format!(
@@ -349,7 +369,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     }
                 };
                 egui::Frame::group(ui.style())
-                    .fill(egui::Color32::from_rgb(20, 24, 33))
+                    .fill(hud_group_fill())
                     .show(ui, |ui| {
                         egui::CollapsingHeader::new(
                             egui::RichText::new(countdown_hdr)
@@ -551,7 +571,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     };
 
                     egui::Frame::group(ui.style())
-                        .fill(egui::Color32::from_rgb(20, 24, 33))
+                        .fill(hud_group_fill())
                         .show(ui, |ui| {
                             egui::CollapsingHeader::new(
                                 egui::RichText::new(hdr_text).strong().color(hdr_col),
@@ -715,7 +735,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                 // Riquadro 2: Audio (separato e minimizzabile)
                 egui::Frame::group(ui.style())
-                    .fill(egui::Color32::from_rgb(20, 24, 33))
+                    .fill(hud_group_fill())
                     .show(ui, |ui| {
                         let audio_hdr = if *state.audio_enabled && state.audio_available {
                             format!("Audio (ON — {:.0}%)", *state.audio_volume_pct)
@@ -822,7 +842,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                 // Riquadro 2a: Feedback DualSense (USB + Bluetooth opzionale)
                 egui::Frame::group(ui.style())
-                    .fill(egui::Color32::from_rgb(20, 24, 33))
+                    .fill(hud_group_fill())
                     .show(ui, |ui| {
                         let bt_ready =
                             state.pad_bt_connected && state.haptics_options.bluetooth_enabled;
@@ -1735,8 +1755,8 @@ pub fn draw_stylized_joystick(ui: &mut egui::Ui, st: &DualSenseState, connected:
     } else {
         egui::Color32::from_rgb(80, 85, 95)
     };
-    let body_fill = egui::Color32::from_rgba_unmultiplied(24, 29, 38, 225);
-    let off_fill = egui::Color32::from_rgb(42, 48, 60);
+    let body_fill = egui::Color32::from_rgba_unmultiplied(20, 25, 34, 115);
+    let off_fill = egui::Color32::from_rgba_unmultiplied(42, 48, 60, 145);
     let dim_stroke = egui::Stroke::new(1.0_f32, stroke_col);
 
     // Sagoma stilizzata DualSense (corpo + impugnature)
@@ -3280,7 +3300,7 @@ fn draw_color_wheel_box(ui: &mut egui::Ui, hsva: &mut [f32; 4], hex_buf: &mut St
     let hdr_hex = format!("#{r:02x}{g:02x}{b:02x}{a:02x}");
 
     egui::Frame::group(ui.style())
-        .fill(egui::Color32::from_rgb(20, 24, 33))
+        .fill(hud_group_fill())
         .show(ui, |ui| {
             egui::CollapsingHeader::new(
                 egui::RichText::new(format!("Ruota Colore ({hdr_hex})"))

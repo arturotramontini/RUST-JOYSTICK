@@ -94,6 +94,7 @@ mod macos_window {
 
     extern "C" {
         fn sel_registerName(name: *const c_char) -> *const c_void;
+        fn objc_getClass(name: *const c_char) -> *mut c_void;
         fn objc_msgSend();
     }
 
@@ -143,12 +144,56 @@ mod macos_window {
                 | NS_WINDOW_COLLECTION_BEHAVIOR_CAN_JOIN_ALL_SPACES
                 | NS_WINDOW_COLLECTION_BEHAVIOR_FULL_SCREEN_AUXILIARY;
             set_fn(ns_win, sel_set, desired);
+
+            // Assicura trasparenza reale della finestra HUD su macOS
+            let sel_set_opaque = sel_registerName(b"setOpaque:\0".as_ptr().cast::<c_char>());
+            let set_bool: unsafe extern "C" fn(*mut c_void, *const c_void, bool) =
+                std::mem::transmute(objc_msgSend as *const c_void);
+            set_bool(ns_win, sel_set_opaque, false);
+
+            let cls_nscolor = objc_getClass(b"NSColor\0".as_ptr().cast::<c_char>());
+            if !cls_nscolor.is_null() {
+                let sel_clear = sel_registerName(b"clearColor\0".as_ptr().cast::<c_char>());
+                let get_obj: unsafe extern "C" fn(*mut c_void, *const c_void) -> *mut c_void =
+                    std::mem::transmute(objc_msgSend as *const c_void);
+                let clear_col = get_obj(cls_nscolor, sel_clear);
+                let sel_set_bg = sel_registerName(b"setBackgroundColor:\0".as_ptr().cast::<c_char>());
+                let set_obj: unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void) =
+                    std::mem::transmute(objc_msgSend as *const c_void);
+                set_obj(ns_win, sel_set_bg, clear_col);
+            }
+        }
+    }
+
+    pub fn set_hud_layer_transparent(hud_window: &Window) {
+        unsafe {
+            let Ok(handle) = hud_window.window_handle() else {
+                return;
+            };
+            let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+                return;
+            };
+            let ns_view = appkit.ns_view.as_ptr();
+            if ns_view.is_null() {
+                return;
+            }
+            let sel_layer = sel_registerName(b"layer\0".as_ptr().cast::<c_char>());
+            let get_obj: unsafe extern "C" fn(*mut c_void, *const c_void) -> *mut c_void =
+                std::mem::transmute(objc_msgSend as *const c_void);
+            let layer = get_obj(ns_view, sel_layer);
+            if !layer.is_null() {
+                let sel_set_opaque = sel_registerName(b"setOpaque:\0".as_ptr().cast::<c_char>());
+                let set_bool: unsafe extern "C" fn(*mut c_void, *const c_void, bool) =
+                    std::mem::transmute(objc_msgSend as *const c_void);
+                set_bool(layer, sel_set_opaque, false);
+            }
         }
     }
 
     /// Porta la finestra Opzioni in primo piano (anche sopra Full Screen) o la manda dietro la finestra GPU.
     pub fn set_hud_on_top(hud_window: &Window, game_window: &Window, on_top: bool) {
         configure_hud_for_fullscreen_overlay(hud_window);
+        set_hud_layer_transparent(hud_window);
         if on_top {
             hud_window.set_window_level(WindowLevel::AlwaysOnTop);
             hud_window.set_minimized(false);
@@ -191,6 +236,8 @@ mod macos_window {
     use winit::window::{Window, WindowLevel};
 
     pub fn configure_hud_for_fullscreen_overlay(_hud_window: &Window) {}
+
+    pub fn set_hud_layer_transparent(_hud_window: &Window) {}
 
     pub fn set_hud_on_top(hud_window: &Window, game_window: &Window, on_top: bool) {
         if on_top {
@@ -4624,12 +4671,7 @@ impl App {
                     view: &hud_color_view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.06,
-                            g: 0.07,
-                            b: 0.09,
-                            a: 1.0,
-                        }),
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -5027,6 +5069,7 @@ impl ApplicationHandler for App {
             });
             let hud_attrs = Window::default_attributes()
                 .with_title(format!("RUST-JOYSTICK {} — Controlli & Telemetria", APP_VERSION))
+                .with_transparent(true)
                 .with_inner_size(LogicalSize::new(
                     hud_rect.width.clamp(280.0, 4096.0),
                     hud_rect.height.clamp(240.0, 2560.0),
@@ -5065,6 +5108,9 @@ impl ApplicationHandler for App {
             );
 
             self.gpu = Some(GpuState::new(game_window, hud_window));
+            if let Some(ref gpu) = self.gpu {
+                macos_window::set_hud_layer_transparent(&gpu.hud_window);
+            }
         }
     }
 

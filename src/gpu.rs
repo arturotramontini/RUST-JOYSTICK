@@ -200,13 +200,25 @@ impl GpuState {
             .copied()
             .find(|f| f.is_srgb())
             .unwrap_or(hud_caps.formats[0]);
+        let hud_alpha_mode = hud_caps
+            .alpha_modes
+            .iter()
+            .copied()
+            .find(|m| {
+                matches!(
+                    m,
+                    wgpu::CompositeAlphaMode::PostMultiplied
+                        | wgpu::CompositeAlphaMode::PreMultiplied
+                )
+            })
+            .unwrap_or(hud_caps.alpha_modes[0]);
         let hud_config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format: hud_format,
             width: hud_size.width.max(1),
             height: hud_size.height.max(1),
             present_mode: wgpu::PresentMode::AutoVsync,
-            alpha_mode: hud_caps.alpha_modes[0],
+            alpha_mode: hud_alpha_mode,
             view_formats: vec![],
             desired_maximum_frame_latency: 2,
         };

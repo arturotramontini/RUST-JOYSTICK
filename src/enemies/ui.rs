@@ -19,7 +19,7 @@ pub fn draw_enemies_panel(
 ) -> bool {
     let mut regenerate_origins_clicked = false;
     egui::Frame::group(ui.style())
-        .fill(egui::Color32::from_rgb(20, 24, 33))
+        .fill(crate::ui::hud_group_fill())
         .show(ui, |ui| {
             let hdr = format!("Gestione avversari ({} attivi)", active_enemies_count);
             egui::CollapsingHeader::new(
