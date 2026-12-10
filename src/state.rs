@@ -222,6 +222,10 @@ pub fn default_true() -> bool {
     true
 }
 
+fn default_interstellar_speed() -> f32 {
+    35.0
+}
+
 //--------------------------------------
 //
 //
@@ -705,11 +709,17 @@ pub struct SavedState {
     #[serde(default = "default_true")]
     pub show_dome_breaches: bool,
     #[serde(default = "default_true")]
+    pub show_alarm_rings: bool,
+    #[serde(default = "default_true")]
     pub show_game_scores: bool,
     #[serde(default = "default_true")]
     pub show_game_clock: bool,
     #[serde(default = "default_true")]
     pub show_game_options_btn: bool,
+    #[serde(default)]
+    pub interstellar_travel: bool,
+    #[serde(default = "default_interstellar_speed")]
+    pub interstellar_speed: f32,
     #[serde(default = "default_true")]
     pub show_barrier_dome: bool,
     #[serde(default = "default_true")]
@@ -856,9 +866,12 @@ impl SavedState {
             p2_multishot: 0,
             show_outer_dome: false,
             show_dome_breaches: true,
+            show_alarm_rings: true,
             show_game_scores: true,
             show_game_clock: true,
             show_game_options_btn: true,
+            interstellar_travel: false,
+            interstellar_speed: default_interstellar_speed(),
             show_barrier_dome: false,
             show_outer_wire: false,
             show_barrier_wire: true,

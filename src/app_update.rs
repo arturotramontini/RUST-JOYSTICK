@@ -153,7 +153,10 @@ impl App {
         }
 
         let rot_mult = self.rot_speed_pct / 100.0;
-        if self.auto_yaw_enabled && self.auto_yaw_deg_per_sec.abs() > 1e-4 {
+        if self.auto_yaw_enabled
+            && !self.auto_yaw_paused
+            && self.auto_yaw_deg_per_sec.abs() > 1e-4
+        {
             self.camera.yaw = (self.camera.yaw + self.auto_yaw_deg_per_sec.to_radians() * dt)
                 .rem_euclid(std::f32::consts::TAU);
         }

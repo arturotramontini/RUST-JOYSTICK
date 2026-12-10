@@ -97,9 +97,12 @@ pub struct UiStateMut<'a> {
     pub show_arrow: &'a mut bool,
     pub show_outer_dome: &'a mut bool,
     pub show_dome_breaches: &'a mut bool,
+    pub show_alarm_rings: &'a mut bool,
     pub show_game_scores: &'a mut bool,
     pub show_game_clock: &'a mut bool,
     pub show_game_options_btn: &'a mut bool,
+    pub interstellar_travel: &'a mut bool,
+    pub interstellar_speed: &'a mut f32,
     pub show_barrier_dome: &'a mut bool,
     pub show_universe: &'a mut bool,
     pub universe_twinkle: &'a mut bool,
@@ -141,6 +144,7 @@ pub struct UiStateMut<'a> {
     pub rot_speed_pct: &'a mut f32,
     pub auto_yaw_enabled: &'a mut bool,
     pub auto_yaw_deg_per_sec: &'a mut f32,
+    pub auto_yaw_paused: &'a mut bool,
     pub mouse_sens_pct: &'a mut f32,
     pub sphere_alpha_pct: &'a mut f32,
     pub hud_alpha_pct: &'a mut f32,
@@ -1074,6 +1078,10 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     .on_hover_text(
                         "Mostra lo squarcio luminoso con alone sulla cupola esterna quando un avversario la attraversa.",
                     );
+                ui.checkbox(state.show_alarm_rings, "Cerchi pre-allarme / allarme")
+                    .on_hover_text(
+                        "Mostra le circonferenze gialle (pre-allarme) e rossa (allarme) attorno alla torretta.",
+                    );
                 ui.add_space(4.0);
                 egui::Frame::group(ui.style())
                     .fill(hud_group_fill())
@@ -1121,6 +1129,17 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     if ui.button("Cambio universo").clicked() {
                         actions.change_universe_clicked = true;
                     }
+                });
+                ui.horizontal(|ui| {
+                    ui.checkbox(state.interstellar_travel, "Rotta interstellare");
+                    ui.add_enabled_ui(*state.interstellar_travel, |ui| {
+                        ui.label("Velocità:");
+                        ui.add(
+                            egui::Slider::new(state.interstellar_speed, 0.0..=100.0)
+                                .fixed_decimals(0)
+                                .suffix("%"),
+                        );
+                    });
                 });
                 ui.horizontal(|ui| {
                     ui.add_enabled(
@@ -1197,6 +1216,11 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                             .speed(0.5)
                             .suffix(" °/s"),
                     );
+                    ui.add_enabled(
+                        *state.auto_yaw_enabled,
+                        egui::Checkbox::new(state.auto_yaw_paused, "Pausa"),
+                    )
+                    .on_hover_text("Mette in pausa temporanea la rotazione continua azimut.");
                 });
                 ui.add(
                     egui::Slider::new(state.mouse_sens_pct, 10.0..=200.0)

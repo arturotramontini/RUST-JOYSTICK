@@ -239,3 +239,8 @@ Elenco puntato delle richieste e modifiche implementate in questo progetto:
   - Con "Fili cupola est." attivo, aggiunti 4 meridiani colorati alle posizioni cardinali (Nord blu, Est rosso, Sud verde, Ovest giallo).
   - Aggiunto il piano terreno `4:Vetro` (azzurrino con trasparenza quasi totale).
 - **Release `v2.1.9` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.9` (`v2.1.9`), rigenerato `dist/RustJoystick-v2.1.9-arm64.dmg`, committato, taggato `v2.1.9` e pubblicato su GitHub.
+- **Rotta interstellare, Pausa azimut e Cerchi allarme (`v2.1.10`)**:
+  - Aggiunta opzione on/off **Rotta interstellare** con slider velocità (`0..100%`), meta in movimento lento e fluido e alone trasparente nella posizione della meta, lasciando invariata la Sfera universo.
+  - Aggiunta opzione **Pausa** per la rotazione continua azimut.
+  - Aggiunta opzione on/off **Cerchi pre-allarme / allarme** per mostrare/nascondere le circonferenze gialle e rossa attorno alla torretta (3D e minimappa).
+- **Release `v2.1.10` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.10` (`v2.1.10`), rigenerato `dist/RustJoystick-v2.1.10-arm64.dmg`, committato, taggato `v2.1.10` e pubblicato su GitHub.

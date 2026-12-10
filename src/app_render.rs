@@ -826,7 +826,7 @@ impl App {
         let ref_ring_col = [64.0 / 255.0, 64.0 / 255.0, 64.0 / 255.0, 64.0 / 255.0]; // #40404040
         let cx = self.player.pos.x;
         let cz = self.player.pos.z;
-        if self.prealarm_threat_present || self.show_barrier_dome {
+        if self.show_alarm_rings && (self.prealarm_threat_present || self.show_barrier_dome) {
             const PREALARM_RING_SEGS: usize = 96;
             let ring_r = BARRIER_RADIUS * 4.0;
             let ring_y = 0.042_f32;
@@ -848,7 +848,7 @@ impl App {
                 });
             }
         }
-        if self.close_threat_present || self.show_barrier_dome {
+        if self.show_alarm_rings && (self.close_threat_present || self.show_barrier_dome) {
             const THREAT_RING_SEGS: usize = 72;
             let ring_r = BARRIER_RADIUS * 2.0;
             let ring_y = 0.045_f32;
@@ -1167,6 +1167,97 @@ impl App {
             }
         }
 
+        if self.interstellar_travel {
+            let elapsed = self.app_start_instant.elapsed().as_secs_f32();
+            let speed_norm = (self.interstellar_speed / 100.0).clamp(0.0, 1.0);
+            let base_speed = 6.0 + speed_norm * 240.0;
+            let base_streak = 0.45 + speed_norm * 28.0;
+
+            // Meta della rotta interstellare che si muove lentamente e dolcemente senza scatti
+            let yaw_d = (elapsed * 0.043).sin() * 0.75 + (elapsed * 0.019 + 1.3).cos() * 0.50;
+            let pitch_d =
+                (elapsed * 0.031 + 0.7).sin() * 0.26 + (elapsed * 0.013 + 2.1).cos() * 0.14 + 0.10;
+            let dest_dir = Vec3::new(
+                pitch_d.cos() * yaw_d.sin(),
+                pitch_d.sin(),
+                -pitch_d.cos() * yaw_d.cos(),
+            )
+            .normalize_or_zero();
+            let up_ref = if dest_dir.y.abs() > 0.92 {
+                Vec3::Z
+            } else {
+                Vec3::Y
+            };
+            let dest_right = dest_dir.cross(up_ref).normalize_or_zero();
+            let dest_up = dest_right.cross(dest_dir).normalize_or_zero();
+
+            // Alone medio/piccolo, abbastanza trasparente, nella posizione della meta
+            let dest_pos = dest_dir * 420.0;
+            let halo_r = 15.0_f32;
+            const HALO_SEGS: usize = 24;
+            let halo_center_col = [0.62, 0.88, 1.0, 0.20];
+            let halo_rim_col = [0.35, 0.72, 1.0, 0.0];
+            for s in 0..HALO_SEGS {
+                let a0 = (s as f32 / HALO_SEGS as f32) * std::f32::consts::TAU;
+                let a1 = ((s + 1) as f32 / HALO_SEGS as f32) * std::f32::consts::TAU;
+                let p0 = dest_pos + (dest_right * a0.cos() + dest_up * a0.sin()) * halo_r;
+                let p1 = dest_pos + (dest_right * a1.cos() + dest_up * a1.sin()) * halo_r;
+                hex_fill_verts.push(LineVertex {
+                    world_pos: dest_pos.to_array(),
+                    color: halo_center_col,
+                });
+                hex_fill_verts.push(LineVertex {
+                    world_pos: p0.to_array(),
+                    color: halo_rim_col,
+                });
+                hex_fill_verts.push(LineVertex {
+                    world_pos: p1.to_array(),
+                    color: halo_rim_col,
+                });
+            }
+
+            const STAR_COUNT: usize = 220;
+            const Z_SPAN: f32 = 960.0;
+            const Z_HALF: f32 = 480.0;
+            for i in 0..STAR_COUNT {
+                let h1 = ((i as u32).wrapping_mul(747796405).wrapping_add(2891336453)) as f32
+                    / u32::MAX as f32;
+                let h2 = ((i as u32).wrapping_mul(277803737).wrapping_add(1442695041)) as f32
+                    / u32::MAX as f32;
+                let h3 = ((i as u32).wrapping_mul(1597334677).wrapping_add(3812015801)) as f32
+                    / u32::MAX as f32;
+                let h4 = ((i as u32).wrapping_mul(3242174889).wrapping_add(1013904223)) as f32
+                    / u32::MAX as f32;
+
+                let angle = h1 * std::f32::consts::TAU;
+                let radial = 65.0 + h2.sqrt() * 340.0;
+                let lx = angle.cos() * radial;
+                let ly = angle.sin() * radial * 0.72;
+                let speed_factor = 0.65 + h3 * 0.85;
+                let z_head = ((h4 * Z_SPAN - elapsed * base_speed * speed_factor)
+                    .rem_euclid(Z_SPAN))
+                    - Z_HALF;
+                let streak_len = base_streak * speed_factor;
+                let z_tail = z_head + streak_len;
+
+                let base_xy = dest_right * lx + dest_up * ly + Vec3::Y * 25.0;
+                let p_head = base_xy + dest_dir * z_head;
+                let p_tail = base_xy + dest_dir * z_tail;
+
+                let fade = (1.0 - (z_head.abs() / Z_HALF).powi(2)).clamp(0.15, 1.0);
+                let head_col = [0.85, 0.95, 1.0, 0.88 * fade];
+                let tail_col = [0.35, 0.70, 1.0, 0.08 * fade];
+                outline_verts.push(LineVertex {
+                    world_pos: p_head.to_array(),
+                    color: head_col,
+                });
+                outline_verts.push(LineVertex {
+                    world_pos: p_tail.to_array(),
+                    color: tail_col,
+                });
+            }
+        }
+
         outline_verts.truncate(MAX_OUTLINE_VERTICES);
         if !outline_verts.is_empty() {
             gpu.queue.write_buffer(
@@ -1446,9 +1537,12 @@ impl App {
                 show_arrow: &mut self.show_arrow,
                 show_outer_dome: &mut self.show_outer_dome,
                 show_dome_breaches: &mut self.show_dome_breaches,
+                show_alarm_rings: &mut self.show_alarm_rings,
                 show_game_scores: &mut self.show_game_scores,
                 show_game_clock: &mut self.show_game_clock,
                 show_game_options_btn: &mut self.show_game_options_btn,
+                interstellar_travel: &mut self.interstellar_travel,
+                interstellar_speed: &mut self.interstellar_speed,
                 show_barrier_dome: &mut self.show_barrier_dome,
                 show_universe: &mut self.show_universe,
                 universe_twinkle: &mut self.universe_twinkle,
@@ -1490,6 +1584,7 @@ impl App {
                 rot_speed_pct: &mut self.rot_speed_pct,
                 auto_yaw_enabled: &mut self.auto_yaw_enabled,
                 auto_yaw_deg_per_sec: &mut self.auto_yaw_deg_per_sec,
+                auto_yaw_paused: &mut self.auto_yaw_paused,
                 mouse_sens_pct: &mut self.mouse_sens_pct,
                 sphere_alpha_pct: &mut self.sphere_alpha_pct,
                 hud_alpha_pct: &mut self.hud_alpha_pct,
@@ -1595,8 +1690,8 @@ impl App {
                         &in_pyramid_mask,
                         &multishot_cand_mask,
                         &toxic_carrier_mask,
-                        self.close_threat_present,
-                        self.prealarm_threat_present,
+                        self.show_alarm_rings && self.close_threat_present,
+                        self.show_alarm_rings && self.prealarm_threat_present,
                         self.show_barrier_dome,
                         crosshair_world_pos,
                         active_origins,
