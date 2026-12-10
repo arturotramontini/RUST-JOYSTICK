@@ -42,6 +42,8 @@ pub struct GpuState {
 
     pub camera_buffer: wgpu::Buffer,
     pub camera_bind_group: wgpu::BindGroup,
+    pub universe_camera_buffer: wgpu::Buffer,
+    pub universe_camera_bind_group: wgpu::BindGroup,
 
     pub line_pipeline: wgpu::RenderPipeline,
     pub grid_pipeline: wgpu::RenderPipeline,
@@ -265,6 +267,20 @@ impl GpuState {
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
                 resource: camera_buffer.as_entire_binding(),
+            }],
+        });
+
+        let universe_camera_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("universe_camera_buffer"),
+            contents: bytemuck::cast_slice(&[camera_uniform]),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let universe_camera_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("universe_camera_bg"),
+            layout: &camera_bind_group_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: universe_camera_buffer.as_entire_binding(),
             }],
         });
 
@@ -1461,6 +1477,8 @@ impl GpuState {
             depth_view,
             camera_buffer,
             camera_bind_group,
+            universe_camera_buffer,
+            universe_camera_bind_group,
             line_pipeline,
             grid_pipeline,
             bg_line_pipeline,

@@ -59,18 +59,100 @@ impl App {
         };
 
         let aspect = gpu.game_config.width as f32 / gpu.game_config.height.max(1) as f32;
-        let (eye, target) = self.camera.eye_and_target(&self.player);
-        let forward_dir = (target - eye).normalize();
-        let up = if forward_dir.y.abs() > 0.99 {
+        let (eye_raw, target_local) = self.camera.eye_and_target(&self.player);
+        let route_elapsed = self.app_start_instant.elapsed().as_secs_f32();
+        let route_yaw_d = self.interstellar_dest_yaw;
+        let route_pitch_d = self.interstellar_dest_pitch;
+        let route_dest_dir = Vec3::new(
+            route_pitch_d.cos() * route_yaw_d.sin(),
+            route_pitch_d.sin(),
+            -route_pitch_d.cos() * route_yaw_d.cos(),
+        )
+        .normalize_or_zero();
+        let route_up_ref = if route_dest_dir.y.abs() > 0.92 {
+            Vec3::Z
+        } else {
+            Vec3::Y
+        };
+        let route_dest_right = route_dest_dir.cross(route_up_ref).normalize_or_zero();
+        let route_dest_up = route_dest_right.cross(route_dest_dir).normalize_or_zero();
+        let route_dest_pos = route_dest_dir * 260.0;
+        let route_p_start = -route_dest_dir * 72.0;
+        let route_raw_curve = |t: f32| -> Vec3 {
+            let env = (t * std::f32::consts::PI).sin();
+            let bend_h = ((t * std::f32::consts::PI * 1.35 + route_elapsed * 0.28).sin() * 24.0
+                + (t * std::f32::consts::PI * 2.15 - route_elapsed * 0.18).cos() * 9.0)
+                * env;
+            let bend_v = (t * std::f32::consts::PI * 0.85 - route_elapsed * 0.16).cos() * 14.0 * env
+                + (t * std::f32::consts::PI * 1.15 + route_elapsed * 0.11).sin() * 5.5 * env;
+            route_p_start.lerp(route_dest_pos, t)
+                + route_dest_right * bend_h
+                + route_dest_up * bend_v
+        };
+        let route_t_c = 72.0 / (72.0 + 260.0);
+        let route_c_tc = route_raw_curve(route_t_c);
+        let route_base_curve = |t: f32| -> Vec3 {
+            route_raw_curve(t) - route_c_tc * (1.0 - t * t * t)
+        };
+        let route_cross = |t: f32| -> (Vec3, Vec3, f32) {
+            let dt = 0.015;
+            let tang = (route_base_curve((t + dt).min(1.0))
+                - route_base_curve((t - dt).max(0.0)))
+            .normalize_or_zero();
+            let up_r = if tang.y.abs() > 0.92 { Vec3::Z } else { Vec3::Y };
+            let h_right = tang.cross(up_r).normalize_or_zero();
+            let l_up = h_right.cross(tang).normalize_or_zero();
+            let half_w = 6.3 + 61.7 * (1.0 - t).powf(1.15);
+            let env = (t * std::f32::consts::PI).sin();
+            // Pendenza laterale della strada limitata entro ±3 metri sul bordo
+            let bank_m = ((t * std::f32::consts::PI * 1.50 + route_elapsed * 0.22).sin() * 2.2
+                + (t * std::f32::consts::PI * 0.90 - route_elapsed * 0.14).cos() * 0.8)
+                * env;
+            let lat_dir = (h_right * half_w + l_up * bank_m).normalize_or_zero();
+            (tang, lat_dir, half_w)
+        };
+        // Proiezione dei punti estremi del piano (±62 m Nord/Sud e ±62 m Ovest/Est) sulla strada
+        let dt_plane = 62.0 / (72.0 + 260.0);
+        let p_south = route_base_curve((route_t_c - dt_plane).max(0.0));
+        let p_north = route_base_curve((route_t_c + dt_plane).min(1.0));
+        let (_tang_tc, lat_tc, _hw_tc) = route_cross(route_t_c);
+        let p_west = route_base_curve(route_t_c) - lat_tc * 62.0;
+        let p_east = route_base_curve(route_t_c) + lat_tc * 62.0;
+        let route_plane_fwd = (p_north - p_south).normalize_or_zero();
+        let route_v_lat = (p_east - p_west).normalize_or_zero();
+        let route_plane_up = route_v_lat.cross(route_plane_fwd).normalize_or_zero();
+        let route_plane_right = route_plane_fwd.cross(route_plane_up).normalize_or_zero();
+        let route_plane_rot =
+            glam::Mat3::from_cols(route_plane_right, route_plane_up, -route_plane_fwd);
+
+        let road_plane_rot = if self.interstellar_travel && self.interstellar_road {
+            route_plane_rot
+        } else {
+            glam::Mat3::IDENTITY
+        };
+        let road_inv_rot = road_plane_rot.transpose();
+
+        let (eye_world, target_world) = if self.camera.first_person {
+            (road_plane_rot * eye_raw, road_plane_rot * target_local)
+        } else {
+            let tw = road_plane_rot * target_local;
+            (eye_raw - target_local + tw, tw)
+        };
+        let forward_dir = (target_world - eye_world).normalize();
+        let up_world = if self.camera.first_person {
+            road_plane_rot * Vec3::Y
+        } else if forward_dir.y.abs() > 0.99 {
             Vec3::new(self.camera.yaw.sin(), 0.0, -self.camera.yaw.cos())
         } else {
             Vec3::Y
         };
-        let mut view = Mat4::look_at_rh(eye, target, up);
+        let mut view_world = Mat4::look_at_rh(eye_world, target_world, up_world);
         if self.camera.roll.abs() > 1e-5 {
-            view = Mat4::from_axis_angle(Vec3::Z, self.camera.roll) * view;
+            view_world = Mat4::from_axis_angle(Vec3::Z, self.camera.roll) * view_world;
         }
-        let eye_dist = eye.length();
+        let view = view_world * Mat4::from_mat3(road_plane_rot);
+        let eye = road_inv_rot * eye_world;
+        let eye_dist = eye_world.length();
         // Sfera universo: raggio base 100 m (diametro 200 m = 2x piano 100×100 m), si allarga automaticamente con lo zoom
         let universe_radius = UNIVERSE_BASE_RADIUS.max(eye_dist + 45.0);
         let far_plane = (universe_radius * 2.6 + 100.0).max(500.0);
@@ -83,7 +165,30 @@ impl App {
                 0.0,
             )) * proj;
         }
+        let universe_view_proj = proj * view_world;
         let view_proj = proj * view;
+
+        let sky_params = [
+            self.universe_time,
+            if self.universe_twinkle { 1.0 } else { 0.0 },
+            self.universe_seed,
+            0.0,
+        ];
+        let universe_cam_uniform = CameraUniform {
+            view_proj: universe_view_proj.to_cols_array_2d(),
+            camera_pos: [
+                eye_world.x,
+                eye_world.y,
+                eye_world.z,
+                if self.depth_lighting_fog { 1.0 } else { 0.0 },
+            ],
+            sky_params,
+        };
+        gpu.queue.write_buffer(
+            &gpu.universe_camera_buffer,
+            0,
+            bytemuck::cast_slice(&[universe_cam_uniform]),
+        );
 
         let cam_uniform = CameraUniform {
             view_proj: view_proj.to_cols_array_2d(),
@@ -93,12 +198,7 @@ impl App {
                 eye.z,
                 if self.depth_lighting_fog { 1.0 } else { 0.0 },
             ],
-            sky_params: [
-                self.universe_time,
-                if self.universe_twinkle { 1.0 } else { 0.0 },
-                self.universe_seed,
-                0.0,
-            ],
+            sky_params,
         };
         gpu.queue
             .write_buffer(&gpu.camera_buffer, 0, bytemuck::cast_slice(&[cam_uniform]));
@@ -1168,71 +1268,10 @@ impl App {
         }
 
         if self.interstellar_travel {
-            let elapsed = self.app_start_instant.elapsed().as_secs_f32();
+            let elapsed = route_elapsed;
             let speed_norm = (self.interstellar_speed / 100.0).clamp(0.0, 1.0);
             let base_speed = 6.0 + speed_norm * 240.0;
             let base_streak = 0.45 + speed_norm * 28.0;
-
-            // Meta della rotta interstellare fissa (cambiabile a caso con il pulsante "Nuova meta")
-            let yaw_d = self.interstellar_dest_yaw;
-            let pitch_d = self.interstellar_dest_pitch;
-            let dest_dir = Vec3::new(
-                pitch_d.cos() * yaw_d.sin(),
-                pitch_d.sin(),
-                -pitch_d.cos() * yaw_d.cos(),
-            )
-            .normalize_or_zero();
-            let up_ref = if dest_dir.y.abs() > 0.92 {
-                Vec3::Z
-            } else {
-                Vec3::Y
-            };
-            let dest_right = dest_dir.cross(up_ref).normalize_or_zero();
-            let dest_up = dest_right.cross(dest_dir).normalize_or_zero();
-
-            // Strada rotta con sinuosità 3D dinamica nel tempo
-            let dest_pos = dest_dir * 260.0;
-            let p_start = -dest_dir * 72.0 + Vec3::new(0.0, -0.5, 0.0);
-            let road_point = |t: f32| -> Vec3 {
-                let env = (t * std::f32::consts::PI).sin();
-                let bend_h = (t * std::f32::consts::PI * 1.45 + elapsed * 0.34).sin() * 48.0 * env
-                    + (t * std::f32::consts::PI * 2.30 - elapsed * 0.21).cos() * 16.0 * env;
-                let bend_v = (t * std::f32::consts::PI * 0.85 - elapsed * 0.16).cos() * 11.0 * env
-                    + (t * std::f32::consts::PI * 1.15 + elapsed * 0.11).sin() * 4.5 * env;
-                p_start.lerp(dest_pos, t) + dest_right * bend_h + dest_up * bend_v
-            };
-
-            let t_center = 72.0 / (72.0 + 260.0);
-            let road_forward = (road_point(t_center + 0.02) - road_point(t_center - 0.02))
-                .normalize_or_zero();
-            let flow_up_ref = if road_forward.y.abs() > 0.92 {
-                Vec3::Z
-            } else {
-                Vec3::Y
-            };
-            let flow_right = road_forward.cross(flow_up_ref).normalize_or_zero();
-            let flow_up = flow_right.cross(road_forward).normalize_or_zero();
-
-            if self.interstellar_road {
-                let plane_rot = glam::Mat3::from_cols(flow_right, flow_up, -road_forward);
-                let mut g_verts = crate::geometry::build_ground_plane(62.0, 24.8);
-                for v in &mut g_verts {
-                    let p = (plane_rot * Vec3::from_array(v.world_pos)) + flow_up * 1.5;
-                    v.world_pos = p.to_array();
-                }
-                gpu.queue.write_buffer(
-                    &gpu.ground_vertex_buffer,
-                    0,
-                    bytemuck::cast_slice(&g_verts),
-                );
-            } else {
-                let g_verts = crate::geometry::build_ground_plane(62.0, 24.8);
-                gpu.queue.write_buffer(
-                    &gpu.ground_vertex_buffer,
-                    0,
-                    bytemuck::cast_slice(&g_verts),
-                );
-            }
 
             if self.interstellar_road {
                 let road_col = {
@@ -1258,22 +1297,31 @@ impl App {
                     }
                 };
                 let road_edge_col = [road_col[0], road_col[1], road_col[2], 0.0];
-                const ROAD_SEGS: usize = 36;
+                const ROAD_SEGS: usize = 48;
                 let mut prev_pts: Option<[Vec3; 4]> = None;
                 for s in 0..=ROAD_SEGS {
                     let t = s as f32 / ROAD_SEGS as f32;
-                    let center = road_point(t);
-                    let half_w = 6.3 + 61.7 * (1.0 - t).powf(1.15);
+                    let (tang, lat_dir, half_w) = route_cross(t);
+                    // Strada 15 metri sotto al piano lungo la normale del piano, convergente sulla meta a t = 1
+                    let center_w =
+                        route_base_curve(t) - route_plane_up * (15.0 * (1.0 - t * t * t));
+                    let slope = tang.dot(Vec3::Y);
+                    let shade = (1.0 + slope * 0.85).clamp(0.42, 1.32);
                     let feather = half_w * 0.45;
                     let pts = [
-                        center - dest_right * (half_w + feather),
-                        center - dest_right * half_w,
-                        center + dest_right * half_w,
-                        center + dest_right * (half_w + feather),
+                        road_inv_rot * (center_w - lat_dir * (half_w + feather)),
+                        road_inv_rot * (center_w - lat_dir * half_w),
+                        road_inv_rot * (center_w + lat_dir * half_w),
+                        road_inv_rot * (center_w + lat_dir * (half_w + feather)),
                     ];
                     if let Some(p0) = prev_pts {
                         let fade_far = (1.0 - t.powi(3) * 0.65).clamp(0.2, 1.0);
-                        let c_in = [road_col[0], road_col[1], road_col[2], road_col[3] * fade_far];
+                        let c_in = [
+                            (road_col[0] * shade).clamp(0.0, 1.0),
+                            (road_col[1] * shade).clamp(0.0, 1.0),
+                            (road_col[2] * shade).clamp(0.0, 1.0),
+                            road_col[3] * fade_far,
+                        ];
                         if self.interstellar_road_filled {
                             let push_quad = |verts: &mut Vec<LineVertex>,
                                              a0: Vec3,
@@ -1316,13 +1364,18 @@ impl App {
             const HALO_SEGS: usize = 24;
             let halo_center_col = [0.62, 0.88, 1.0, 0.20];
             let halo_rim_col = [0.35, 0.72, 1.0, 0.0];
+            let halo_center_local = road_inv_rot * route_dest_pos;
             for s in 0..HALO_SEGS {
                 let a0 = (s as f32 / HALO_SEGS as f32) * std::f32::consts::TAU;
                 let a1 = ((s + 1) as f32 / HALO_SEGS as f32) * std::f32::consts::TAU;
-                let p0 = dest_pos + (dest_right * a0.cos() + dest_up * a0.sin()) * halo_r;
-                let p1 = dest_pos + (dest_right * a1.cos() + dest_up * a1.sin()) * halo_r;
+                let p0 = road_inv_rot
+                    * (route_dest_pos
+                        + (route_dest_right * a0.cos() + route_dest_up * a0.sin()) * halo_r);
+                let p1 = road_inv_rot
+                    * (route_dest_pos
+                        + (route_dest_right * a1.cos() + route_dest_up * a1.sin()) * halo_r);
                 hex_fill_verts.push(LineVertex {
-                    world_pos: dest_pos.to_array(),
+                    world_pos: halo_center_local.to_array(),
                     color: halo_center_col,
                 });
                 hex_fill_verts.push(LineVertex {
@@ -1365,9 +1418,9 @@ impl App {
                 let streak_len = base_streak * speed_factor;
                 let z_tail = z_head + streak_len;
 
-                let base_xy = flow_right * lx + flow_up * ly + Vec3::Y * 25.0;
-                let p_head = base_xy + road_forward * z_head;
-                let p_tail = base_xy + road_forward * z_tail;
+                let base_xy = route_plane_right * lx + route_plane_up * (ly + 25.0);
+                let p_head = road_inv_rot * (base_xy + route_plane_fwd * z_head);
+                let p_tail = road_inv_rot * (base_xy + route_plane_fwd * z_tail);
 
                 let fade = (1.0 - (z_head.abs() / Z_HALF).powi(2)).clamp(0.15, 1.0);
                 let head_col = [0.85, 0.95, 1.0, 0.88 * fade];
@@ -1381,13 +1434,6 @@ impl App {
                     color: tail_col,
                 });
             }
-        } else {
-            let g_verts = crate::geometry::build_ground_plane(62.0, 24.8);
-            gpu.queue.write_buffer(
-                &gpu.ground_vertex_buffer,
-                0,
-                bytemuck::cast_slice(&g_verts),
-            );
         }
 
         outline_verts.truncate(MAX_OUTLINE_VERTICES);
@@ -1812,10 +1858,16 @@ impl App {
                     } else {
                         &[]
                     };
+                    let fwd_local = road_inv_rot * forward_dir;
+                    let minimap_cam_yaw = if fwd_local.x.hypot(fwd_local.z) > 1e-4 {
+                        fwd_local.x.atan2(-fwd_local.z)
+                    } else {
+                        self.camera.yaw
+                    };
                     draw_game_minimap_overlay(
                         ctx,
                         &self.player,
-                        self.camera.yaw,
+                        minimap_cam_yaw,
                         self.radar_angle,
                         &self.enemies,
                         &self.lasers,
@@ -1951,7 +2003,7 @@ impl App {
             // -1. Sfera universo esterna (nera, vista dall'interno) + stelle puntiformi ancorate al Nord del piano
             if self.show_universe {
                 pass.set_pipeline(&gpu.universe_sphere_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(0, &gpu.universe_camera_bind_group, &[]);
                 pass.set_vertex_buffer(0, gpu.universe_sphere_vertex_buffer.slice(..));
                 pass.set_vertex_buffer(1, gpu.universe_sphere_instance_buffer.slice(..));
                 pass.set_index_buffer(
@@ -1963,7 +2015,7 @@ impl App {
                 let deepsky_count = self.universe_deepsky.len().min(MAX_UNIVERSE_DEEPSKY) as u32;
                 if deepsky_count > 0 {
                     pass.set_pipeline(&gpu.universe_deepsky_pipeline);
-                    pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                    pass.set_bind_group(0, &gpu.universe_camera_bind_group, &[]);
                     pass.set_vertex_buffer(0, gpu.universe_star_vertex_buffer.slice(..));
                     pass.set_vertex_buffer(1, gpu.universe_deepsky_instance_buffer.slice(..));
                     pass.set_index_buffer(
@@ -1976,7 +2028,7 @@ impl App {
                 let star_count = self.universe_stars.len().min(MAX_UNIVERSE_STARS) as u32;
                 if star_count > 0 {
                     pass.set_pipeline(&gpu.universe_star_pipeline);
-                    pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                    pass.set_bind_group(0, &gpu.universe_camera_bind_group, &[]);
                     pass.set_vertex_buffer(0, gpu.universe_star_vertex_buffer.slice(..));
                     pass.set_vertex_buffer(1, gpu.universe_star_instance_buffer.slice(..));
                     pass.set_index_buffer(

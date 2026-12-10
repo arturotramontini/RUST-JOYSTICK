@@ -256,3 +256,8 @@ Elenco puntato delle richieste e modifiche implementate in questo progetto:
   - Sinuosità 3D dinamica della strada con ondulazioni verticali dolci e ampie.
   - Piano terreno inclinato in 3D parallelamente alla strada (sollevato sopra di essa) quando **Strada rotta** è attiva, e flusso stellare coerente con la direzione della strada al centro del piano.
 - **Release `v2.1.13` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.13` (`v2.1.13`), rigenerato `dist/RustJoystick-v2.1.13-arm64.dmg`, committato, taggato `v2.1.13` e pubblicato su GitHub.
+- **Allineamento 3D piano/cupole/strada e ombreggiatura (`v2.1.14`)**:
+  - Strada rotta posizionata 15 metri sotto al piano con ombreggiatura 3D sui saliscendi e pendenza laterale limitata a `±3` metri.
+  - Pitch, roll e direzione Nord del blocco piano + cupole + fili cardinali + torretta + avversari calcolati dall'angolo tra i punti estremi del piano (`±62 m`) proiettati sulla strada.
+  - Separato il riferimento camera della **Sfera universo** (`universe_camera_bind_group`) affinché stelle e galassie restino fisse nello spazio mentre il mondo di gioco segue le ondulazioni 3D della strada.
+- **Release `v2.1.14` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.14` (`v2.1.14`), rigenerato `dist/RustJoystick-v2.1.14-arm64.dmg`, committato, taggato `v2.1.14` e pubblicato su GitHub.
