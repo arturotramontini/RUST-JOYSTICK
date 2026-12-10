@@ -1446,6 +1446,9 @@ impl App {
                 show_arrow: &mut self.show_arrow,
                 show_outer_dome: &mut self.show_outer_dome,
                 show_dome_breaches: &mut self.show_dome_breaches,
+                show_game_scores: &mut self.show_game_scores,
+                show_game_clock: &mut self.show_game_clock,
+                show_game_options_btn: &mut self.show_game_options_btn,
                 show_barrier_dome: &mut self.show_barrier_dome,
                 show_universe: &mut self.show_universe,
                 universe_twinkle: &mut self.universe_twinkle,
@@ -1537,35 +1540,39 @@ impl App {
                         .player
                         .lower_fire_upper_cannon_hit(self.player_enabled[1])
                         .is_some();
-                draw_game_scores_overlay(
-                    ctx,
-                    self.player_enabled,
-                    self.player_auto,
-                    self.player_devices,
-                    self.player_scores,
-                    self.player_kills,
-                    self.player_shots_fired,
-                    self.player_misses,
-                    locked_idx,
-                    lower_fire_blocked,
-                    self.enemies_barrier_destroyed,
-                    self.enemies_retreated,
-                    self.match_phase,
-                    self.continuous_mode,
-                    self.match_ended_by_timeout,
-                    self.paused,
-                    self.match_time_left,
-                    self.match_elapsed_secs,
-                    self.match_total_enemies,
-                    enemies_remaining,
-                    self.match_end_enemies_remaining,
-                    self.enemies.iter().filter(|e| e.is_inside_dome()).count(),
-                );
+                if self.show_game_scores {
+                    draw_game_scores_overlay(
+                        ctx,
+                        self.player_enabled,
+                        self.player_auto,
+                        self.player_devices,
+                        self.player_scores,
+                        self.player_kills,
+                        self.player_shots_fired,
+                        self.player_misses,
+                        locked_idx,
+                        lower_fire_blocked,
+                        self.enemies_barrier_destroyed,
+                        self.enemies_retreated,
+                        self.match_phase,
+                        self.continuous_mode,
+                        self.match_ended_by_timeout,
+                        self.paused,
+                        self.match_time_left,
+                        self.match_elapsed_secs,
+                        self.match_total_enemies,
+                        enemies_remaining,
+                        self.match_end_enemies_remaining,
+                        self.enemies.iter().filter(|e| e.is_inside_dome()).count(),
+                    );
+                }
                 if draw_game_clock_overlay(
                     ctx,
                     &self.app_start_label,
                     self.app_start_instant.elapsed().as_secs(),
                     self.hud_on_top,
+                    self.show_game_clock,
+                    self.show_game_options_btn,
                 ) {
                     toggle_hud_clicked = true;
                 }

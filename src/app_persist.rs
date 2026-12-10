@@ -82,6 +82,9 @@ impl App {
 
         self.show_outer_dome = saved.show_outer_dome;
         self.show_dome_breaches = saved.show_dome_breaches;
+        self.show_game_scores = saved.show_game_scores;
+        self.show_game_clock = saved.show_game_clock;
+        self.show_game_options_btn = saved.show_game_options_btn;
         self.show_barrier_dome = saved.show_barrier_dome;
         self.show_universe = saved.show_universe;
         self.universe_twinkle = saved.universe_twinkle;
@@ -420,6 +423,9 @@ impl App {
             p2_multishot: self.player_multishot[1].min(100),
             show_outer_dome: self.show_outer_dome,
             show_dome_breaches: self.show_dome_breaches,
+            show_game_scores: self.show_game_scores,
+            show_game_clock: self.show_game_clock,
+            show_game_options_btn: self.show_game_options_btn,
             show_barrier_dome: self.show_barrier_dome,
             show_outer_wire: self.show_outer_wire,
             show_barrier_wire: self.show_barrier_wire,

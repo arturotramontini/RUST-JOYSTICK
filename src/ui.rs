@@ -97,6 +97,9 @@ pub struct UiStateMut<'a> {
     pub show_arrow: &'a mut bool,
     pub show_outer_dome: &'a mut bool,
     pub show_dome_breaches: &'a mut bool,
+    pub show_game_scores: &'a mut bool,
+    pub show_game_clock: &'a mut bool,
+    pub show_game_options_btn: &'a mut bool,
     pub show_barrier_dome: &'a mut bool,
     pub show_universe: &'a mut bool,
     pub universe_twinkle: &'a mut bool,
@@ -1071,6 +1074,44 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     .on_hover_text(
                         "Mostra lo squarcio luminoso con alone sulla cupola esterna quando un avversario la attraversa.",
                     );
+                ui.add_space(4.0);
+                egui::Frame::group(ui.style())
+                    .fill(hud_group_fill())
+                    .show(ui, |ui| {
+                        egui::CollapsingHeader::new(
+                            egui::RichText::new("Gioco senza distrazioni")
+                                .strong()
+                                .color(egui::Color32::from_rgb(165, 225, 255)),
+                        )
+                        .id_salt("distraction_free_box")
+                        .default_open(false)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                if ui.button("Nascondi tutto").clicked() {
+                                    *state.show_game_scores = false;
+                                    *state.show_minimap = false;
+                                    *state.show_game_clock = false;
+                                    *state.show_game_options_btn = false;
+                                }
+                                if ui.button("Mostra tutto").clicked() {
+                                    *state.show_game_scores = true;
+                                    *state.show_minimap = true;
+                                    *state.show_game_clock = true;
+                                    *state.show_game_options_btn = true;
+                                }
+                            });
+                            ui.checkbox(
+                                state.show_game_scores,
+                                "Punteggi e stato partita",
+                            );
+                            ui.checkbox(state.show_minimap, "Minimappa / Radar");
+                            ui.checkbox(state.show_game_clock, "Orologio / Timer sessione");
+                            ui.checkbox(
+                                state.show_game_options_btn,
+                                "Pulsante Opzioni (HUD)",
+                            );
+                        });
+                    });
                 ui.horizontal(|ui| {
                     ui.checkbox(state.show_universe, "Sfera universo");
                     ui.add_enabled(
@@ -3147,46 +3188,62 @@ pub fn draw_game_clock_overlay(
     app_start_label: &str,
     session_elapsed_secs: u64,
     hud_on_top: bool,
+    show_clock: bool,
+    show_options_btn: bool,
 ) -> bool {
     let hh = session_elapsed_secs / 3600;
     let mm = (session_elapsed_secs % 3600) / 60;
     let ss = session_elapsed_secs % 60;
 
-    let clock_resp = egui::Area::new(egui::Id::new("game_clock_overlay"))
-        .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(14.0, -14.0))
-        .interactable(false)
-        .show(ctx, |ui| {
-            egui::Frame::NONE
-                .fill(egui::Color32::from_rgba_unmultiplied(10, 14, 22, 165))
-                .stroke(egui::Stroke::new(
-                    1.0_f32,
-                    egui::Color32::from_rgba_unmultiplied(95, 115, 145, 150),
-                ))
-                .corner_radius(6.0)
-                .inner_margin(egui::Margin::symmetric(10, 6))
-                .show(ui, |ui| {
-                    ui.label(
-                        egui::RichText::new(format!("Avvio: {}", app_start_label))
-                            .size(11.5)
-                            .color(egui::Color32::from_rgb(175, 190, 210)),
-                    );
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "In gioco da: {:02}:{:02}:{:02}",
-                            hh, mm, ss
-                        ))
-                        .strong()
-                        .size(13.0)
-                        .color(egui::Color32::from_rgb(225, 238, 255)),
-                    );
-                });
-        });
+    let clock_rect = if show_clock {
+        let clock_resp = egui::Area::new(egui::Id::new("game_clock_overlay"))
+            .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(14.0, -14.0))
+            .interactable(false)
+            .show(ctx, |ui| {
+                egui::Frame::NONE
+                    .fill(egui::Color32::from_rgba_unmultiplied(10, 14, 22, 165))
+                    .stroke(egui::Stroke::new(
+                        1.0_f32,
+                        egui::Color32::from_rgba_unmultiplied(95, 115, 145, 150),
+                    ))
+                    .corner_radius(6.0)
+                    .inner_margin(egui::Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new(format!("Avvio: {}", app_start_label))
+                                .size(11.5)
+                                .color(egui::Color32::from_rgb(175, 190, 210)),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "In gioco da: {:02}:{:02}:{:02}",
+                                hh, mm, ss
+                            ))
+                            .strong()
+                            .size(13.0)
+                            .color(egui::Color32::from_rgb(225, 238, 255)),
+                        );
+                    });
+            });
+        Some(clock_resp.response.rect)
+    } else {
+        None
+    };
 
-    let clock_rect = clock_resp.response.rect;
     let mut toggle_clicked = false;
+    if !show_options_btn {
+        return false;
+    }
 
-    egui::Area::new(egui::Id::new("game_options_toggle_overlay"))
-        .fixed_pos(egui::pos2(clock_rect.right() + 8.0, clock_rect.top()))
+    let options_area = if let Some(rect) = clock_rect {
+        egui::Area::new(egui::Id::new("game_options_toggle_overlay"))
+            .fixed_pos(egui::pos2(rect.right() + 8.0, rect.top()))
+    } else {
+        egui::Area::new(egui::Id::new("game_options_toggle_overlay"))
+            .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(14.0, -14.0))
+    };
+
+    options_area
         .interactable(true)
         .show(ctx, |ui| {
             let (fill_col, stroke_col, title_col, sub_text) = if hud_on_top {
@@ -3205,7 +3262,7 @@ pub fn draw_game_clock_overlay(
                 )
             };
 
-            let btn_h = clock_rect.height().max(40.0);
+            let btn_h = clock_rect.map_or(40.0, |r| r.height()).max(40.0);
             let btn = egui::Button::new(
                 egui::RichText::new(format!("Opzioni\n{sub_text}"))
                     .size(11.5)

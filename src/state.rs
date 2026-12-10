@@ -705,6 +705,12 @@ pub struct SavedState {
     #[serde(default = "default_true")]
     pub show_dome_breaches: bool,
     #[serde(default = "default_true")]
+    pub show_game_scores: bool,
+    #[serde(default = "default_true")]
+    pub show_game_clock: bool,
+    #[serde(default = "default_true")]
+    pub show_game_options_btn: bool,
+    #[serde(default = "default_true")]
     pub show_barrier_dome: bool,
     #[serde(default = "default_true")]
     pub show_outer_wire: bool,
@@ -850,6 +856,9 @@ impl SavedState {
             p2_multishot: 0,
             show_outer_dome: false,
             show_dome_breaches: true,
+            show_game_scores: true,
+            show_game_clock: true,
+            show_game_options_btn: true,
             show_barrier_dome: false,
             show_outer_wire: false,
             show_barrier_wire: true,
