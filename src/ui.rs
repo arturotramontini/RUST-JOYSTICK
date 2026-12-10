@@ -34,6 +34,7 @@ pub struct UiActions {
     pub stop_match_clicked: bool,
     pub toggle_pause_clicked: bool,
     pub change_universe_clicked: bool,
+    pub new_interstellar_dest_clicked: bool,
     pub regenerate_spawn_origins_clicked: bool,
     pub test_shot_sound: Option<EnemyKind>,
     pub test_barrier_sound: bool,
@@ -1142,6 +1143,9 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                 .fixed_decimals(0)
                                 .suffix("%"),
                         );
+                        if ui.button("Nuova meta").clicked() {
+                            actions.new_interstellar_dest_clicked = true;
+                        }
                     });
                 });
                 if *state.interstellar_travel {

@@ -1173,10 +1173,9 @@ impl App {
             let base_speed = 6.0 + speed_norm * 240.0;
             let base_streak = 0.45 + speed_norm * 28.0;
 
-            // Meta della rotta interstellare che si muove lentamente e dolcemente senza scatti
-            let yaw_d = (elapsed * 0.043).sin() * 0.75 + (elapsed * 0.019 + 1.3).cos() * 0.50;
-            let pitch_d =
-                (elapsed * 0.031 + 0.7).sin() * 0.26 + (elapsed * 0.013 + 2.1).cos() * 0.14 + 0.10;
+            // Meta della rotta interstellare fissa (cambiabile a caso con il pulsante "Nuova meta")
+            let yaw_d = self.interstellar_dest_yaw;
+            let pitch_d = self.interstellar_dest_pitch;
             let dest_dir = Vec3::new(
                 pitch_d.cos() * yaw_d.sin(),
                 pitch_d.sin(),
@@ -1191,8 +1190,50 @@ impl App {
             let dest_right = dest_dir.cross(up_ref).normalize_or_zero();
             let dest_up = dest_right.cross(dest_dir).normalize_or_zero();
 
-            // Alone medio/piccolo, abbastanza trasparente, nella posizione della meta
-            let dest_pos = dest_dir * 420.0;
+            // Strada rotta con sinuosità 3D dinamica nel tempo
+            let dest_pos = dest_dir * 260.0;
+            let p_start = -dest_dir * 72.0 + Vec3::new(0.0, -0.5, 0.0);
+            let road_point = |t: f32| -> Vec3 {
+                let env = (t * std::f32::consts::PI).sin();
+                let bend_h = (t * std::f32::consts::PI * 1.45 + elapsed * 0.34).sin() * 48.0 * env
+                    + (t * std::f32::consts::PI * 2.30 - elapsed * 0.21).cos() * 16.0 * env;
+                let bend_v = (t * std::f32::consts::PI * 0.85 - elapsed * 0.16).cos() * 11.0 * env
+                    + (t * std::f32::consts::PI * 1.15 + elapsed * 0.11).sin() * 4.5 * env;
+                p_start.lerp(dest_pos, t) + dest_right * bend_h + dest_up * bend_v
+            };
+
+            let t_center = 72.0 / (72.0 + 260.0);
+            let road_forward = (road_point(t_center + 0.02) - road_point(t_center - 0.02))
+                .normalize_or_zero();
+            let flow_up_ref = if road_forward.y.abs() > 0.92 {
+                Vec3::Z
+            } else {
+                Vec3::Y
+            };
+            let flow_right = road_forward.cross(flow_up_ref).normalize_or_zero();
+            let flow_up = flow_right.cross(road_forward).normalize_or_zero();
+
+            if self.interstellar_road {
+                let plane_rot = glam::Mat3::from_cols(flow_right, flow_up, -road_forward);
+                let mut g_verts = crate::geometry::build_ground_plane(62.0, 24.8);
+                for v in &mut g_verts {
+                    let p = (plane_rot * Vec3::from_array(v.world_pos)) + flow_up * 1.5;
+                    v.world_pos = p.to_array();
+                }
+                gpu.queue.write_buffer(
+                    &gpu.ground_vertex_buffer,
+                    0,
+                    bytemuck::cast_slice(&g_verts),
+                );
+            } else {
+                let g_verts = crate::geometry::build_ground_plane(62.0, 24.8);
+                gpu.queue.write_buffer(
+                    &gpu.ground_vertex_buffer,
+                    0,
+                    bytemuck::cast_slice(&g_verts),
+                );
+            }
+
             if self.interstellar_road {
                 let road_col = {
                     let s = self.interstellar_road_color.trim().trim_start_matches('#');
@@ -1218,14 +1259,10 @@ impl App {
                 };
                 let road_edge_col = [road_col[0], road_col[1], road_col[2], 0.0];
                 const ROAD_SEGS: usize = 36;
-                let p_start = -dest_dir * 72.0 + Vec3::new(0.0, -0.5, 0.0);
                 let mut prev_pts: Option<[Vec3; 4]> = None;
                 for s in 0..=ROAD_SEGS {
                     let t = s as f32 / ROAD_SEGS as f32;
-                    let env = (t * std::f32::consts::PI).sin();
-                    let bend_h = ((t * std::f32::consts::PI * 1.35 + elapsed * 0.11).sin()) * 42.0 * env;
-                    let bend_v = ((t * std::f32::consts::PI * 1.10 - elapsed * 0.07).cos()) * 14.0 * env;
-                    let center = p_start.lerp(dest_pos, t) + dest_right * bend_h + dest_up * bend_v;
+                    let center = road_point(t);
                     let half_w = 6.3 + 61.7 * (1.0 - t).powf(1.15);
                     let feather = half_w * 0.45;
                     let pts = [
@@ -1275,7 +1312,7 @@ impl App {
                     prev_pts = Some(pts);
                 }
             }
-            let halo_r = 15.0_f32;
+            let halo_r = 7.5_f32;
             const HALO_SEGS: usize = 24;
             let halo_center_col = [0.62, 0.88, 1.0, 0.20];
             let halo_rim_col = [0.35, 0.72, 1.0, 0.0];
@@ -1328,9 +1365,9 @@ impl App {
                 let streak_len = base_streak * speed_factor;
                 let z_tail = z_head + streak_len;
 
-                let base_xy = dest_right * lx + dest_up * ly + Vec3::Y * 25.0;
-                let p_head = base_xy + dest_dir * z_head;
-                let p_tail = base_xy + dest_dir * z_tail;
+                let base_xy = flow_right * lx + flow_up * ly + Vec3::Y * 25.0;
+                let p_head = base_xy + road_forward * z_head;
+                let p_tail = base_xy + road_forward * z_tail;
 
                 let fade = (1.0 - (z_head.abs() / Z_HALF).powi(2)).clamp(0.15, 1.0);
                 let head_col = [0.85, 0.95, 1.0, 0.88 * fade];
@@ -1344,6 +1381,13 @@ impl App {
                     color: tail_col,
                 });
             }
+        } else {
+            let g_verts = crate::geometry::build_ground_plane(62.0, 24.8);
+            gpu.queue.write_buffer(
+                &gpu.ground_vertex_buffer,
+                0,
+                bytemuck::cast_slice(&g_verts),
+            );
         }
 
         outline_verts.truncate(MAX_OUTLINE_VERTICES);
@@ -2437,6 +2481,11 @@ impl App {
                 aspect,
             );
             self.enemy_options.use_spawn_origins = true;
+        }
+        if ui_actions.new_interstellar_dest_clicked {
+            self.interstellar_dest_yaw =
+                self.rng.range_f32(-std::f32::consts::PI, std::f32::consts::PI);
+            self.interstellar_dest_pitch = self.rng.range_f32(0.04, 0.38);
         }
         if ui_actions.change_universe_clicked {
             self.universe_stars = generate_universe_stars(&mut self.rng, UNIVERSE_STAR_COUNT);

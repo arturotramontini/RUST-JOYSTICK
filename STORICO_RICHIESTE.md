@@ -251,3 +251,8 @@ Elenco puntato delle richieste e modifiche implementate in questo progetto:
   - Spostata la partenza della strada rotta poco dietro il piano (`-dest_dir * 72.0`), così il piano risulta visibilmente contenuto nella strada.
   - Sostituito il generatore delle scie stellari con un bit-mixer Murmur3/SplitMix32 per eliminare i raggruppamenti geometrici lineari.
 - **Release `v2.1.12` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.12` (`v2.1.12`), rigenerato `dist/RustJoystick-v2.1.12-arm64.dmg`, committato, taggato `v2.1.12` e pubblicato su GitHub.
+- **Varianti Rotta interstellare e piano inclinato (`v2.1.13`)**:
+  - Meta della rotta interstellare fissa con pulsante **"Nuova meta"** per estrarre una nuova destinazione casuale sempre visibile allo zoom minimo e con alone dimezzato (`r = 7.5`).
+  - Sinuosità 3D dinamica della strada con ondulazioni verticali dolci e ampie.
+  - Piano terreno inclinato in 3D parallelamente alla strada (sollevato sopra di essa) quando **Strada rotta** è attiva, e flusso stellare coerente con la direzione della strada al centro del piano.
+- **Release `v2.1.13` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.13` (`v2.1.13`), rigenerato `dist/RustJoystick-v2.1.13-arm64.dmg`, committato, taggato `v2.1.13` e pubblicato su GitHub.

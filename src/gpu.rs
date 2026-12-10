@@ -943,7 +943,7 @@ impl GpuState {
         let ground_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("ground_vb"),
             contents: bytemuck::cast_slice(&ground_verts),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
 
         let ground_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
