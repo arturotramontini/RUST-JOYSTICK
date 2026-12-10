@@ -247,3 +247,7 @@ Elenco puntato delle richieste e modifiche implementate in questo progetto:
 - **Strada rotta interstellare (`v2.1.11`)**:
   - Aggiunta opzione on/off **Strada rotta** sotto *Rotta interstellare* con modalità **Piena** o **Solo bordi**, campo colore `#RRGGBBAA` (default `#383C4233`, grigio scuro al 20% di opacità), bordi sfumati non netti, tracciato curvo verso la meta e larghezza iniziale superiore al piano.
 - **Release `v2.1.11` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.11` (`v2.1.11`), rigenerato `dist/RustJoystick-v2.1.11-arm64.dmg`, committato, taggato `v2.1.11` e pubblicato su GitHub.
+- **Rifiniture Rotta interstellare (`v2.1.12`)**:
+  - Spostata la partenza della strada rotta poco dietro il piano (`-dest_dir * 72.0`), così il piano risulta visibilmente contenuto nella strada.
+  - Sostituito il generatore delle scie stellari con un bit-mixer Murmur3/SplitMix32 per eliminare i raggruppamenti geometrici lineari.
+- **Release `v2.1.12` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.12` (`v2.1.12`), rigenerato `dist/RustJoystick-v2.1.12-arm64.dmg`, committato, taggato `v2.1.12` e pubblicato su GitHub.

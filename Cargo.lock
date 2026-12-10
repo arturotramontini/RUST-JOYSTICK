@@ -2103,7 +2103,7 @@ dependencies = [
 
 [[package]]
 name = "rust-joystick"
-version = "2.1.11"
+version = "2.1.12"
 dependencies = [
  "bytemuck",
  "dualsense-mac",

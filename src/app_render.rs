@@ -1218,7 +1218,7 @@ impl App {
                 };
                 let road_edge_col = [road_col[0], road_col[1], road_col[2], 0.0];
                 const ROAD_SEGS: usize = 36;
-                let p_start = Vec3::new(0.0, -0.5, 0.0);
+                let p_start = -dest_dir * 72.0 + Vec3::new(0.0, -0.5, 0.0);
                 let mut prev_pts: Option<[Vec3; 4]> = None;
                 for s in 0..=ROAD_SEGS {
                     let t = s as f32 / ROAD_SEGS as f32;
@@ -1301,15 +1301,21 @@ impl App {
             const STAR_COUNT: usize = 220;
             const Z_SPAN: f32 = 960.0;
             const Z_HALF: f32 = 480.0;
+            let mix = |mut x: u32| -> f32 {
+                x = x.wrapping_mul(0x9E37_79B9);
+                x ^= x >> 16;
+                x = x.wrapping_mul(0x85EB_CA6B);
+                x ^= x >> 13;
+                x = x.wrapping_mul(0xC2B2_AE35);
+                x ^= x >> 16;
+                x as f32 / u32::MAX as f32
+            };
             for i in 0..STAR_COUNT {
-                let h1 = ((i as u32).wrapping_mul(747796405).wrapping_add(2891336453)) as f32
-                    / u32::MAX as f32;
-                let h2 = ((i as u32).wrapping_mul(277803737).wrapping_add(1442695041)) as f32
-                    / u32::MAX as f32;
-                let h3 = ((i as u32).wrapping_mul(1597334677).wrapping_add(3812015801)) as f32
-                    / u32::MAX as f32;
-                let h4 = ((i as u32).wrapping_mul(3242174889).wrapping_add(1013904223)) as f32
-                    / u32::MAX as f32;
+                let idx = i as u32;
+                let h1 = mix(idx ^ 0x1357_9BDF);
+                let h2 = mix(idx ^ 0x2468_ACE0);
+                let h3 = mix(idx ^ 0x369C_F147);
+                let h4 = mix(idx ^ 0x48C0_E25A);
 
                 let angle = h1 * std::f32::consts::TAU;
                 let radial = 65.0 + h2.sqrt() * 340.0;
