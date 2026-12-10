@@ -103,6 +103,9 @@ pub struct UiStateMut<'a> {
     pub show_game_options_btn: &'a mut bool,
     pub interstellar_travel: &'a mut bool,
     pub interstellar_speed: &'a mut f32,
+    pub interstellar_road: &'a mut bool,
+    pub interstellar_road_filled: &'a mut bool,
+    pub interstellar_road_color: &'a mut String,
     pub show_barrier_dome: &'a mut bool,
     pub show_universe: &'a mut bool,
     pub universe_twinkle: &'a mut bool,
@@ -1141,6 +1144,22 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         );
                     });
                 });
+                if *state.interstellar_travel {
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.checkbox(state.interstellar_road, "Strada rotta");
+                        ui.add_enabled_ui(*state.interstellar_road, |ui| {
+                            ui.checkbox(state.interstellar_road_filled, "Piena")
+                                .on_hover_text("Se attivo, disegna la strada piena con bordi sfumati; altrimenti solo i bordi.");
+                            ui.label("Col:");
+                            ui.add(
+                                egui::TextEdit::singleline(state.interstellar_road_color)
+                                    .desired_width(78.0)
+                                    .hint_text("#383C4233"),
+                            );
+                        });
+                    });
+                }
                 ui.horizontal(|ui| {
                     ui.add_enabled(
                         *state.show_outer_dome,

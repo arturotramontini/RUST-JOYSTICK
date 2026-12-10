@@ -244,3 +244,6 @@ Elenco puntato delle richieste e modifiche implementate in questo progetto:
   - Aggiunta opzione **Pausa** per la rotazione continua azimut.
   - Aggiunta opzione on/off **Cerchi pre-allarme / allarme** per mostrare/nascondere le circonferenze gialle e rossa attorno alla torretta (3D e minimappa).
 - **Release `v2.1.10` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.10` (`v2.1.10`), rigenerato `dist/RustJoystick-v2.1.10-arm64.dmg`, committato, taggato `v2.1.10` e pubblicato su GitHub.
+- **Strada rotta interstellare (`v2.1.11`)**:
+  - Aggiunta opzione on/off **Strada rotta** sotto *Rotta interstellare* con modalità **Piena** o **Solo bordi**, campo colore `#RRGGBBAA` (default `#383C4233`, grigio scuro al 20% di opacità), bordi sfumati non netti, tracciato curvo verso la meta e larghezza iniziale superiore al piano.
+- **Release `v2.1.11` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.11` (`v2.1.11`), rigenerato `dist/RustJoystick-v2.1.11-arm64.dmg`, committato, taggato `v2.1.11` e pubblicato su GitHub.

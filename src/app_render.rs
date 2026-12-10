@@ -1193,6 +1193,88 @@ impl App {
 
             // Alone medio/piccolo, abbastanza trasparente, nella posizione della meta
             let dest_pos = dest_dir * 420.0;
+            if self.interstellar_road {
+                let road_col = {
+                    let s = self.interstellar_road_color.trim().trim_start_matches('#');
+                    if s.len() == 8 {
+                        if let (Ok(r), Ok(g), Ok(b), Ok(a)) = (
+                            u8::from_str_radix(&s[0..2], 16),
+                            u8::from_str_radix(&s[2..4], 16),
+                            u8::from_str_radix(&s[4..6], 16),
+                            u8::from_str_radix(&s[6..8], 16),
+                        ) {
+                            [
+                                r as f32 / 255.0,
+                                g as f32 / 255.0,
+                                b as f32 / 255.0,
+                                a as f32 / 255.0,
+                            ]
+                        } else {
+                            [0.22, 0.24, 0.26, 0.20]
+                        }
+                    } else {
+                        [0.22, 0.24, 0.26, 0.20]
+                    }
+                };
+                let road_edge_col = [road_col[0], road_col[1], road_col[2], 0.0];
+                const ROAD_SEGS: usize = 36;
+                let p_start = Vec3::new(0.0, -0.5, 0.0);
+                let mut prev_pts: Option<[Vec3; 4]> = None;
+                for s in 0..=ROAD_SEGS {
+                    let t = s as f32 / ROAD_SEGS as f32;
+                    let env = (t * std::f32::consts::PI).sin();
+                    let bend_h = ((t * std::f32::consts::PI * 1.35 + elapsed * 0.11).sin()) * 42.0 * env;
+                    let bend_v = ((t * std::f32::consts::PI * 1.10 - elapsed * 0.07).cos()) * 14.0 * env;
+                    let center = p_start.lerp(dest_pos, t) + dest_right * bend_h + dest_up * bend_v;
+                    let half_w = 6.3 + 61.7 * (1.0 - t).powf(1.15);
+                    let feather = half_w * 0.45;
+                    let pts = [
+                        center - dest_right * (half_w + feather),
+                        center - dest_right * half_w,
+                        center + dest_right * half_w,
+                        center + dest_right * (half_w + feather),
+                    ];
+                    if let Some(p0) = prev_pts {
+                        let fade_far = (1.0 - t.powi(3) * 0.65).clamp(0.2, 1.0);
+                        let c_in = [road_col[0], road_col[1], road_col[2], road_col[3] * fade_far];
+                        if self.interstellar_road_filled {
+                            let push_quad = |verts: &mut Vec<LineVertex>,
+                                             a0: Vec3,
+                                             a1: Vec3,
+                                             b0: Vec3,
+                                             b1: Vec3,
+                                             ca: [f32; 4],
+                                             cb: [f32; 4]| {
+                                verts.push(LineVertex { world_pos: a0.to_array(), color: ca });
+                                verts.push(LineVertex { world_pos: a1.to_array(), color: ca });
+                                verts.push(LineVertex { world_pos: b1.to_array(), color: cb });
+                                verts.push(LineVertex { world_pos: a0.to_array(), color: ca });
+                                verts.push(LineVertex { world_pos: b1.to_array(), color: cb });
+                                verts.push(LineVertex { world_pos: b0.to_array(), color: cb });
+                            };
+                            push_quad(&mut hex_fill_verts, p0[0], pts[0], p0[1], pts[1], road_edge_col, c_in);
+                            push_quad(&mut hex_fill_verts, p0[1], pts[1], p0[2], pts[2], c_in, c_in);
+                            push_quad(&mut hex_fill_verts, p0[2], pts[2], p0[3], pts[3], c_in, road_edge_col);
+                        } else {
+                            let push_edge = |verts: &mut Vec<LineVertex>,
+                                             a0: Vec3,
+                                             a1: Vec3,
+                                             b0: Vec3,
+                                             b1: Vec3| {
+                                verts.push(LineVertex { world_pos: a0.to_array(), color: road_edge_col });
+                                verts.push(LineVertex { world_pos: a1.to_array(), color: road_edge_col });
+                                verts.push(LineVertex { world_pos: b1.to_array(), color: c_in });
+                                verts.push(LineVertex { world_pos: a0.to_array(), color: road_edge_col });
+                                verts.push(LineVertex { world_pos: b1.to_array(), color: c_in });
+                                verts.push(LineVertex { world_pos: b0.to_array(), color: c_in });
+                            };
+                            push_edge(&mut hex_fill_verts, p0[0], pts[0], p0[1], pts[1]);
+                            push_edge(&mut hex_fill_verts, p0[3], pts[3], p0[2], pts[2]);
+                        }
+                    }
+                    prev_pts = Some(pts);
+                }
+            }
             let halo_r = 15.0_f32;
             const HALO_SEGS: usize = 24;
             let halo_center_col = [0.62, 0.88, 1.0, 0.20];
@@ -1543,6 +1625,9 @@ impl App {
                 show_game_options_btn: &mut self.show_game_options_btn,
                 interstellar_travel: &mut self.interstellar_travel,
                 interstellar_speed: &mut self.interstellar_speed,
+                interstellar_road: &mut self.interstellar_road,
+                interstellar_road_filled: &mut self.interstellar_road_filled,
+                interstellar_road_color: &mut self.interstellar_road_color,
                 show_barrier_dome: &mut self.show_barrier_dome,
                 show_universe: &mut self.show_universe,
                 universe_twinkle: &mut self.universe_twinkle,

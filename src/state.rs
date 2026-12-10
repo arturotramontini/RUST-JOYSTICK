@@ -226,6 +226,10 @@ fn default_interstellar_speed() -> f32 {
     35.0
 }
 
+fn default_interstellar_road_color() -> String {
+    "#383C4233".to_string()
+}
+
 //--------------------------------------
 //
 //
@@ -720,6 +724,12 @@ pub struct SavedState {
     pub interstellar_travel: bool,
     #[serde(default = "default_interstellar_speed")]
     pub interstellar_speed: f32,
+    #[serde(default)]
+    pub interstellar_road: bool,
+    #[serde(default = "default_true")]
+    pub interstellar_road_filled: bool,
+    #[serde(default = "default_interstellar_road_color")]
+    pub interstellar_road_color: String,
     #[serde(default = "default_true")]
     pub show_barrier_dome: bool,
     #[serde(default = "default_true")]
@@ -872,6 +882,9 @@ impl SavedState {
             show_game_options_btn: true,
             interstellar_travel: false,
             interstellar_speed: default_interstellar_speed(),
+            interstellar_road: false,
+            interstellar_road_filled: true,
+            interstellar_road_color: default_interstellar_road_color(),
             show_barrier_dome: false,
             show_outer_wire: false,
             show_barrier_wire: true,

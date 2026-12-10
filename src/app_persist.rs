@@ -88,6 +88,9 @@ impl App {
         self.show_game_options_btn = saved.show_game_options_btn;
         self.interstellar_travel = saved.interstellar_travel;
         self.interstellar_speed = saved.interstellar_speed.clamp(0.0, 100.0);
+        self.interstellar_road = saved.interstellar_road;
+        self.interstellar_road_filled = saved.interstellar_road_filled;
+        self.interstellar_road_color = saved.interstellar_road_color.clone();
         self.show_barrier_dome = saved.show_barrier_dome;
         self.show_universe = saved.show_universe;
         self.universe_twinkle = saved.universe_twinkle;
@@ -432,6 +435,9 @@ impl App {
             show_game_options_btn: self.show_game_options_btn,
             interstellar_travel: self.interstellar_travel,
             interstellar_speed: self.interstellar_speed,
+            interstellar_road: self.interstellar_road,
+            interstellar_road_filled: self.interstellar_road_filled,
+            interstellar_road_color: self.interstellar_road_color.clone(),
             show_barrier_dome: self.show_barrier_dome,
             show_outer_wire: self.show_outer_wire,
             show_barrier_wire: self.show_barrier_wire,
