@@ -2748,8 +2748,19 @@ impl Enemy {
         (right, up, forward)
     }
 
-    /// Aggiorna l'accensione intermittente dei reattori posteriori (solo per i Caccia).
+    /// Aggiorna i reattori posteriori del Caccia e lo scarico continuo degli ugelli della Corazzata.
     pub fn update_thruster(&mut self, dt: f32, enemy_speed_mult: f32, rng: &mut SimpleRng) {
+        if self.kind == EnemyKind::Heavy {
+            let dt = dt.clamp(0.0, 0.1);
+            self.thruster_phase = (self.thruster_phase + dt * 18.0) % std::f32::consts::TAU;
+            let speed_factor =
+                (self.vel.length() / (self.speed * enemy_speed_mult).max(0.05)).clamp(0.0, 1.0);
+            let target = 0.52 + speed_factor * 0.18;
+            let k = 1.0 - (-3.5 * dt).exp();
+            self.thruster_intensity += (target - self.thruster_intensity) * k;
+            self.thruster_on = true;
+            return;
+        }
         if self.kind != EnemyKind::Striker {
             self.thruster_on = false;
             self.thruster_intensity = 0.0;

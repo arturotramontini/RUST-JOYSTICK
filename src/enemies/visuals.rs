@@ -196,6 +196,59 @@ pub fn append_striker_thrusters(
     }
 }
 
+/// Aggiunge lo scarico dei sei ugelli posteriori della Corazzata, anche per la variante MH.
+pub fn append_heavy_thrusters(
+    enemies: &[Enemy],
+    opts: &EnemyOptions,
+    fill_verts: &mut Vec<LineVertex>,
+) {
+    for enemy in enemies {
+        if enemy.kind != EnemyKind::Heavy || enemy.thruster_intensity <= 0.02 {
+            continue;
+        }
+        if !opts.show_outside_dome && !enemy.is_inside_dome() {
+            continue;
+        }
+
+        let (right, up, forward) = enemy.local_basis();
+        let back = -forward;
+        let intensity = enemy.thruster_intensity.clamp(0.0, 1.0);
+        let flicker = 0.91 + 0.09 * enemy.thruster_phase.sin();
+        let (scale, nozzle_z, nozzle_radius, base_len) = if opts.use_heavy_mesh {
+            let scale = enemy.radius * opts.heavy_mesh_scale.clamp(0.25, 3.0);
+            (
+                scale,
+                if opts.heavy_mesh_mh { 2.16 } else { 1.99 },
+                if opts.heavy_mesh_mh { 0.105 } else { 0.095 },
+                if opts.heavy_mesh_mh { 1.22 } else { 1.12 },
+            )
+        } else {
+            (enemy.radius, 0.85, 0.16, 1.45)
+        };
+        let nozzle_layout = [
+            (-0.46_f32, 0.0_f32),
+            (-0.20, 0.30),
+            (0.20, 0.30),
+            (-0.20, -0.30),
+            (0.20, -0.30),
+            (0.46, 0.0),
+        ];
+        for (x, y) in nozzle_layout {
+            let nozzle_pos = enemy.pos + (right * x + up * y + back * nozzle_z) * scale;
+            append_single_thruster_plume(
+                nozzle_pos,
+                right,
+                up,
+                back,
+                nozzle_radius * scale,
+                base_len * scale * (0.72 + 0.38 * intensity) * flicker,
+                intensity,
+                fill_verts,
+            );
+        }
+    }
+}
+
 /// Disegna un piccolo bagliore/puntino luminoso per gli avversari lontani nello spazio profondo
 /// (`dist > 125 m` dalla camera), così risultano chiaramente visibili in arrivo da ~500..920 m
 /// e sfumano dolcemente man mano che la mesh 3D diventa ben leggibile vicino alla cupola.

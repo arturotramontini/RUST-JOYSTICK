@@ -18,5 +18,5 @@ pub use toxic_trails::{
 pub use ui::draw_enemies_panel;
 pub use visuals::{
     append_distant_enemy_glints, append_enemy_turret_lines, append_spawn_origin_markers,
-    append_striker_thrusters, HeavyTrailsState, MAX_ENEMY_LINE_VERTICES,
+    append_heavy_thrusters, append_striker_thrusters, HeavyTrailsState, MAX_ENEMY_LINE_VERTICES,
 };
