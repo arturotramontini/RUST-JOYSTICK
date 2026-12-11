@@ -1010,6 +1010,7 @@ impl App {
         self.heavy_trails
             .append_geometry(&self.enemy_options, &mut toxic_line_verts);
         append_striker_thrusters(&self.enemies, &self.enemy_options, &mut toxic_fill_verts);
+        append_heavy_thrusters(&self.enemies, &self.enemy_options, &mut toxic_fill_verts);
         if self.enemy_options.show_outside_dome {
             append_distant_enemy_glints(&self.enemies, eye, &mut toxic_fill_verts);
         }

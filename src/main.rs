@@ -30,7 +30,8 @@ use winit::window::{Window, WindowId};
 use crate::audio::{AudioEngine, SoundEffect};
 use crate::enemies::{
     append_distant_enemy_glints, append_enemy_turret_lines, append_spawn_origin_markers,
-    append_striker_thrusters, enemy_front_nose_pos, heavy_holds_dome_slot, step_enemy_flight,
+    append_heavy_thrusters, append_striker_thrusters, enemy_front_nose_pos,
+    heavy_holds_dome_slot, step_enemy_flight,
     EnemyOptions, EnemyStepOutcome, HeavyTrailsState, StrikerTrailsState, ToxicTrailsState,
     MAX_ENEMY_LINE_VERTICES, MAX_TOXIC_FILL_VERTICES, MAX_TOXIC_LINE_VERTICES,
     TOXIC_CARRIER_BASE_COLOR, TOXIC_CARRIER_CAPTURED_COLOR, TOXIC_CARRIER_MINIMAP_RGB,

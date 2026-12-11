@@ -1153,12 +1153,15 @@ mod tests {
             }
         }
         assert!(saw_on, "Il Caccia dovrebbe accendere i reattori posteriori");
-        assert_eq!(heavy.thruster_intensity, 0.0, "Il Corazzato non deve accendere i reattori Caccia");
+        assert!(heavy.thruster_intensity > 0.0, "La Corazzata deve attivare lo scarico dei propri ugelli");
 
         let opts = EnemyOptions::default();
         let mut verts = Vec::new();
-        append_striker_thrusters(&[striker, heavy], &opts, &mut verts);
+        append_striker_thrusters(&[striker], &opts, &mut verts);
         assert!(!verts.is_empty(), "Le fiamme dei reattori del Caccia devono produrre geometria");
+        let mut heavy_verts = Vec::new();
+        crate::enemies::append_heavy_thrusters(&[heavy], &opts, &mut heavy_verts);
+        assert!(!heavy_verts.is_empty(), "Gli scarichi dei sei ugelli devono produrre geometria");
     }
 
     #[test]

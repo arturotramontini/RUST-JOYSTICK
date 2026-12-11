@@ -264,3 +264,5 @@ Elenco puntato delle richieste e modifiche implementate in questo progetto:
 - **Attribuzione Codex nei titoli finestra**: aggiunta la dicitura "versione sviluppata con aiuto di Codex" ai titoli di entrambe le finestre macOS (`src/main.rs`).
 - **Fallback generazione icona macOS**: se `iconutil` non riesce a convertire l'iconset, lo script `scripts/build_dmg.sh` crea `AppIcon.icns` dal PNG a 512 px con `sips`.
 - **Release `v2.1.15` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.15` (`v2.1.15`), rigenerato `dist/RustJoystick-v2.1.15-arm64.dmg`, committato, taggato `v2.1.15` e pubblicato su GitHub.
+- **Scarico ugelli per le Corazzate**: aggiunta una fiamma reattore multistrato dai sei ugelli posteriori, posizionata in base alla variante mesh normale/MH e animata con intensità e pulsazione (`src/enemies/visuals.rs`, `src/state.rs`).
+- **Release `v2.1.16` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.16` (`v2.1.16`), rigenerato `dist/RustJoystick-v2.1.16-arm64.dmg`, committato, taggato `v2.1.16` e pubblicato su GitHub.
