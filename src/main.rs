@@ -724,7 +724,10 @@ impl ApplicationHandler for App {
                 height: 760.0,
             });
             let hud_attrs = Window::default_attributes()
-                .with_title(format!("RUST-JOYSTICK {} — Controlli & Telemetria", APP_VERSION))
+                .with_title(format!(
+                    "RUST-JOYSTICK {} — Controlli & Telemetria — versione sviluppata con aiuto di Codex",
+                    APP_VERSION
+                ))
                 .with_transparent(true)
                 .with_inner_size(LogicalSize::new(
                     hud_rect.width.clamp(280.0, 4096.0),
@@ -748,7 +751,10 @@ impl ApplicationHandler for App {
                 height: 760.0,
             });
             let game_attrs = Window::default_attributes()
-                .with_title(format!("RUST-JOYSTICK {} — Area Gioco 3D (25 FPS)", APP_VERSION))
+                .with_title(format!(
+                    "RUST-JOYSTICK {} — Area Gioco 3D (25 FPS) — versione sviluppata con aiuto di Codex",
+                    APP_VERSION
+                ))
                 .with_inner_size(LogicalSize::new(
                     game_rect.width.clamp(320.0, 4096.0),
                     game_rect.height.clamp(240.0, 2560.0),

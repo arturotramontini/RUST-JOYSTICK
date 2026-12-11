@@ -174,7 +174,10 @@ rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "target/release/$BIN_NAME" "$APP_DIR/Contents/MacOS/$BIN_NAME"
 chmod +x "$APP_DIR/Contents/MacOS/$BIN_NAME"
-iconutil -c icns "$ICONSET_DIR" -o "$APP_DIR/Contents/Resources/AppIcon.icns"
+if ! iconutil -c icns "$ICONSET_DIR" -o "$APP_DIR/Contents/Resources/AppIcon.icns"; then
+    echo "iconutil non ha convertito l'iconset; uso il PNG 512x512 con sips."
+    sips -s format icns "$ICONSET_DIR/icon_512x512.png" --out "$APP_DIR/Contents/Resources/AppIcon.icns" >/dev/null
+fi
 rm -rf "$ICONSET_DIR"
 
 cat > "$APP_DIR/Contents/Info.plist" <<PLIST
