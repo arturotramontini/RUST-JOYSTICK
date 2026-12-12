@@ -89,6 +89,7 @@ impl App {
         self.interstellar_travel = saved.interstellar_travel;
         self.interstellar_speed = saved.interstellar_speed.clamp(0.0, 100.0);
         self.interstellar_road = saved.interstellar_road;
+        self.interstellar_route_markers = saved.interstellar_route_markers;
         self.interstellar_road_filled = saved.interstellar_road_filled;
         self.interstellar_road_color = saved.interstellar_road_color.clone();
         self.show_barrier_dome = saved.show_barrier_dome;
@@ -436,6 +437,7 @@ impl App {
             interstellar_travel: self.interstellar_travel,
             interstellar_speed: self.interstellar_speed,
             interstellar_road: self.interstellar_road,
+            interstellar_route_markers: self.interstellar_route_markers,
             interstellar_road_filled: self.interstellar_road_filled,
             interstellar_road_color: self.interstellar_road_color.clone(),
             show_barrier_dome: self.show_barrier_dome,

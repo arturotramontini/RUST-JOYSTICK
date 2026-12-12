@@ -105,6 +105,7 @@ pub struct UiStateMut<'a> {
     pub interstellar_travel: &'a mut bool,
     pub interstellar_speed: &'a mut f32,
     pub interstellar_road: &'a mut bool,
+    pub interstellar_route_markers: &'a mut bool,
     pub interstellar_road_filled: &'a mut bool,
     pub interstellar_road_color: &'a mut String,
     pub show_barrier_dome: &'a mut bool,
@@ -1151,6 +1152,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 if *state.interstellar_travel {
                     ui.horizontal(|ui| {
                         ui.add_space(12.0);
+                        ui.checkbox(state.interstellar_route_markers, "Strada e meta");
                         ui.checkbox(state.interstellar_road, "Strada rotta");
                         ui.add_enabled_ui(*state.interstellar_road, |ui| {
                             ui.checkbox(state.interstellar_road_filled, "Piena")

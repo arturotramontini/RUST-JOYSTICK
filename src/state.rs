@@ -727,6 +727,8 @@ pub struct SavedState {
     #[serde(default)]
     pub interstellar_road: bool,
     #[serde(default = "default_true")]
+    pub interstellar_route_markers: bool,
+    #[serde(default = "default_true")]
     pub interstellar_road_filled: bool,
     #[serde(default = "default_interstellar_road_color")]
     pub interstellar_road_color: String,
@@ -883,6 +885,7 @@ impl SavedState {
             interstellar_travel: false,
             interstellar_speed: default_interstellar_speed(),
             interstellar_road: false,
+            interstellar_route_markers: true,
             interstellar_road_filled: true,
             interstellar_road_color: default_interstellar_road_color(),
             show_barrier_dome: false,

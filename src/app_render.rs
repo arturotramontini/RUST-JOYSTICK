@@ -80,11 +80,11 @@ impl App {
         let route_p_start = -route_dest_dir * 72.0;
         let route_raw_curve = |t: f32| -> Vec3 {
             let env = (t * std::f32::consts::PI).sin();
-            let bend_h = ((t * std::f32::consts::PI * 1.35 + route_elapsed * 0.28).sin() * 24.0
-                + (t * std::f32::consts::PI * 2.15 - route_elapsed * 0.18).cos() * 9.0)
+            let bend_h = ((t * std::f32::consts::PI * 1.35 + route_elapsed * 0.28).sin() * 48.0
+                + (t * std::f32::consts::PI * 2.15 - route_elapsed * 0.18).cos() * 18.0)
                 * env;
-            let bend_v = (t * std::f32::consts::PI * 0.85 - route_elapsed * 0.16).cos() * 14.0 * env
-                + (t * std::f32::consts::PI * 1.15 + route_elapsed * 0.11).sin() * 5.5 * env;
+            let bend_v = (t * std::f32::consts::PI * 0.85 - route_elapsed * 0.16).cos() * 28.0 * env
+                + (t * std::f32::consts::PI * 1.15 + route_elapsed * 0.11).sin() * 11.0 * env;
             route_p_start.lerp(route_dest_pos, t)
                 + route_dest_right * bend_h
                 + route_dest_up * bend_v
@@ -125,7 +125,7 @@ impl App {
         let route_plane_rot =
             glam::Mat3::from_cols(route_plane_right, route_plane_up, -route_plane_fwd);
 
-        let road_plane_rot = if self.interstellar_travel && self.interstellar_road {
+        let road_plane_rot = if self.interstellar_travel {
             route_plane_rot
         } else {
             glam::Mat3::IDENTITY
@@ -1271,10 +1271,10 @@ impl App {
         if self.interstellar_travel {
             let elapsed = route_elapsed;
             let speed_norm = (self.interstellar_speed / 100.0).clamp(0.0, 1.0);
-            let base_speed = 6.0 + speed_norm * 240.0;
+            let base_speed = (6.0 + speed_norm * 240.0) * 2.0;
             let base_streak = 0.45 + speed_norm * 28.0;
 
-            if self.interstellar_road {
+            if self.interstellar_road && self.interstellar_route_markers {
                 let road_col = {
                     let s = self.interstellar_road_color.trim().trim_start_matches('#');
                     if s.len() == 8 {
@@ -1361,6 +1361,7 @@ impl App {
                     prev_pts = Some(pts);
                 }
             }
+            if self.interstellar_route_markers {
             let halo_r = 7.5_f32;
             const HALO_SEGS: usize = 24;
             let halo_center_col = [0.62, 0.88, 1.0, 0.20];
@@ -1388,6 +1389,7 @@ impl App {
                     color: halo_rim_col,
                 });
             }
+            }
 
             const STAR_COUNT: usize = 220;
             const Z_SPAN: f32 = 960.0;
@@ -1409,7 +1411,7 @@ impl App {
                 let h4 = mix(idx ^ 0x48C0_E25A);
 
                 let angle = h1 * std::f32::consts::TAU;
-                let radial = 65.0 + h2.sqrt() * 340.0;
+                let radial = (65.0 + h2.sqrt() * 340.0) / 3.0;
                 let lx = angle.cos() * radial;
                 let ly = angle.sin() * radial * 0.72;
                 let speed_factor = 0.65 + h3 * 0.85;
@@ -1424,8 +1426,14 @@ impl App {
                 let p_tail = road_inv_rot * (base_xy + route_plane_fwd * z_tail);
 
                 let fade = (1.0 - (z_head.abs() / Z_HALF).powi(2)).clamp(0.15, 1.0);
-                let head_col = [0.85, 0.95, 1.0, 0.88 * fade];
-                let tail_col = [0.35, 0.70, 1.0, 0.08 * fade];
+                let hue = h1 * std::f32::consts::TAU;
+                let color = [
+                    0.5 + 0.5 * hue.cos(),
+                    0.5 + 0.5 * (hue - std::f32::consts::TAU / 3.0).cos(),
+                    0.5 + 0.5 * (hue + std::f32::consts::TAU / 3.0).cos(),
+                ];
+                let head_col = [color[0], color[1], color[2], 0.5 * fade];
+                let tail_col = [color[0], color[1], color[2], 0.5 * fade];
                 outline_verts.push(LineVertex {
                     world_pos: p_head.to_array(),
                     color: head_col,
@@ -1723,6 +1731,7 @@ impl App {
                 interstellar_travel: &mut self.interstellar_travel,
                 interstellar_speed: &mut self.interstellar_speed,
                 interstellar_road: &mut self.interstellar_road,
+                interstellar_route_markers: &mut self.interstellar_route_markers,
                 interstellar_road_filled: &mut self.interstellar_road_filled,
                 interstellar_road_color: &mut self.interstellar_road_color,
                 show_barrier_dome: &mut self.show_barrier_dome,
