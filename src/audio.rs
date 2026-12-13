@@ -14,6 +14,7 @@ const BG_MUSIC_MP3: &[u8] = include_bytes!("../assets/audio/musica-gioco-1.mp3")
 pub enum SoundEffect {
     EnemyShotDown(EnemyKind),
     BarrierDisintegrate,
+    AsteroidImpact { intensity: f32 },
     LaserBurst { sound: ShotSound, owner: u8 },
 }
 
@@ -118,6 +119,7 @@ impl AudioEngine {
                 }
             }
             SoundEffect::BarrierDisintegrate => synth_barrier_disintegrate(seed),
+            SoundEffect::AsteroidImpact { intensity } => synth_asteroid_impact(seed, intensity),
             SoundEffect::LaserBurst { sound, owner } => match sound {
                 ShotSound::Laser => synth_laser_burst(seed, owner),
                 ShotSound::MachineGun => synth_machine_gun_burst(seed, owner),
@@ -129,6 +131,7 @@ impl AudioEngine {
         };
         let effect_gain = match effect {
             SoundEffect::BarrierDisintegrate => 2.0_f32,
+            SoundEffect::AsteroidImpact { intensity } => 1.15 + 0.55 * intensity.clamp(0.0, 1.0),
             _ => 1.0_f32,
         };
         let vol = (volume_pct / 100.0).clamp(0.0, 1.0) * effect_gain;
@@ -459,6 +462,49 @@ fn synth_barrier_disintegrate(seed: u32) -> Vec<f32> {
             + raw_n * (-t * 8.0).exp() * 0.28;
 
         let sample = ((zap + noise_layer) * attack * tail_fade).clamp(-0.95, 0.95);
+        out.push(sample);
+    }
+
+    out
+}
+
+fn synth_asteroid_impact(seed: u32, intensity: f32) -> Vec<f32> {
+    let intens = intensity.clamp(0.0, 1.0);
+    let duration_s = 0.72 + 0.36 * intens;
+    let count = (SAMPLE_RATE as f32 * duration_s) as usize;
+    let mut out = Vec::with_capacity(count);
+    let mut sub_phase = 0.0_f32;
+    let mut shield_phase = 0.0_f32;
+    let mut rng_state = (seed ^ 0x7A91_4D35).max(1);
+    let mut lp_rumble = 0.0_f32;
+    let mut hp_prev = 0.0_f32;
+
+    for i in 0..count {
+        let t = i as f32 / SAMPLE_RATE as f32;
+        let attack = (t / 0.004).min(1.0);
+        let tail_fade = ((duration_s - t) / 0.05).clamp(0.0, 1.0);
+
+        // Colpo profondo dell'impatto (sub-bass)
+        let sub_freq = 44.0 + (78.0 - 30.0 * intens) * (-t * 7.5).exp();
+        sub_phase += std::f32::consts::TAU * sub_freq / SAMPLE_RATE as f32;
+        let sub = sub_phase.sin() * (-t * (4.8 - 1.2 * intens)).exp() * 0.62;
+
+        // Esplosione rocciosa + detriti
+        let raw_n = next_noise(&mut rng_state);
+        lp_rumble += (raw_n - lp_rumble) * (0.09 + 0.06 * (-t * 4.0).exp());
+        let crackle = (raw_n - hp_prev) * 0.42;
+        hp_prev = raw_n;
+        let explosion = lp_rumble * (-t * (3.2 - 0.8 * intens)).exp() * 0.85
+            + crackle * (-t * 6.5).exp() * 0.35;
+
+        // Risonanza breve dello scudo della cupola esterna che resiste
+        let shield_freq = 260.0 + 420.0 * (-t * 8.0).exp();
+        shield_phase += std::f32::consts::TAU * shield_freq / SAMPLE_RATE as f32;
+        let shield_ring = (shield_phase.sin() + 0.3 * (shield_phase * 1.5).sin())
+            * (-t * 9.5).exp()
+            * 0.18;
+
+        let sample = ((sub + explosion + shield_ring) * attack * tail_fade).clamp(-0.95, 0.95);
         out.push(sample);
     }
 

@@ -2,6 +2,7 @@ mod app_persist;
 mod app_render;
 mod app_update;
 mod audio;
+mod characters;
 mod enemies;
 mod geometry;
 mod gpu;
@@ -28,6 +29,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 use crate::audio::{AudioEngine, SoundEffect};
+use crate::characters::{default_characters, update_characters, Character, MAX_CHARACTER_INSTANCES};
 use crate::enemies::{
     append_distant_enemy_glints, append_enemy_turret_lines, append_spawn_origin_markers,
     append_heavy_thrusters, append_striker_thrusters, enemy_front_nose_pos,
@@ -186,8 +188,11 @@ struct App {
     show_minimap: bool,
     show_arrow: bool,
     show_outer_dome: bool,
+    outer_dome_flicker_timer: f32,
+    outer_dome_flicker_alpha: f32,
     show_dome_breaches: bool,
     show_alarm_rings: bool,
+    alarm_priority_target: bool,
     show_game_scores: bool,
     show_game_clock: bool,
     show_game_options_btn: bool,
@@ -197,6 +202,7 @@ struct App {
     interstellar_route_markers: bool,
     interstellar_road_filled: bool,
     interstellar_road_color: String,
+    interstellar_geometric_asteroids: bool,
     interstellar_dest_yaw: f32,
     interstellar_dest_pitch: f32,
     interstellar_asteroids: Vec<InterstellarAsteroid>,
@@ -217,6 +223,9 @@ struct App {
     ground_terrain: u8,
     show_enemy_droplines: bool,
     show_aim_arc_guides: bool,
+    show_characters: bool,
+    character_scale: f32,
+    characters: Vec<Character>,
     enemy_options: EnemyOptions,
     striker_trails: StrikerTrailsState,
     heavy_trails: HeavyTrailsState,
@@ -395,8 +404,11 @@ impl App {
             show_minimap: true,
             show_arrow: false,
             show_outer_dome: false,
+            outer_dome_flicker_timer: 0.0,
+            outer_dome_flicker_alpha: 14.0 / 255.0,
             show_dome_breaches: true,
             show_alarm_rings: true,
+            alarm_priority_target: true,
             show_game_scores: true,
             show_game_clock: true,
             show_game_options_btn: true,
@@ -408,6 +420,7 @@ impl App {
             interstellar_route_markers: true,
             interstellar_road_filled: true,
             interstellar_road_color: "#383C4233".to_string(),
+            interstellar_geometric_asteroids: false,
             interstellar_dest_yaw: 0.35,
             interstellar_dest_pitch: 0.18,
             show_barrier_dome: false,
@@ -426,6 +439,9 @@ impl App {
             ground_terrain: 3,
             show_enemy_droplines: false,
             show_aim_arc_guides: true,
+            show_characters: true,
+            character_scale: 1.0,
+            characters: default_characters(),
             enemy_options: EnemyOptions::default(),
             striker_trails: StrikerTrailsState::new(),
             heavy_trails: HeavyTrailsState::new(),

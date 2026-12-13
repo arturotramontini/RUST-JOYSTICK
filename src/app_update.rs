@@ -429,8 +429,8 @@ impl App {
         // - ALLARME (cerchio rosso #FF0000FF): raggio = 2 * BARRIER_RADIUS (9 m)
         // - PRE-ALLARME (cerchio arancione #FF8800FF): raggio = 4 * BARRIER_RADIUS (18 m)
         // I cerchi sul piano/minimappa sono sempre attivi come avviso visivo; lo spostamento
-        // prioritario sul bersaglio più vicino alla torretta avviene quando Sniffer è attivo
-        // (in Automatico lo è sempre).
+        // prioritario sul bersaglio più vicino alla torretta avviene quando l'opzione
+        // `alarm_priority_target` è attiva insieme a Sniffer (o in Automatico).
         const AUTO_THREAT_CHECK_SECS: f32 = 0.2;
         let red_radius_sq = (BARRIER_RADIUS * 2.0) * (BARRIER_RADIUS * 2.0);
         let orange_radius_sq = (BARRIER_RADIUS * 4.0) * (BARRIER_RADIUS * 4.0);
@@ -471,7 +471,11 @@ impl App {
         }
         for slot in 0..2 {
             let sniffer_on = self.player_sniffer[slot] || self.player_auto[slot];
-            if !active_slots[slot] || !sniffer_on || !allow_activity {
+            if !active_slots[slot]
+                || !sniffer_on
+                || !self.alarm_priority_target
+                || !allow_activity
+            {
                 self.auto_priority_id[slot] = None;
                 self.auto_threat_timer[slot] = 0.0;
                 continue;
@@ -1453,7 +1457,13 @@ impl App {
                 let gray = self.rng.range_f32(0.10, 0.50);
                 let color = [gray, gray, gray, 1.0];
                 let rot_speed = self.rng.range_f32(-1.6, 1.6);
-                let shape_kind = (self.rng.range_f32(0.0, 4.0) as u8).min(3);
+                let shape_kind = if self.interstellar_geometric_asteroids {
+                    (self.rng.range_f32(0.0, 6.0) as u8).min(5)
+                } else if self.rng.range_f32(0.0, 1.0) < 0.5 {
+                    4
+                } else {
+                    5
+                };
                 self.interstellar_asteroids.push(InterstellarAsteroid {
                     pos,
                     vel,
@@ -1474,13 +1484,54 @@ impl App {
                     && ast.pos.y >= -ast.radius
                     && dome_ellipsoid_norm(ast.pos) <= 1.0 + (ast.radius / DOME_RADIUS_XZ)
                 {
+                    let (hit_pos, normal) = crate::state::project_pos_onto_dome(ast.pos);
                     ast.collided_dome = true;
-                    ast.dome_hit_pos = Some(ast.pos);
+                    ast.dome_hit_pos = Some(hit_pos);
+
+                    let burst = crate::state::spawn_asteroid_dome_explosion(
+                        &mut self.rng,
+                        hit_pos,
+                        normal,
+                        ast.radius,
+                    );
+                    self.particles.extend(burst);
+
+                    if self.dome_hits.len() >= MAX_DOT_INSTANCES / 2 {
+                        self.dome_hits.remove(0);
+                    }
+                    self.dome_hits.push(DomeHitDot {
+                        pos: hit_pos,
+                        ttl: 1.8,
+                        max_ttl: 1.8,
+                    });
+
+                    let intensity = ((ast.radius - 1.4) / (5.5 - 1.4)).clamp(0.0, 1.0);
+                    self.audio.play(
+                        SoundEffect::AsteroidImpact { intensity },
+                        self.audio_enabled && (self.audio_hit_enabled || self.audio_barrier_enabled),
+                        self.audio_volume_pct,
+                    );
+                    self.outer_dome_flicker_timer = 1.0;
                 }
             }
-            self.interstellar_asteroids.retain(|a| a.pos.z < 460.0);
+            self.interstellar_asteroids
+                .retain(|a| !a.collided_dome && a.pos.z < 460.0);
         } else if !self.interstellar_asteroids.is_empty() {
             self.interstellar_asteroids.clear();
+        }
+
+        if self.outer_dome_flicker_timer > 0.0 {
+            self.outer_dome_flicker_timer = (self.outer_dome_flicker_timer - dt).max(0.0);
+            let decay = self.outer_dome_flicker_timer.clamp(0.0, 1.0);
+            let min_a = if self.show_outer_dome { 0.02 } else { 0.008 };
+            let max_a = (0.28 * (0.35 + 0.65 * decay)).max(min_a + 0.01);
+            self.outer_dome_flicker_alpha = self.rng.range_f32(min_a, max_a);
+        } else {
+            self.outer_dome_flicker_alpha = 14.0 / 255.0;
+        }
+
+        if self.show_characters {
+            update_characters(&mut self.characters, dt, self.character_scale, &mut self.rng);
         }
 
         (pad_connected, (lx, ly), (rx, ry))

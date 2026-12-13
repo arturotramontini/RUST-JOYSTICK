@@ -226,6 +226,10 @@ fn default_interstellar_speed() -> f32 {
     35.0
 }
 
+fn default_character_scale() -> f32 {
+    1.0
+}
+
 fn default_interstellar_road_color() -> String {
     "#383C4233".to_string()
 }
@@ -719,6 +723,8 @@ pub struct SavedState {
     #[serde(default = "default_true")]
     pub show_alarm_rings: bool,
     #[serde(default = "default_true")]
+    pub alarm_priority_target: bool,
+    #[serde(default = "default_true")]
     pub show_game_scores: bool,
     #[serde(default = "default_true")]
     pub show_game_clock: bool,
@@ -736,6 +742,8 @@ pub struct SavedState {
     pub interstellar_road_filled: bool,
     #[serde(default = "default_interstellar_road_color")]
     pub interstellar_road_color: String,
+    #[serde(default)]
+    pub interstellar_geometric_asteroids: bool,
     #[serde(default = "default_true")]
     pub show_barrier_dome: bool,
     #[serde(default = "default_true")]
@@ -752,6 +760,10 @@ pub struct SavedState {
     pub show_enemy_droplines: bool,
     #[serde(default = "default_true")]
     pub show_aim_arc_guides: bool,
+    #[serde(default = "default_true")]
+    pub show_characters: bool,
+    #[serde(default = "default_character_scale")]
+    pub character_scale: f32,
     #[serde(default = "default_true")]
     pub depth_lighting_fog: bool,
     #[serde(default)]
@@ -889,6 +901,7 @@ impl SavedState {
             show_outer_dome: false,
             show_dome_breaches: true,
             show_alarm_rings: true,
+            alarm_priority_target: true,
             show_game_scores: true,
             show_game_clock: true,
             show_game_options_btn: true,
@@ -898,6 +911,7 @@ impl SavedState {
             interstellar_route_markers: true,
             interstellar_road_filled: true,
             interstellar_road_color: default_interstellar_road_color(),
+            interstellar_geometric_asteroids: false,
             show_barrier_dome: false,
             show_outer_wire: false,
             show_barrier_wire: true,
@@ -906,6 +920,8 @@ impl SavedState {
             ground_terrain: 0,
             show_enemy_droplines: true,
             show_aim_arc_guides: true,
+            show_characters: true,
+            character_scale: default_character_scale(),
             depth_lighting_fog: true,
             hide_scan_on_lock: true,
             show_scan_tunnel: false,
@@ -3824,6 +3840,90 @@ pub fn spawn_disintegration_burst(
             vel: dir * speed,
             color,
             radius: rng.range_f32(0.14, 0.28),
+            ttl,
+            max_ttl: ttl,
+        });
+    }
+    out
+}
+
+/// Genera particelle di esplosione per l'impatto di un asteroide sulla cupola esterna
+/// (frammenti rocciosi, vampata di calore e scintille dello scudo che resiste).
+pub fn spawn_asteroid_dome_explosion(
+    rng: &mut SimpleRng,
+    hit_pos: Vec3,
+    normal: Vec3,
+    asteroid_radius: f32,
+) -> Vec<BurstParticle> {
+    let n = normal.normalize_or_zero();
+    let n = if n.length_squared() > 0.0 { n } else { Vec3::Y };
+    let up_ref = if n.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
+    let tangent_u = n.cross(up_ref).normalize_or_zero();
+    let tangent_v = n.cross(tangent_u).normalize_or_zero();
+
+    let count = (18.0 + asteroid_radius * 5.0).round().clamp(20.0, 48.0) as usize;
+    let size_scale = (asteroid_radius / 3.0).clamp(0.7, 1.8);
+    let mut out = Vec::with_capacity(count);
+
+    for i in 0..count {
+        let theta = rng.range_f32(0.0, std::f32::consts::TAU);
+        let tangent_dir = tangent_u * theta.cos() + tangent_v * theta.sin();
+
+        let (dir, color, speed, radius, ttl) = match i % 4 {
+            // Scintille energetiche della cupola esterna che devia l'impatto lungo la superficie
+            0 => {
+                let d = (tangent_dir * rng.range_f32(0.85, 1.35) + n * rng.range_f32(0.08, 0.35))
+                    .normalize_or_zero();
+                (
+                    d,
+                    [0.32, 0.90, 1.0],
+                    rng.range_f32(7.0, 16.0) * size_scale.sqrt(),
+                    rng.range_f32(0.16, 0.32) * size_scale.sqrt(),
+                    rng.range_f32(0.45, 0.85),
+                )
+            }
+            // Vampata di fuoco / plasma dell'esplosione
+            1 => {
+                let d = (tangent_dir * rng.range_f32(0.45, 1.0) + n * rng.range_f32(0.35, 1.0))
+                    .normalize_or_zero();
+                let col = if rng.range_f32(0.0, 1.0) < 0.5 {
+                    [1.0, 0.84, 0.28]
+                } else {
+                    [1.0, 0.42, 0.12]
+                };
+                (
+                    d,
+                    col,
+                    rng.range_f32(4.0, 11.5) * size_scale.sqrt(),
+                    rng.range_f32(0.24, 0.48) * size_scale.sqrt(),
+                    rng.range_f32(0.55, 1.05),
+                )
+            }
+            // Detriti rocciosi dell'asteroide rimbalzati all'esterno
+            _ => {
+                let d = (tangent_dir * rng.range_f32(0.25, 0.85) + n * rng.range_f32(0.55, 1.25))
+                    .normalize_or_zero();
+                let col = if rng.range_f32(0.0, 1.0) < 0.5 {
+                    [0.58, 0.54, 0.50]
+                } else {
+                    [0.36, 0.33, 0.31]
+                };
+                (
+                    d,
+                    col,
+                    rng.range_f32(5.5, 14.0) * size_scale.sqrt(),
+                    rng.range_f32(0.18, 0.38) * size_scale.sqrt(),
+                    rng.range_f32(0.65, 1.20),
+                )
+            }
+        };
+
+        let spawn_jitter = tangent_dir * rng.range_f32(0.0, asteroid_radius * 0.35) + n * 0.25;
+        out.push(BurstParticle {
+            pos: hit_pos + spawn_jitter,
+            vel: dir * speed,
+            color,
+            radius,
             ttl,
             max_ttl: ttl,
         });

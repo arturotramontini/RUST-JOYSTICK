@@ -14,10 +14,12 @@ use crate::geometry::{
     CameraUniform, CylinderInstance, DeepSkyInstance, GroundVertex, LineVertex, MeshVertex,
     SphereInstance, StarInstance, StarVertex,
 };
+use crate::characters::MAX_CHARACTER_INSTANCES;
 use crate::mesh_asset::{
     load_caccia_alieno_asset, load_caccia_alieno_mh_asset, load_cannone_asset,
     load_cannone_mh_asset, load_cannone_rinculo_asset, load_cannone_rinculo_mh_asset,
-    load_corazzato_alieno_asset, load_corazzato_alieno_mh_asset, load_sonda_aliena_asset,
+    load_asteroide1_asset, load_asteroide2_asset, load_corazzato_alieno_asset,
+    load_corazzato_alieno_mh_asset, load_pachul_asset, load_sonda_aliena_asset,
     load_sonda_aliena_mh_asset, load_torretta_asset, load_torretta_mh_asset, GpuTexturedMesh,
     TexturedMeshVertex,
 };
@@ -115,6 +117,8 @@ pub struct GpuState {
     pub enemy_frustum_instance_buffer: wgpu::Buffer,
     pub scout_mesh: GpuTexturedMesh,
     pub scout_mesh_mh: GpuTexturedMesh,
+    pub asteroide1_mesh: GpuTexturedMesh,
+    pub asteroide2_mesh: GpuTexturedMesh,
     pub striker_mesh: GpuTexturedMesh,
     pub striker_mesh_mh: GpuTexturedMesh,
     pub heavy_mesh: GpuTexturedMesh,
@@ -125,6 +129,7 @@ pub struct GpuState {
     pub cannon_mesh_mh: GpuTexturedMesh,
     pub cannon_recoil_mesh: GpuTexturedMesh,
     pub cannon_recoil_mesh_mh: GpuTexturedMesh,
+    pub pachul_mesh: GpuTexturedMesh,
     pub enemy_octa_vertex_buffer: wgpu::Buffer,
     pub enemy_octa_index_buffer: wgpu::Buffer,
     pub enemy_octa_index_count: u32,
@@ -1265,7 +1270,7 @@ impl GpuState {
         let dome_instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("dome_instance"),
             contents: bytemuck::cast_slice(&[dome_instance]),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
         let dome_wire_vertex_buffer =
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1409,6 +1414,24 @@ impl GpuState {
             &scout_asset,
             MAX_ENEMY_INSTANCES,
         );
+        let asteroide1_asset = load_asteroide1_asset();
+        let asteroide1_mesh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "asteroide1",
+            &asteroide1_asset,
+            MAX_ENEMY_INSTANCES,
+        );
+        let asteroide2_asset = load_asteroide2_asset();
+        let asteroide2_mesh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "asteroide2",
+            &asteroide2_asset,
+            MAX_ENEMY_INSTANCES,
+        );
         let scout_mh_asset = load_sonda_aliena_mh_asset();
         let scout_mesh_mh = GpuTexturedMesh::from_asset(
             &device,
@@ -1512,6 +1535,16 @@ impl GpuState {
             "cannone_rinculo_MH",
             &cannon_recoil_mh_asset,
             4,
+        );
+
+        let pachul_asset = load_pachul_asset();
+        let pachul_mesh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "pachul",
+            &pachul_asset,
+            MAX_CHARACTER_INSTANCES,
         );
 
         let (octa_verts, octa_indices) = build_octahedron();
@@ -1659,6 +1692,8 @@ impl GpuState {
             enemy_frustum_instance_buffer,
             scout_mesh,
             scout_mesh_mh,
+            asteroide1_mesh,
+            asteroide2_mesh,
             striker_mesh,
             striker_mesh_mh,
             heavy_mesh,
@@ -1669,6 +1704,7 @@ impl GpuState {
             cannon_mesh_mh,
             cannon_recoil_mesh,
             cannon_recoil_mesh_mh,
+            pachul_mesh,
             enemy_octa_vertex_buffer,
             enemy_octa_index_buffer,
             enemy_octa_index_count,

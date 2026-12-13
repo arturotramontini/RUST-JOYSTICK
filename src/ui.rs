@@ -100,6 +100,7 @@ pub struct UiStateMut<'a> {
     pub show_outer_dome: &'a mut bool,
     pub show_dome_breaches: &'a mut bool,
     pub show_alarm_rings: &'a mut bool,
+    pub alarm_priority_target: &'a mut bool,
     pub show_game_scores: &'a mut bool,
     pub show_game_clock: &'a mut bool,
     pub show_game_options_btn: &'a mut bool,
@@ -109,6 +110,7 @@ pub struct UiStateMut<'a> {
     pub interstellar_route_markers: &'a mut bool,
     pub interstellar_road_filled: &'a mut bool,
     pub interstellar_road_color: &'a mut String,
+    pub interstellar_geometric_asteroids: &'a mut bool,
     pub show_barrier_dome: &'a mut bool,
     pub show_universe: &'a mut bool,
     pub universe_twinkle: &'a mut bool,
@@ -119,6 +121,8 @@ pub struct UiStateMut<'a> {
     pub ground_terrain: &'a mut u8,
     pub show_enemy_droplines: &'a mut bool,
     pub show_aim_arc_guides: &'a mut bool,
+    pub show_characters: &'a mut bool,
+    pub character_scale: &'a mut f32,
     pub enemy_options: &'a mut EnemyOptions,
     pub active_striker_trails_count: usize,
     pub active_toxic_trails_count: usize,
@@ -1117,6 +1121,13 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     .on_hover_text(
                         "Mostra le circonferenze gialle (pre-allarme) e rossa (allarme) attorno alla torretta.",
                     );
+                ui.checkbox(
+                    state.alarm_priority_target,
+                    "Priorità bersagli in pre-allarme / allarme",
+                )
+                .on_hover_text(
+                    "Se attivo, con Sniffer o Automatico i cannoni interrompono il bersaglio attuale per individuare e centrare subito l'avversario entrato nei cerchi giallo (pre-allarme) o rosso (allarme).",
+                );
                 ui.add_space(4.0);
                 egui::Frame::group(ui.style())
                     .fill(hud_group_fill())
@@ -1195,6 +1206,16 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                             );
                         });
                     });
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.checkbox(
+                            state.interstellar_geometric_asteroids,
+                            "Asteroidi poligonali geometrici",
+                        )
+                        .on_hover_text(
+                            "Se attivo, include anche i primi 4 solidi geometrici (ottaedro, tronco di piramide, cubo, sfera) oltre alle mesh asteroide.",
+                        );
+                    });
                 }
                 ui.horizontal(|ui| {
                     ui.add_enabled(
@@ -1227,6 +1248,20 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     ] {
                         ui.selectable_value(state.ground_terrain, val, label);
                     }
+                });
+                ui.horizontal(|ui| {
+                    ui.checkbox(state.show_characters, "Personaggi (Pachul)")
+                        .on_hover_text(
+                            "Mostra i personaggi amici sul piano interno alla cupola (es. Pachul).",
+                        );
+                    ui.add_enabled_ui(*state.show_characters, |ui| {
+                        ui.label("Dimensione:");
+                        ui.add(
+                            egui::Slider::new(state.character_scale, 0.3..=5.0)
+                                .fixed_decimals(1)
+                                .suffix("x"),
+                        );
+                    });
                 });
                 ui.checkbox(
                     state.show_enemy_droplines,

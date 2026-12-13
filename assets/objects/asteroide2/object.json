@@ -1,0 +1,69 @@
+{
+  "format_version": 1,
+  "name": "asteroide2",
+  "generator": "rust-texture v1.0.3",
+  "mesh_file": "mesh.obj",
+  "material_file": "material.mtl",
+  "texture_file": "texture.png",
+  "mesh_kind": "Asteroide2",
+  "segments": 3,
+  "mapping_mode": "UvAtlas",
+  "uv_origin": "bottom_left_obj",
+  "uv_scale": 1.0,
+  "uv_offset": [
+    0.0,
+    0.0
+  ],
+  "filter_mode": "Linear",
+  "wrap_mode": "Repeat",
+  "coordinate_system": {
+    "handedness": "right_handed",
+    "up": "+Y",
+    "forward": "+Z",
+    "unit": "meter"
+  },
+  "vertex_count": 6600,
+  "triangle_count": 2200,
+  "bounds": {
+    "min": [
+      -1.6874092,
+      -0.71431726,
+      -0.76576936
+    ],
+    "max": [
+      1.5262707,
+      0.72754306,
+      0.64431673
+    ],
+    "size": [
+      3.2136798,
+      1.4418603,
+      1.4100862
+    ]
+  },
+  "anchors": {
+    "pivot": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "parts": [
+    {
+      "id": 0,
+      "name": "Crosta Ferro-Nichel (Alto-SX)"
+    },
+    {
+      "id": 1,
+      "name": "Crateri & Regolite (Alto-DX)"
+    },
+    {
+      "id": 2,
+      "name": "Crepe & Spigoli Metallici (Basso-SX)"
+    },
+    {
+      "id": 3,
+      "name": "Noduli & Frammenti Ferrosi (Basso-DX)"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "format_version": 1,
+  "name": "pachul",
+  "generator": "rust-texture v1.0.2",
+  "mesh_file": "mesh.obj",
+  "material_file": "material.mtl",
+  "texture_file": "texture.png",
+  "mesh_kind": "Pachul",
+  "segments": 24,
+  "mapping_mode": "UvAtlas",
+  "uv_origin": "bottom_left_obj",
+  "uv_scale": 1.0,
+  "uv_offset": [
+    0.0,
+    0.0
+  ],
+  "filter_mode": "Linear",
+  "wrap_mode": "Repeat",
+  "coordinate_system": {
+    "handedness": "right_handed",
+    "up": "+Y",
+    "forward": "+Z",
+    "unit": "meter"
+  },
+  "vertex_count": 2676,
+  "triangle_count": 2688,
+  "bounds": {
+    "min": [
+      -0.49200812,
+      0.0,
+      -0.41328347
+    ],
+    "max": [
+      0.6022316,
+      1.599,
+      0.47246927
+    ],
+    "size": [
+      1.0942397,
+      1.599,
+      0.88575274
+    ]
+  },
+  "anchors": {
+    "pivot": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "muzzle": [
+      0.0,
+      0.72,
+      0.4
+    ],
+    "aim_dir": [
+      0.0,
+      0.0,
+      1.0
+    ]
+  },
+  "parts": [
+    {
+      "id": 0,
+      "name": "Corpo Cosmico (Alto-SX)"
+    },
+    {
+      "id": 1,
+      "name": "X Luminosa & Riflessi (Alto-DX)"
+    },
+    {
+      "id": 2,
+      "name": "Antennine (Basso-SX)"
+    },
+    {
+      "id": 3,
+      "name": "Occhi & Zampette (Basso-DX)"
+    }
+  ]
+}

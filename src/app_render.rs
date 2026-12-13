@@ -974,6 +974,12 @@ impl App {
         // Nemici attivi (3 categorie: mesh 3D Sonda/Caccia/Corazzato o forme geometriche classiche)
         let mut scout_mesh_instances: Vec<SphereInstance> =
             Vec::with_capacity(MAX_ENEMY_INSTANCES);
+        let mut asteroide1_mesh_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_ENEMY_INSTANCES);
+        let mut asteroide2_mesh_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_ENEMY_INSTANCES);
+        let mut pachul_mesh_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_CHARACTER_INSTANCES);
         let mut striker_mesh_instances: Vec<SphereInstance> =
             Vec::with_capacity(MAX_ENEMY_INSTANCES);
         let mut heavy_mesh_instances: Vec<SphereInstance> =
@@ -1445,12 +1451,37 @@ impl App {
             }
 
             for ast in &self.interstellar_asteroids {
+                let effective_shape = if !self.interstellar_geometric_asteroids && ast.shape_kind < 4 {
+                    4 + (ast.shape_kind % 2)
+                } else {
+                    ast.shape_kind
+                };
+                if effective_shape == 4 {
+                    if asteroide1_mesh_instances.len() < MAX_ENEMY_INSTANCES {
+                        asteroide1_mesh_instances.push(SphereInstance {
+                            pos_and_radius: [ast.pos.x, ast.pos.y, ast.pos.z, ast.radius],
+                            color: [1.0, 1.0, 1.0, 1.0],
+                            yaw_and_pad: [ast.rot_angle, 0.0, 1.0, ast.rot_angle * 0.5],
+                        });
+                    }
+                    continue;
+                }
+                if effective_shape == 5 {
+                    if asteroide2_mesh_instances.len() < MAX_ENEMY_INSTANCES {
+                        asteroide2_mesh_instances.push(SphereInstance {
+                            pos_and_radius: [ast.pos.x, ast.pos.y, ast.pos.z, ast.radius],
+                            color: [1.0, 1.0, 1.0, 1.0],
+                            yaw_and_pad: [ast.rot_angle, 0.0, 1.0, ast.rot_angle * 0.5],
+                        });
+                    }
+                    continue;
+                }
                 let inst = SphereInstance {
                     pos_and_radius: [ast.pos.x, ast.pos.y, ast.pos.z, ast.radius],
                     color: ast.color,
-                    yaw_and_pad: [ast.rot_angle, 0.0, 10.0 + ast.shape_kind as f32, 0.0],
+                    yaw_and_pad: [ast.rot_angle, 0.0, 10.0 + effective_shape as f32, 0.0],
                 };
-                match ast.shape_kind {
+                match effective_shape {
                     0 => enemy_octa_instances.push(inst),
                     1 => enemy_frustum_instances.push(inst),
                     2 => enemy_cube_instances.push(inst),
@@ -1486,6 +1517,48 @@ impl App {
                 &active_scout_mesh.instance_buffer,
                 0,
                 bytemuck::cast_slice(&scout_mesh_instances),
+            );
+        }
+        if !asteroide1_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.asteroide1_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&asteroide1_mesh_instances),
+            );
+        }
+        if self.show_characters {
+            for ch in &self.characters {
+                match ch.kind {
+                    crate::characters::CharacterKind::Pachul => {
+                        if pachul_mesh_instances.len() < MAX_CHARACTER_INSTANCES {
+                            pachul_mesh_instances.push(SphereInstance {
+                                pos_and_radius: [
+                                    ch.pos.x,
+                                    ch.pos.y,
+                                    ch.pos.z,
+                                    self.character_scale,
+                                ],
+                                color: [1.0, 1.0, 1.0, 1.0],
+                                yaw_and_pad: [ch.yaw, 0.0, 1.0, 0.0],
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        if !asteroide2_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.asteroide2_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&asteroide2_mesh_instances),
+            );
+        }
+        if !pachul_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.pachul_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&pachul_mesh_instances),
             );
         }
         if !striker_mesh_instances.is_empty() {
@@ -1623,6 +1696,23 @@ impl App {
         } else {
             0
         };
+        if self.show_outer_dome || self.outer_dome_flicker_timer > 0.0 {
+            let dome_alpha = if self.outer_dome_flicker_timer > 0.0 {
+                self.outer_dome_flicker_alpha
+            } else {
+                14.0 / 255.0
+            };
+            let dome_instance = SphereInstance {
+                pos_and_radius: [0.0, 0.0, 0.0, 1.0],
+                color: [0.0, 64.0 / 255.0, 64.0 / 255.0, dome_alpha],
+                yaw_and_pad: [0.0, 0.0, 0.0, 0.0],
+            };
+            gpu.queue.write_buffer(
+                &gpu.dome_instance_buffer,
+                0,
+                bytemuck::cast_slice(&[dome_instance]),
+            );
+        }
         let dome_wire_draw_count: u32 = if self.show_outer_dome && self.show_outer_wire {
             if self.cull_outer_wire_back {
                 let front = filter_dome_wire_front(
@@ -1739,6 +1829,7 @@ impl App {
                 show_outer_dome: &mut self.show_outer_dome,
                 show_dome_breaches: &mut self.show_dome_breaches,
                 show_alarm_rings: &mut self.show_alarm_rings,
+                alarm_priority_target: &mut self.alarm_priority_target,
                 show_game_scores: &mut self.show_game_scores,
                 show_game_clock: &mut self.show_game_clock,
                 show_game_options_btn: &mut self.show_game_options_btn,
@@ -1748,6 +1839,7 @@ impl App {
                 interstellar_route_markers: &mut self.interstellar_route_markers,
                 interstellar_road_filled: &mut self.interstellar_road_filled,
                 interstellar_road_color: &mut self.interstellar_road_color,
+                interstellar_geometric_asteroids: &mut self.interstellar_geometric_asteroids,
                 show_barrier_dome: &mut self.show_barrier_dome,
                 show_universe: &mut self.show_universe,
                 universe_twinkle: &mut self.universe_twinkle,
@@ -1758,6 +1850,8 @@ impl App {
                 ground_terrain: &mut self.ground_terrain,
                 show_enemy_droplines: &mut self.show_enemy_droplines,
                 show_aim_arc_guides: &mut self.show_aim_arc_guides,
+                show_characters: &mut self.show_characters,
+                character_scale: &mut self.character_scale,
                 enemy_options: &mut self.enemy_options,
                 active_striker_trails_count: self.striker_trails.active_count(),
                 active_toxic_trails_count: self.toxic_trails.active_count(),
@@ -2209,14 +2303,14 @@ impl App {
                 pass.draw_indexed(0..gpu.barrier_index_count, 0, 0..1);
             }
 
-            if self.show_outer_dome {
-                if dome_wire_draw_count > 0 {
-                    pass.set_pipeline(&gpu.line_pipeline);
-                    pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                    pass.set_vertex_buffer(0, gpu.dome_wire_vertex_buffer.slice(..));
-                    pass.draw(0..dome_wire_draw_count, 0..1);
-                }
+            if self.show_outer_dome && dome_wire_draw_count > 0 {
+                pass.set_pipeline(&gpu.line_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.dome_wire_vertex_buffer.slice(..));
+                pass.draw(0..dome_wire_draw_count, 0..1);
+            }
 
+            if self.show_outer_dome || self.outer_dome_flicker_timer > 0.0 {
                 pass.set_pipeline(&gpu.dome_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
                 pass.set_vertex_buffer(0, gpu.dome_vertex_buffer.slice(..));
@@ -2251,6 +2345,36 @@ impl App {
                 pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
                 pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..m.index_count, 0, 0..scout_mesh_instances.len() as u32);
+            }
+            if !asteroide1_mesh_instances.is_empty() {
+                let m = &gpu.asteroide1_mesh;
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..asteroide1_mesh_instances.len() as u32);
+            }
+            if !asteroide2_mesh_instances.is_empty() {
+                let m = &gpu.asteroide2_mesh;
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..asteroide2_mesh_instances.len() as u32);
+            }
+            if !pachul_mesh_instances.is_empty() {
+                let m = &gpu.pachul_mesh;
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..pachul_mesh_instances.len() as u32);
             }
             if !striker_mesh_instances.is_empty() {
                 let m = gpu.active_striker_mesh(draw_striker_mh);

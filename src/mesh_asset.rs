@@ -185,6 +185,36 @@ pub fn load_sonda_aliena_asset() -> TexturedMeshData {
     load_object_with_fallback("sonda_aliena", EMBED_OBJ, EMBED_PNG, Some(EMBED_JSON), true)
 }
 
+/// Carica l'oggetto `asteroide1` cercando prima in `RUST-TEXTURE/objects/asteroide1`,
+/// poi in `assets/objects/asteroide1` e infine usando la copia embedded nel binario.
+pub fn load_asteroide1_asset() -> TexturedMeshData {
+    const EMBED_OBJ: &str = include_str!("../assets/objects/asteroide1/mesh.obj");
+    const EMBED_PNG: &[u8] = include_bytes!("../assets/objects/asteroide1/texture.png");
+    const EMBED_JSON: &str = include_str!("../assets/objects/asteroide1/object.json");
+
+    load_object_with_fallback("asteroide1", EMBED_OBJ, EMBED_PNG, Some(EMBED_JSON), true)
+}
+
+/// Carica l'oggetto `asteroide2` cercando prima in `RUST-TEXTURE/objects/asteroide2`,
+/// poi in `assets/objects/asteroide2` e infine usando la copia embedded nel binario.
+pub fn load_asteroide2_asset() -> TexturedMeshData {
+    const EMBED_OBJ: &str = include_str!("../assets/objects/asteroide2/mesh.obj");
+    const EMBED_PNG: &[u8] = include_bytes!("../assets/objects/asteroide2/texture.png");
+    const EMBED_JSON: &str = include_str!("../assets/objects/asteroide2/object.json");
+
+    load_object_with_fallback("asteroide2", EMBED_OBJ, EMBED_PNG, Some(EMBED_JSON), true)
+}
+
+/// Carica il personaggio `pachul` cercando prima in `RUST-TEXTURE/objects/pachul`,
+/// poi in `assets/objects/pachul` e infine usando la copia embedded nel binario.
+pub fn load_pachul_asset() -> TexturedMeshData {
+    const EMBED_OBJ: &str = include_str!("../assets/objects/pachul/mesh.obj");
+    const EMBED_PNG: &[u8] = include_bytes!("../assets/objects/pachul/texture.png");
+    const EMBED_JSON: &str = include_str!("../assets/objects/pachul/object.json");
+
+    load_object_with_fallback("pachul", EMBED_OBJ, EMBED_PNG, Some(EMBED_JSON), true)
+}
+
 /// Carica l'oggetto `caccia_alieno` cercando prima in `RUST-TEXTURE/objects/caccia_alieno`,
 /// poi in `assets/objects/caccia_alieno` e infine usando la copia embedded nel binario.
 pub fn load_caccia_alieno_asset() -> TexturedMeshData {

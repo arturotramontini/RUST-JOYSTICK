@@ -83,6 +83,7 @@ impl App {
         self.show_outer_dome = saved.show_outer_dome;
         self.show_dome_breaches = saved.show_dome_breaches;
         self.show_alarm_rings = saved.show_alarm_rings;
+        self.alarm_priority_target = saved.alarm_priority_target;
         self.show_game_scores = saved.show_game_scores;
         self.show_game_clock = saved.show_game_clock;
         self.show_game_options_btn = saved.show_game_options_btn;
@@ -92,6 +93,9 @@ impl App {
         self.interstellar_route_markers = saved.interstellar_route_markers;
         self.interstellar_road_filled = saved.interstellar_road_filled;
         self.interstellar_road_color = saved.interstellar_road_color.clone();
+        self.interstellar_geometric_asteroids = saved.interstellar_geometric_asteroids;
+        self.show_characters = saved.show_characters;
+        self.character_scale = saved.character_scale.clamp(0.3, 5.0);
         self.show_barrier_dome = saved.show_barrier_dome;
         self.show_universe = saved.show_universe;
         self.universe_twinkle = saved.universe_twinkle;
@@ -272,6 +276,8 @@ impl App {
 
         self.lasers.clear();
         self.dome_hits.clear();
+        self.outer_dome_flicker_timer = 0.0;
+        self.outer_dome_flicker_alpha = 14.0 / 255.0;
         self.particles.clear();
         self.dome_breaches.clear();
         self.striker_trails.clear();
@@ -434,6 +440,7 @@ impl App {
             show_outer_dome: self.show_outer_dome,
             show_dome_breaches: self.show_dome_breaches,
             show_alarm_rings: self.show_alarm_rings,
+            alarm_priority_target: self.alarm_priority_target,
             show_game_scores: self.show_game_scores,
             show_game_clock: self.show_game_clock,
             show_game_options_btn: self.show_game_options_btn,
@@ -443,6 +450,7 @@ impl App {
             interstellar_route_markers: self.interstellar_route_markers,
             interstellar_road_filled: self.interstellar_road_filled,
             interstellar_road_color: self.interstellar_road_color.clone(),
+            interstellar_geometric_asteroids: self.interstellar_geometric_asteroids,
             show_barrier_dome: self.show_barrier_dome,
             show_outer_wire: self.show_outer_wire,
             show_barrier_wire: self.show_barrier_wire,
@@ -451,6 +459,8 @@ impl App {
             ground_terrain: self.ground_terrain.min(4),
             show_enemy_droplines: self.show_enemy_droplines,
             show_aim_arc_guides: self.show_aim_arc_guides,
+            show_characters: self.show_characters,
+            character_scale: self.character_scale.clamp(0.3, 5.0),
             depth_lighting_fog: self.depth_lighting_fog,
             hide_scan_on_lock: self.hide_scan_on_lock,
             show_scan_tunnel: self.show_scan_tunnel,
@@ -580,6 +590,8 @@ impl App {
         self.apply_saved_state(parsed, false);
         self.lasers.clear();
         self.dome_hits.clear();
+        self.outer_dome_flicker_timer = 0.0;
+        self.outer_dome_flicker_alpha = 14.0 / 255.0;
         self.particles.clear();
         self.dome_breaches.clear();
         self.striker_trails.clear();
