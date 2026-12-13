@@ -39,6 +39,7 @@ pub struct UiActions {
     pub test_shot_sound: Option<EnemyKind>,
     pub test_barrier_sound: bool,
     pub test_laser_sound: Option<usize>,
+    pub restart_bg_music: bool,
     pub test_haptics: Option<HapticsTestAction>,
     pub exit_action: Option<bool>,
     pub cancel_exit: bool,
@@ -133,6 +134,9 @@ pub struct UiStateMut<'a> {
     pub audio_hit_enabled: &'a mut bool,
     pub audio_barrier_enabled: &'a mut bool,
     pub audio_volume_pct: &'a mut f32,
+    pub audio_music_enabled: &'a mut bool,
+    pub audio_music_volume_pct: &'a mut f32,
+    pub audio_music_loop: &'a mut bool,
     pub haptics_options: &'a mut HapticsOptions,
     pub color_wheel_hsva: &'a mut [f32; 4],
     pub color_wheel_hex: &'a mut String,
@@ -848,6 +852,32 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                         state.audio_barrier_enabled,
                                         "Schianto cupola interna",
                                     );
+                                    ui.separator();
+                                    ui.checkbox(
+                                        state.audio_music_enabled,
+                                        "Musica di sottofondo (musica-gioco-1)",
+                                    );
+                                    ui.add_enabled_ui(*state.audio_music_enabled, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.add_space(10.0);
+                                            ui.add(
+                                                egui::Slider::new(
+                                                    state.audio_music_volume_pct,
+                                                    0.0..=100.0,
+                                                )
+                                                .text("Volume musica")
+                                                .suffix("%")
+                                                .step_by(1.0),
+                                            );
+                                        });
+                                        ui.horizontal(|ui| {
+                                            ui.add_space(10.0);
+                                            ui.checkbox(state.audio_music_loop, "Loop continuo");
+                                            if ui.small_button("Riavvia").clicked() {
+                                                actions.restart_bg_music = true;
+                                            }
+                                        });
+                                    });
                                 },
                             );
                             ui.horizontal(|ui| {
@@ -1648,7 +1678,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         lines: &[
             "Riquadri minimizzabili: FPS & Telemetria, Countdown, Giocatore 1/2, Gestione avversari, Audio, Feedback DualSense, Ruota Colore.",
             "Salvataggi JSON in ~/Downloads: salvataggio default (rust_joystick_state.json), partite con nome (Salva JSON… / Carica partita…) e Simula primo avvio con conferma.",
-            "Audio: on/off, volume 0–100%, 6 suoni di sparo indipendenti per G1/G2, esplosioni dedicate per categoria, scarica barriera e pulsanti Test.",
+            "Audio: on/off, volume 0–100%, musica di sottofondo con volume e loop, 6 suoni di sparo indipendenti per G1/G2, esplosioni dedicate per categoria, scarica barriera e pulsanti Test.",
             "In fondo alla finestra HUD: slider \"Trasparenza finestra HUD\" (10–100%, intera finestra) e \"Opacità sfondo HUD\" (10–100%, solo sfondo dei pannelli); entrambi salvati nei salvataggi JSON.",
             "Finestra GPU 3D: punteggi/countdown/dileguati in alto a SX, pulsante Opzioni in basso a SX e minimappa radar rotante in basso a DX.",
         ],

@@ -63,6 +63,7 @@ pub struct GpuState {
     pub hex_fill_vertex_buffer: wgpu::Buffer,
 
     pub sphere_pipeline: wgpu::RenderPipeline,
+    pub asteroid_atlas_bind_group: wgpu::BindGroup,
     pub textured_mesh_pipeline: wgpu::RenderPipeline,
     pub sphere_vertex_buffer: wgpu::Buffer,
     pub sphere_index_buffer: wgpu::Buffer,
@@ -284,6 +285,29 @@ impl GpuState {
             }],
         });
 
+        let asteroid_atlas_bind_group_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("asteroid_atlas_bgl"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 3,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                ],
+            });
+
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("pipeline_layout"),
             bind_group_layouts: &[&camera_bind_group_layout],
@@ -465,9 +489,101 @@ impl GpuState {
             cache: None,
         });
 
+        let asteroid_pngs: [&[u8]; 4] = [
+            include_bytes!("../assets/textures/asteroid_0.png"),
+            include_bytes!("../assets/textures/asteroid_1.png"),
+            include_bytes!("../assets/textures/asteroid_2.png"),
+            include_bytes!("../assets/textures/asteroid_3.png"),
+        ];
+        const QUAD_SIZE: u32 = 256;
+        const ATLAS_SIZE: u32 = QUAD_SIZE * 2;
+        let mut atlas_rgba = vec![128u8; (ATLAS_SIZE * ATLAS_SIZE * 4) as usize];
+        for (idx, bytes) in asteroid_pngs.iter().enumerate() {
+            if let Ok(img) = image::load_from_memory(bytes) {
+                let rgba = img
+                    .resize_exact(QUAD_SIZE, QUAD_SIZE, image::imageops::FilterType::Triangle)
+                    .to_rgba8();
+                let qx = (idx as u32 % 2) * QUAD_SIZE;
+                let qy = (idx as u32 / 2) * QUAD_SIZE;
+                for y in 0..QUAD_SIZE {
+                    for x in 0..QUAD_SIZE {
+                        let src = rgba.get_pixel(x, y).0;
+                        let dst_idx = (((qy + y) * ATLAS_SIZE + (qx + x)) * 4) as usize;
+                        atlas_rgba[dst_idx..dst_idx + 4].copy_from_slice(&src);
+                    }
+                }
+            }
+        }
+        let asteroid_atlas_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("asteroid_atlas_tex"),
+            size: wgpu::Extent3d {
+                width: ATLAS_SIZE,
+                height: ATLAS_SIZE,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &asteroid_atlas_tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &atlas_rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(ATLAS_SIZE * 4),
+                rows_per_image: Some(ATLAS_SIZE),
+            },
+            wgpu::Extent3d {
+                width: ATLAS_SIZE,
+                height: ATLAS_SIZE,
+                depth_or_array_layers: 1,
+            },
+        );
+        let asteroid_atlas_view =
+            asteroid_atlas_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let asteroid_atlas_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("asteroid_atlas_sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let asteroid_atlas_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("asteroid_atlas_bg"),
+            layout: &asteroid_atlas_bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&asteroid_atlas_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&asteroid_atlas_sampler),
+                },
+            ],
+        });
+        let sphere_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("sphere_pipeline_layout"),
+                bind_group_layouts: &[
+                    &camera_bind_group_layout,
+                    &asteroid_atlas_bind_group_layout,
+                ],
+                push_constant_ranges: &[],
+            });
+
         let sphere_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("sphere_pipeline"),
-            layout: Some(&pipeline_layout),
+            layout: Some(&sphere_pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_sphere"),
@@ -512,7 +628,7 @@ impl GpuState {
 
         let cylinder_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("cylinder_pipeline"),
-            layout: Some(&pipeline_layout),
+            layout: Some(&sphere_pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_cylinder"),
@@ -1496,6 +1612,7 @@ impl GpuState {
             outline_vertex_buffer,
             hex_fill_vertex_buffer,
             sphere_pipeline,
+            asteroid_atlas_bind_group,
             textured_mesh_pipeline,
             sphere_vertex_buffer,
             sphere_index_buffer,

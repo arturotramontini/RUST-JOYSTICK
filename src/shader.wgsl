@@ -7,6 +7,11 @@ struct CameraUniform {
 @group(0) @binding(0)
 var<uniform> camera: CameraUniform;
 
+@group(1) @binding(2)
+var asteroid_atlas_tex: texture_2d<f32>;
+@group(1) @binding(3)
+var asteroid_atlas_sampler: sampler;
+
 // --- Pipeline 1: Linee 3D (griglia e assi) ---
 struct LineVertexInput {
     @location(0) world_pos: vec3<f32>,
@@ -226,6 +231,19 @@ fn fs_sphere(in: MeshVertexOutput) -> @location(0) vec4<f32> {
     let n = normalize(in.world_normal);
     let key = max(dot(n, key_dir), 0.0);
     let fill = max(dot(n, fill_dir), 0.0);
+
+    if (in.fixed_color >= 9.5) {
+        let lp = normalize(in.local_pos + vec3<f32>(1e-5, 1e-5, 1e-5));
+        let u = atan2(lp.z, lp.x) / 6.2831853 + 0.5;
+        let v = acos(clamp(lp.y, -1.0, 1.0)) / 3.14159265;
+        let idx = clamp(i32(in.fixed_color - 10.0 + 0.5), 0, 3);
+        let qx = f32(idx % 2) * 0.5;
+        let qy = f32(idx / 2) * 0.5;
+        let atlas_uv = vec2<f32>(qx + fract(u) * 0.495 + 0.0025, qy + fract(v) * 0.495 + 0.0025);
+        let tex_rgb = textureSample(asteroid_atlas_tex, asteroid_atlas_sampler, atlas_uv).rgb;
+        let shade = 0.35 + 0.50 * key + 0.15 * fill;
+        return vec4<f32>(in.color.rgb * (0.45 + 1.35 * tex_rgb) * shade, in.color.a);
+    }
 
     if (camera.camera_pos.w > 0.5) {
         let to_cam = camera.camera_pos.xyz - in.world_pos;

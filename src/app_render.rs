@@ -1411,7 +1411,7 @@ impl App {
                 let h4 = mix(idx ^ 0x48C0_E25A);
 
                 let angle = h1 * std::f32::consts::TAU;
-                let radial = (65.0 + h2.sqrt() * 340.0) / 3.0;
+                let radial = (65.0 + h2.sqrt() * 340.0) * (2.0 / 3.0);
                 let lx = angle.cos() * radial;
                 let ly = angle.sin() * radial * 0.72;
                 let speed_factor = 0.65 + h3 * 0.85;
@@ -1442,6 +1442,20 @@ impl App {
                     world_pos: p_tail.to_array(),
                     color: tail_col,
                 });
+            }
+
+            for ast in &self.interstellar_asteroids {
+                let inst = SphereInstance {
+                    pos_and_radius: [ast.pos.x, ast.pos.y, ast.pos.z, ast.radius],
+                    color: ast.color,
+                    yaw_and_pad: [ast.rot_angle, 0.0, 10.0 + ast.shape_kind as f32, 0.0],
+                };
+                match ast.shape_kind {
+                    0 => enemy_octa_instances.push(inst),
+                    1 => enemy_frustum_instances.push(inst),
+                    2 => enemy_cube_instances.push(inst),
+                    _ => dot_instances.push(inst),
+                }
             }
         }
 
@@ -1759,6 +1773,9 @@ impl App {
                 audio_hit_enabled: &mut self.audio_hit_enabled,
                 audio_barrier_enabled: &mut self.audio_barrier_enabled,
                 audio_volume_pct: &mut self.audio_volume_pct,
+                audio_music_enabled: &mut self.audio_music_enabled,
+                audio_music_volume_pct: &mut self.audio_music_volume_pct,
+                audio_music_loop: &mut self.audio_music_loop,
                 haptics_options: &mut self.haptics_options,
                 color_wheel_hsva: &mut self.color_wheel_hsva,
                 color_wheel_hex: &mut self.color_wheel_hex,
@@ -2009,6 +2026,7 @@ impl App {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
+            pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
 
             // -1. Sfera universo esterna (nera, vista dall'interno) + stelle puntiformi ancorate al Nord del piano
             if self.show_universe {
@@ -2095,6 +2113,7 @@ impl App {
             if !cyl_instances.is_empty() {
                 pass.set_pipeline(&gpu.cylinder_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
                 pass.set_vertex_buffer(0, gpu.cylinder_vertex_buffer.slice(..));
                 pass.set_vertex_buffer(1, gpu.cylinder_instance_buffer.slice(..));
                 pass.set_index_buffer(
@@ -2156,6 +2175,7 @@ impl App {
             // 4. Scafo cubo (con alpha blending) e marker origine
             pass.set_pipeline(&gpu.sphere_pipeline);
             pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+            pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
             pass.set_vertex_buffer(0, gpu.sphere_vertex_buffer.slice(..));
             pass.set_vertex_buffer(1, gpu.sphere_instance_buffer.slice(..));
             pass.set_index_buffer(gpu.sphere_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
@@ -2216,6 +2236,7 @@ impl App {
             if !dot_instances.is_empty() {
                 pass.set_pipeline(&gpu.sphere_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
                 pass.set_vertex_buffer(0, gpu.dot_vertex_buffer.slice(..));
                 pass.set_vertex_buffer(1, gpu.dot_instance_buffer.slice(..));
                 pass.set_index_buffer(gpu.dot_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
@@ -2254,6 +2275,7 @@ impl App {
             if !enemy_frustum_instances.is_empty() {
                 pass.set_pipeline(&gpu.sphere_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
                 pass.set_vertex_buffer(0, gpu.enemy_frustum_vertex_buffer.slice(..));
                 pass.set_vertex_buffer(1, gpu.enemy_frustum_instance_buffer.slice(..));
                 pass.set_index_buffer(
@@ -2269,6 +2291,7 @@ impl App {
             if !enemy_octa_instances.is_empty() {
                 pass.set_pipeline(&gpu.sphere_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
                 pass.set_vertex_buffer(0, gpu.enemy_octa_vertex_buffer.slice(..));
                 pass.set_vertex_buffer(1, gpu.enemy_octa_instance_buffer.slice(..));
                 pass.set_index_buffer(
@@ -2284,6 +2307,7 @@ impl App {
             if !enemy_cube_instances.is_empty() {
                 pass.set_pipeline(&gpu.sphere_pipeline);
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
                 pass.set_vertex_buffer(0, gpu.enemy_cube_vertex_buffer.slice(..));
                 pass.set_vertex_buffer(1, gpu.enemy_cube_instance_buffer.slice(..));
                 pass.set_index_buffer(
@@ -2595,6 +2619,22 @@ impl App {
                 },
                 self.audio_enabled,
                 self.audio_volume_pct,
+            );
+        }
+        if ui_actions.restart_bg_music {
+            self.audio.restart_background_music(
+                self.audio_enabled,
+                self.audio_volume_pct,
+                self.audio_music_enabled,
+                self.audio_music_volume_pct,
+            );
+        } else {
+            self.audio.sync_background_music(
+                self.audio_enabled,
+                self.audio_volume_pct,
+                self.audio_music_enabled,
+                self.audio_music_volume_pct,
+                self.audio_music_loop,
             );
         }
         if toggle_hud_clicked {

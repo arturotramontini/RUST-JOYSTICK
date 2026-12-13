@@ -189,6 +189,9 @@ impl App {
         self.audio_hit_enabled = saved.audio_hit_enabled;
         self.audio_barrier_enabled = saved.audio_barrier_enabled;
         self.audio_volume_pct = saved.audio_volume_pct.clamp(0.0, 100.0);
+        self.audio_music_enabled = saved.audio_music_enabled;
+        self.audio_music_volume_pct = saved.audio_music_volume_pct.clamp(0.0, 100.0);
+        self.audio_music_loop = saved.audio_music_loop;
 
         self.haptics_options = saved.haptics_options;
         self.haptics_options.intensity_pct = self.haptics_options.intensity_pct.clamp(0.0, 100.0);
@@ -459,6 +462,9 @@ impl App {
             audio_hit_enabled: self.audio_hit_enabled,
             audio_barrier_enabled: self.audio_barrier_enabled,
             audio_volume_pct: self.audio_volume_pct,
+            audio_music_enabled: self.audio_music_enabled,
+            audio_music_volume_pct: self.audio_music_volume_pct,
+            audio_music_loop: self.audio_music_loop,
             match_duration_secs: self.match_duration_secs,
             continuous_mode: self.continuous_mode,
             match_total_enemies: self.match_total_enemies,

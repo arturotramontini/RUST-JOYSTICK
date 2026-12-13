@@ -338,6 +338,10 @@ pub fn default_audio_volume_pct() -> f32 {
     70.0
 }
 
+pub fn default_audio_music_volume_pct() -> f32 {
+    45.0
+}
+
 //--------------------------------------
 //
 //
@@ -770,6 +774,12 @@ pub struct SavedState {
     pub audio_barrier_enabled: bool,
     #[serde(default = "default_audio_volume_pct")]
     pub audio_volume_pct: f32,
+    #[serde(default)]
+    pub audio_music_enabled: bool,
+    #[serde(default = "default_audio_music_volume_pct")]
+    pub audio_music_volume_pct: f32,
+    #[serde(default = "default_true")]
+    pub audio_music_loop: bool,
     #[serde(default = "default_match_duration_secs")]
     pub match_duration_secs: u32,
     #[serde(default)]
@@ -907,6 +917,9 @@ impl SavedState {
             audio_hit_enabled: true,
             audio_barrier_enabled: true,
             audio_volume_pct: 70.0,
+            audio_music_enabled: false,
+            audio_music_volume_pct: default_audio_music_volume_pct(),
+            audio_music_loop: true,
             match_duration_secs: 600,
             continuous_mode: false,
             match_total_enemies: 500,
@@ -2812,6 +2825,21 @@ pub struct BurstParticle {
     pub radius: f32,
     pub ttl: f32,
     pub max_ttl: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct InterstellarAsteroid {
+    /// Posizione nello spazio locale della scena (cupola centrata nell'origine).
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub radius: f32,
+    pub color: [f32; 4],
+    pub rot_angle: f32,
+    pub rot_speed: f32,
+    pub shape_kind: u8,
+    /// Predisposizione per collisione con la cupola esterna (effetti futuri).
+    pub collided_dome: bool,
+    pub dome_hit_pos: Option<Vec3>,
 }
 
 pub struct SimpleRng {

@@ -1,12 +1,14 @@
+use std::io::Cursor;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rodio::buffer::SamplesBuffer;
-use rodio::{OutputStream, OutputStreamHandle, Sink};
+use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink};
 
 use crate::state::{EnemyKind, ShotSound};
 
 const SAMPLE_RATE: u32 = 44_100;
+const BG_MUSIC_MP3: &[u8] = include_bytes!("../assets/audio/musica-gioco-1.mp3");
 
 #[derive(Clone, Copy, Debug)]
 pub enum SoundEffect {
@@ -19,6 +21,8 @@ pub struct AudioEngine {
     _stream: Option<OutputStream>,
     handle: Option<OutputStreamHandle>,
     seed_counter: AtomicU32,
+    music_sink: Option<Sink>,
+    music_last_volume: f32,
 }
 
 impl AudioEngine {
@@ -40,6 +44,8 @@ impl AudioEngine {
             _stream: stream,
             handle,
             seed_counter: AtomicU32::new(init_seed.max(1)),
+            music_sink: None,
+            music_last_volume: -1.0,
         }
     }
 
@@ -129,6 +135,96 @@ impl AudioEngine {
         sink.set_volume(vol);
         sink.append(SamplesBuffer::new(1, SAMPLE_RATE, samples));
         sink.detach();
+    }
+
+    pub fn sync_background_music(
+        &mut self,
+        audio_enabled: bool,
+        master_volume_pct: f32,
+        music_enabled: bool,
+        music_volume_pct: f32,
+        music_loop: bool,
+    ) {
+        if !music_enabled || self.handle.is_none() {
+            if let Some(sink) = self.music_sink.take() {
+                sink.stop();
+            }
+            self.music_last_volume = -1.0;
+            return;
+        }
+
+        if !audio_enabled {
+            if let Some(sink) = self.music_sink.as_ref() {
+                if !sink.is_paused() {
+                    sink.pause();
+                }
+            }
+            return;
+        }
+
+        let vol = (master_volume_pct / 100.0).clamp(0.0, 1.0)
+            * (music_volume_pct / 100.0).clamp(0.0, 1.0);
+
+        if self.music_sink.is_none() {
+            let Some(handle) = self.handle.as_ref() else {
+                return;
+            };
+            let Ok(sink) = Sink::try_new(handle) else {
+                return;
+            };
+            match Decoder::new(Cursor::new(BG_MUSIC_MP3)) {
+                Ok(source) => {
+                    sink.set_volume(vol);
+                    sink.append(source);
+                    self.music_last_volume = vol;
+                    self.music_sink = Some(sink);
+                }
+                Err(err) => {
+                    eprintln!("Errore decodifica musica di sottofondo: {err}");
+                }
+            }
+            return;
+        }
+
+        if let Some(sink) = self.music_sink.as_ref() {
+            if sink.is_paused() {
+                sink.play();
+            }
+            if (vol - self.music_last_volume).abs() > 0.001 {
+                sink.set_volume(vol);
+                self.music_last_volume = vol;
+            }
+            if sink.empty() && music_loop {
+                match Decoder::new(Cursor::new(BG_MUSIC_MP3)) {
+                    Ok(source) => sink.append(source),
+                    Err(err) => {
+                        eprintln!("Errore decodifica loop musica di sottofondo: {err}");
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn restart_background_music(
+        &mut self,
+        audio_enabled: bool,
+        master_volume_pct: f32,
+        music_enabled: bool,
+        music_volume_pct: f32,
+    ) {
+        if let Some(sink) = self.music_sink.take() {
+            sink.stop();
+        }
+        self.music_last_volume = -1.0;
+        if audio_enabled && music_enabled {
+            self.sync_background_music(
+                audio_enabled,
+                master_volume_pct,
+                music_enabled,
+                music_volume_pct,
+                false,
+            );
+        }
     }
 }
 
@@ -764,4 +860,16 @@ fn synth_plasma_shot(seed: u32, owner: u8) -> Vec<f32> {
     }
 
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bg_music_mp3_decodes() {
+        let mut decoder =
+            Decoder::new(Cursor::new(BG_MUSIC_MP3)).expect("MP3 di sottofondo decodificabile");
+        assert!(decoder.next().is_some(), "Il brano MP3 deve contenere campioni audio");
+    }
 }

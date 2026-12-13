@@ -25,6 +25,13 @@ impl App {
     //blk
     //--------------------------------------
     pub(crate) fn update(&mut self, dt: f32) -> (bool, (f32, f32), (f32, f32)) {
+        self.audio.sync_background_music(
+            self.audio_enabled,
+            self.audio_volume_pct,
+            self.audio_music_enabled,
+            self.audio_music_volume_pct,
+            self.audio_music_loop,
+        );
         let mut lx = 0.0f32;
         let mut ly = 0.0f32;
         let mut rx = 0.0f32;
@@ -1418,6 +1425,63 @@ impl App {
             hit.ttl -= dt;
         }
         self.dome_hits.retain(|h| h.ttl > 0.0);
+
+        if self.interstellar_travel {
+            let speed_norm = (self.interstellar_speed / 100.0).clamp(0.0, 1.0);
+            let base_speed = (6.0 + speed_norm * 240.0) * 2.0;
+
+            self.interstellar_asteroid_spawn_timer -= dt;
+            if self.interstellar_asteroid_spawn_timer <= 0.0
+                && self.interstellar_asteroids.len() < 14
+            {
+                self.interstellar_asteroid_spawn_timer = self.rng.range_f32(1.2, 3.2);
+                let slow_factor = self.rng.range_f32(5.0, 10.0);
+                let speed = base_speed / slow_factor;
+                let radius = self.rng.range_f32(1.4, 5.5);
+
+                // Alcuni asteroidi puntano vicino al centro per poter collidere con la cupola esterna
+                let angle = self.rng.range_f32(0.0, std::f32::consts::TAU);
+                let radial = if self.rng.range_f32(0.0, 1.0) < 0.35 {
+                    self.rng.range_f32(0.0, DOME_RADIUS_XZ * 0.85)
+                } else {
+                    self.rng.range_f32(DOME_RADIUS_XZ * 0.85, 220.0)
+                };
+                let lx = angle.cos() * radial;
+                let ly = angle.sin() * radial * 0.72 + 25.0;
+                let pos = Vec3::new(lx, ly, -420.0);
+                let vel = Vec3::new(0.0, 0.0, speed);
+                let gray = self.rng.range_f32(0.10, 0.50);
+                let color = [gray, gray, gray, 1.0];
+                let rot_speed = self.rng.range_f32(-1.6, 1.6);
+                let shape_kind = (self.rng.range_f32(0.0, 4.0) as u8).min(3);
+                self.interstellar_asteroids.push(InterstellarAsteroid {
+                    pos,
+                    vel,
+                    radius,
+                    color,
+                    rot_angle: self.rng.range_f32(0.0, std::f32::consts::TAU),
+                    rot_speed,
+                    shape_kind,
+                    collided_dome: false,
+                    dome_hit_pos: None,
+                });
+            }
+
+            for ast in &mut self.interstellar_asteroids {
+                ast.pos += ast.vel * dt;
+                ast.rot_angle += ast.rot_speed * dt;
+                if !ast.collided_dome
+                    && ast.pos.y >= -ast.radius
+                    && dome_ellipsoid_norm(ast.pos) <= 1.0 + (ast.radius / DOME_RADIUS_XZ)
+                {
+                    ast.collided_dome = true;
+                    ast.dome_hit_pos = Some(ast.pos);
+                }
+            }
+            self.interstellar_asteroids.retain(|a| a.pos.z < 460.0);
+        } else if !self.interstellar_asteroids.is_empty() {
+            self.interstellar_asteroids.clear();
+        }
 
         (pad_connected, (lx, ly), (rx, ry))
     }

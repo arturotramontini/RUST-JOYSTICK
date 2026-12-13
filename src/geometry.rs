@@ -382,42 +382,71 @@ pub fn build_ground_grid(half_cells: i32, step: f32) -> Vec<LineVertex> {
 
     let minor_col = [0.16, 0.19, 0.24, 1.0];
     let major_col = [0.28, 0.33, 0.42, 1.0];
-    let axis_x_col = [0.85, 0.25, 0.25, 1.0];
-    let axis_z_col = [0.25, 0.55, 0.95, 1.0];
+    let axis_north_col = [0.25, 0.55, 0.95, 1.0]; // Nord (-Z): blu
+    let axis_east_col = [0.85, 0.25, 0.25, 1.0];  // Est  (+X): rosso
+    let axis_south_col = [0.95, 0.95, 0.95, 1.0]; // Sud  (+Z): bianco
+    let axis_west_col = [0.25, 0.85, 0.35, 1.0];  // Ovest (-X): verde
 
     for i in -half_cells..=half_cells {
+        if i == 0 {
+            // 4 semi-assi cardinali dall'origine
+            lines.push(LineVertex {
+                world_pos: [0.0, 0.0, 0.0],
+                color: axis_north_col,
+            });
+            lines.push(LineVertex {
+                world_pos: [0.0, 0.0, -extent],
+                color: axis_north_col,
+            });
+
+            lines.push(LineVertex {
+                world_pos: [0.0, 0.0, 0.0],
+                color: axis_east_col,
+            });
+            lines.push(LineVertex {
+                world_pos: [extent, 0.0, 0.0],
+                color: axis_east_col,
+            });
+
+            lines.push(LineVertex {
+                world_pos: [0.0, 0.0, 0.0],
+                color: axis_south_col,
+            });
+            lines.push(LineVertex {
+                world_pos: [0.0, 0.0, extent],
+                color: axis_south_col,
+            });
+
+            lines.push(LineVertex {
+                world_pos: [0.0, 0.0, 0.0],
+                color: axis_west_col,
+            });
+            lines.push(LineVertex {
+                world_pos: [-extent, 0.0, 0.0],
+                color: axis_west_col,
+            });
+            continue;
+        }
+
         let offset = i as f32 * step;
-        let col_x = if i == 0 {
-            axis_x_col
-        } else if i % 5 == 0 {
-            major_col
-        } else {
-            minor_col
-        };
-        let col_z = if i == 0 {
-            axis_z_col
-        } else if i % 5 == 0 {
-            major_col
-        } else {
-            minor_col
-        };
+        let col = if i % 5 == 0 { major_col } else { minor_col };
 
         lines.push(LineVertex {
             world_pos: [-extent, 0.0, offset],
-            color: col_x,
+            color: col,
         });
         lines.push(LineVertex {
             world_pos: [extent, 0.0, offset],
-            color: col_x,
+            color: col,
         });
 
         lines.push(LineVertex {
             world_pos: [offset, 0.0, -extent],
-            color: col_z,
+            color: col,
         });
         lines.push(LineVertex {
             world_pos: [offset, 0.0, extent],
-            color: col_z,
+            color: col,
         });
     }
 
