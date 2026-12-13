@@ -274,3 +274,5 @@ Elenco puntato delle richieste e modifiche implementate in questo progetto:
 - **Release `v2.1.19` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.19` (`v2.1.19`), rigenerato `dist/RustJoystick-v2.1.19-arm64.dmg`, committato, taggato `v2.1.19` e pubblicato su GitHub.
 - **Aggiornamento setup di primo avvio (`v2.1.20`)**: aggiornato `assets/presets/default_attuale.json` con il setup attuale completo (avvio non in pausa `"paused": false`, musica di sottofondo attiva, priorità allarme e configurazione aggiornata).
 - **Release `v2.1.20` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.20` (`v2.1.20`), rigenerato `dist/RustJoystick-v2.1.20-arm64.dmg`, committato, taggato `v2.1.20` e pubblicato su GitHub.
+- **Aggiornamento setup di primo avvio (`v2.1.21`)**: aggiornato `assets/presets/default_attuale.json` con il salvataggio completo più recente (13/12/2026 16:52).
+- **Release `v2.1.21` macOS e GitHub**: aggiornata la versione in `Cargo.toml` a `2.1.21` (`v2.1.21`), rigenerato `dist/RustJoystick-v2.1.21-arm64.dmg`, committato, taggato `v2.1.21` e pubblicato su GitHub.
