@@ -289,7 +289,7 @@ impl App {
             (s, format!("Caricato: {}", path.display()))
         } else {
             (
-                SavedState::first_launch_default(),
+                crate::presets::preset_state(0),
                 String::from("Stato iniziale di default (primo avvio)"),
             )
         };
