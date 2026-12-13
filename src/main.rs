@@ -29,7 +29,9 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 use crate::audio::{AudioEngine, SoundEffect};
-use crate::characters::{default_characters, update_characters, Character, MAX_CHARACTER_INSTANCES};
+use crate::characters::{
+    default_characters, update_characters, Character, MAX_CHARACTER_INSTANCES, PACHUL_LASER_OWNER,
+};
 use crate::enemies::{
     append_distant_enemy_glints, append_enemy_turret_lines, append_spawn_origin_markers,
     append_heavy_thrusters, append_striker_thrusters, enemy_front_nose_pos,
@@ -225,6 +227,12 @@ struct App {
     show_aim_arc_guides: bool,
     show_characters: bool,
     character_scale: f32,
+    pachul_can_shoot: bool,
+    pachul_prefer_heavies: bool,
+    pachul_shot_interval_s: f32,
+    pachul_shots_fired: u32,
+    pachul_kills: u32,
+    pachul_heavies_killed: u32,
     characters: Vec<Character>,
     enemy_options: EnemyOptions,
     striker_trails: StrikerTrailsState,
@@ -441,6 +449,12 @@ impl App {
             show_aim_arc_guides: true,
             show_characters: true,
             character_scale: 1.0,
+            pachul_can_shoot: true,
+            pachul_prefer_heavies: true,
+            pachul_shot_interval_s: 7.0,
+            pachul_shots_fired: 0,
+            pachul_kills: 0,
+            pachul_heavies_killed: 0,
             characters: default_characters(),
             enemy_options: EnemyOptions::default(),
             striker_trails: StrikerTrailsState::new(),

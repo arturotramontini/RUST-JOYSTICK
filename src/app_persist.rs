@@ -96,6 +96,9 @@ impl App {
         self.interstellar_geometric_asteroids = saved.interstellar_geometric_asteroids;
         self.show_characters = saved.show_characters;
         self.character_scale = saved.character_scale.clamp(0.3, 5.0);
+        self.pachul_can_shoot = saved.pachul_can_shoot;
+        self.pachul_prefer_heavies = saved.pachul_prefer_heavies;
+        self.pachul_shot_interval_s = saved.pachul_shot_interval_s.clamp(2.0, 25.0);
         self.show_barrier_dome = saved.show_barrier_dome;
         self.show_universe = saved.show_universe;
         self.universe_twinkle = saved.universe_twinkle;
@@ -308,6 +311,9 @@ impl App {
         self.player_kills = [0, 0];
         self.player_shots_fired = [0, 0];
         self.player_misses = [0, 0];
+        self.pachul_shots_fired = 0;
+        self.pachul_kills = 0;
+        self.pachul_heavies_killed = 0;
         self.match_phase = MatchPhase::Idle;
         self.match_ended_by_timeout = false;
         self.match_end_enemies_remaining = 0;
@@ -461,6 +467,9 @@ impl App {
             show_aim_arc_guides: self.show_aim_arc_guides,
             show_characters: self.show_characters,
             character_scale: self.character_scale.clamp(0.3, 5.0),
+            pachul_can_shoot: self.pachul_can_shoot,
+            pachul_prefer_heavies: self.pachul_prefer_heavies,
+            pachul_shot_interval_s: self.pachul_shot_interval_s.clamp(2.0, 25.0),
             depth_lighting_fog: self.depth_lighting_fog,
             hide_scan_on_lock: self.hide_scan_on_lock,
             show_scan_tunnel: self.show_scan_tunnel,

@@ -123,6 +123,12 @@ pub struct UiStateMut<'a> {
     pub show_aim_arc_guides: &'a mut bool,
     pub show_characters: &'a mut bool,
     pub character_scale: &'a mut f32,
+    pub pachul_can_shoot: &'a mut bool,
+    pub pachul_prefer_heavies: &'a mut bool,
+    pub pachul_shot_interval_s: &'a mut f32,
+    pub pachul_shots_fired: u32,
+    pub pachul_kills: u32,
+    pub pachul_heavies_killed: u32,
     pub enemy_options: &'a mut EnemyOptions,
     pub active_striker_trails_count: usize,
     pub active_toxic_trails_count: usize,
@@ -1077,6 +1083,76 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                 ui.add_space(6.0);
 
+                // Riquadro 2c: Personaggio Pachul
+                egui::Frame::group(ui.style())
+                    .fill(hud_group_fill())
+                    .show(ui, |ui| {
+                        egui::CollapsingHeader::new(
+                            egui::RichText::new("Personaggio Pachul")
+                                .strong()
+                                .color(egui::Color32::from_rgb(135, 255, 165)),
+                        )
+                        .id_salt("pachul_character_box")
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.checkbox(state.show_characters, "Mostra Pachul")
+                                    .on_hover_text(
+                                        "Mostra Pachul sul piano interno alla cupola esterna.",
+                                    );
+                                ui.add_enabled_ui(*state.show_characters, |ui| {
+                                    ui.label("Dim.:");
+                                    ui.add(
+                                        egui::Slider::new(state.character_scale, 0.3..=5.0)
+                                            .fixed_decimals(1)
+                                            .suffix("x"),
+                                    );
+                                });
+                            });
+                            ui.add_enabled_ui(*state.show_characters, |ui| {
+                                ui.checkbox(
+                                    state.pachul_can_shoot,
+                                    "Spara ogni tanto (mira infallibile, 2 colpi)",
+                                )
+                                .on_hover_text(
+                                    "Quando ne ha voglia, Pachul punta il bersaglio per ~1 s con un laser magenta; se non lo perde spara 2 colpi infallibili.",
+                                );
+                                ui.add_enabled_ui(*state.pachul_can_shoot, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.add_space(12.0);
+                                        ui.checkbox(
+                                            state.pachul_prefer_heavies,
+                                            "Predilige le Corazzate",
+                                        )
+                                        .on_hover_text(
+                                            "Sceglie prioritariamente le Corazzate dentro la cupola; se non ce ne sono punta solo raramente gli altri bersagli.",
+                                        );
+                                    });
+                                    ui.horizontal(|ui| {
+                                        ui.add_space(12.0);
+                                        ui.label("Frequenza media:");
+                                        ui.add(
+                                            egui::Slider::new(
+                                                state.pachul_shot_interval_s,
+                                                2.0..=25.0,
+                                            )
+                                            .fixed_decimals(1)
+                                            .suffix(" s"),
+                                        );
+                                    });
+                                });
+                            });
+                            ui.small(format!(
+                                "Colpi: {}  |  Abbattuti: {} (Corazzate: {})",
+                                state.pachul_shots_fired,
+                                state.pachul_kills,
+                                state.pachul_heavies_killed
+                            ));
+                        });
+                    });
+
+                ui.add_space(6.0);
+
                 // Riquadro 3: Ruota Colore interattiva con codice RGBA #rrggbbaa
                 draw_color_wheel_box(ui, state.color_wheel_hsva, state.color_wheel_hex);
 
@@ -1248,20 +1324,6 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     ] {
                         ui.selectable_value(state.ground_terrain, val, label);
                     }
-                });
-                ui.horizontal(|ui| {
-                    ui.checkbox(state.show_characters, "Personaggi (Pachul)")
-                        .on_hover_text(
-                            "Mostra i personaggi amici sul piano interno alla cupola (es. Pachul).",
-                        );
-                    ui.add_enabled_ui(*state.show_characters, |ui| {
-                        ui.label("Dimensione:");
-                        ui.add(
-                            egui::Slider::new(state.character_scale, 0.3..=5.0)
-                                .fixed_decimals(1)
-                                .suffix("x"),
-                        );
-                    });
                 });
                 ui.checkbox(
                     state.show_enemy_droplines,
@@ -3067,10 +3129,12 @@ pub fn draw_minimap_square(
         egui::Stroke::new(2.2_f32, egui::Color32::from_rgba_unmultiplied(0, 128, 0, 128)),
     );
 
-    // Burst dei raggi laser in volo (G1 rosso, G2 ciano)
+    // Burst dei raggi laser in volo (G1 rosso, G2 ciano, Pachul verde)
     for laser in lasers {
         let laser_col = if laser.owner == 0 {
             egui::Color32::from_rgb(255, 35, 35)
+        } else if laser.owner == crate::characters::PACHUL_LASER_OWNER {
+            egui::Color32::from_rgb(65, 255, 90)
         } else {
             egui::Color32::from_rgb(35, 220, 255)
         };

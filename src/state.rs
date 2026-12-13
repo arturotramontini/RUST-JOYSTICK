@@ -230,6 +230,10 @@ fn default_character_scale() -> f32 {
     1.0
 }
 
+fn default_pachul_shot_interval_s() -> f32 {
+    7.0
+}
+
 fn default_interstellar_road_color() -> String {
     "#383C4233".to_string()
 }
@@ -765,6 +769,12 @@ pub struct SavedState {
     #[serde(default = "default_character_scale")]
     pub character_scale: f32,
     #[serde(default = "default_true")]
+    pub pachul_can_shoot: bool,
+    #[serde(default = "default_true")]
+    pub pachul_prefer_heavies: bool,
+    #[serde(default = "default_pachul_shot_interval_s")]
+    pub pachul_shot_interval_s: f32,
+    #[serde(default = "default_true")]
     pub depth_lighting_fog: bool,
     #[serde(default)]
     pub hide_scan_on_lock: bool,
@@ -922,6 +932,9 @@ impl SavedState {
             show_aim_arc_guides: true,
             show_characters: true,
             character_scale: default_character_scale(),
+            pachul_can_shoot: true,
+            pachul_prefer_heavies: true,
+            pachul_shot_interval_s: default_pachul_shot_interval_s(),
             depth_lighting_fog: true,
             hide_scan_on_lock: true,
             show_scan_tunnel: false,
@@ -1550,6 +1563,7 @@ pub fn step_toward_delta(delta: &mut f32, max_speed: f32, gain: f32, dt: f32) ->
 
 pub struct LaserShot {
     pub owner: u8,
+    pub target_id: Option<u64>,
     pub pos: Vec3,
     pub dir: Vec3,
     pub speed: f32,

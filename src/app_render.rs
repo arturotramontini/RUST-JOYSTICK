@@ -1647,6 +1647,8 @@ impl App {
             let head = tail + laser.dir * vis_len;
             let col = if laser.owner == 0 {
                 [1.0, 0.0, 0.0, 1.0]
+            } else if laser.owner == PACHUL_LASER_OWNER {
+                [0.25, 1.0, 0.35, 1.0]
             } else {
                 [0.0, 0.85, 1.0, 1.0]
             };
@@ -1655,6 +1657,24 @@ impl App {
                 end_and_pad: [head.x, head.y, head.z, -laser_r],
                 color: col,
             });
+        }
+        // Laser magenta sottile di puntamento di Pachul (~1 s prima della raffica da 2 colpi)
+        if self.show_characters && self.pachul_can_shoot {
+            for ch in &self.characters {
+                if cyl_instances.len() >= MAX_CYLINDER_INSTANCES {
+                    break;
+                }
+                if let Some((origin, target_pos)) = ch.aim_laser_segment() {
+                    let mid = (origin + target_pos) * 0.5;
+                    let dist_cam = (mid - eye).length();
+                    let beam_r = (dist_cam * 0.00055).max(0.003);
+                    cyl_instances.push(CylinderInstance {
+                        start_and_radius: [origin.x, origin.y, origin.z, beam_r],
+                        end_and_pad: [target_pos.x, target_pos.y, target_pos.z, -beam_r],
+                        color: [1.0, 0.08, 0.92, 1.0],
+                    });
+                }
+            }
         }
         if !cyl_instances.is_empty() {
             gpu.queue.write_buffer(
@@ -1852,6 +1872,12 @@ impl App {
                 show_aim_arc_guides: &mut self.show_aim_arc_guides,
                 show_characters: &mut self.show_characters,
                 character_scale: &mut self.character_scale,
+                pachul_can_shoot: &mut self.pachul_can_shoot,
+                pachul_prefer_heavies: &mut self.pachul_prefer_heavies,
+                pachul_shot_interval_s: &mut self.pachul_shot_interval_s,
+                pachul_shots_fired: self.pachul_shots_fired,
+                pachul_kills: self.pachul_kills,
+                pachul_heavies_killed: self.pachul_heavies_killed,
                 enemy_options: &mut self.enemy_options,
                 active_striker_trails_count: self.striker_trails.active_count(),
                 active_toxic_trails_count: self.toxic_trails.active_count(),
@@ -2614,6 +2640,9 @@ impl App {
             self.player_kills = [0, 0];
             self.player_shots_fired = [0, 0];
             self.player_misses = [0, 0];
+            self.pachul_shots_fired = 0;
+            self.pachul_kills = 0;
+            self.pachul_heavies_killed = 0;
             self.enemies_shot_down = 0;
             self.enemies_barrier_destroyed = 0;
             self.enemies_retreated = 0;
@@ -2651,6 +2680,9 @@ impl App {
             self.player_kills = [0, 0];
             self.player_shots_fired = [0, 0];
             self.player_misses = [0, 0];
+            self.pachul_shots_fired = 0;
+            self.pachul_kills = 0;
+            self.pachul_heavies_killed = 0;
             self.enemies_shot_down = 0;
             self.enemies_barrier_destroyed = 0;
             self.enemies_retreated = 0;

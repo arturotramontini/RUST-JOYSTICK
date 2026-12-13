@@ -1,8 +1,9 @@
 use glam::Vec3;
 
-use crate::state::{SimpleRng, BARRIER_RADIUS, DOME_RADIUS_XZ};
+use crate::state::{Enemy, EnemyKind, SimpleRng, BARRIER_RADIUS, DOME_RADIUS_XZ, LASER_SPEED};
 
 pub const MAX_CHARACTER_INSTANCES: usize = 16;
+pub const PACHUL_LASER_OWNER: u8 = 2;
 
 const PACHUL_MIN_RADIUS: f32 = BARRIER_RADIUS + 2.0;
 const PACHUL_MAX_RADIUS: f32 = DOME_RADIUS_XZ - 3.0;
@@ -18,6 +19,22 @@ pub enum CharacterBehavior {
     Wandering { target: Vec3, speed: f32 },
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum PachulAttackState {
+    None,
+    Aiming {
+        target_id: u64,
+        remaining: f32,
+        beam_origin: Vec3,
+        beam_end: Vec3,
+    },
+    FiringBurst {
+        target_id: u64,
+        shots_left: u8,
+        shot_delay: f32,
+    },
+}
+
 #[derive(Clone, Debug)]
 pub struct Character {
     pub kind: CharacterKind,
@@ -25,6 +42,15 @@ pub struct Character {
     pub yaw: f32,
     pub behavior: CharacterBehavior,
     pub walk_phase: f32,
+    pub shoot_cooldown: f32,
+    pub attack_state: PachulAttackState,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PachulShotRequest {
+    pub origin: Vec3,
+    pub dir: Vec3,
+    pub target_id: u64,
 }
 
 impl Character {
@@ -35,6 +61,19 @@ impl Character {
             yaw,
             behavior: CharacterBehavior::Idle { remaining: 2.0 },
             walk_phase: 0.0,
+            shoot_cooldown: 4.0,
+            attack_state: PachulAttackState::None,
+        }
+    }
+
+    pub fn aim_laser_segment(&self) -> Option<(Vec3, Vec3)> {
+        match self.attack_state {
+            PachulAttackState::Aiming {
+                beam_origin,
+                beam_end,
+                ..
+            } => Some((beam_origin, beam_end)),
+            _ => None,
         }
     }
 }
@@ -63,11 +102,194 @@ fn shortest_angle_diff(from: f32, to: f32) -> f32 {
     (to - from + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI
 }
 
-pub fn update_characters(characters: &mut [Character], dt: f32, scale: f32, rng: &mut SimpleRng) {
+fn pick_pachul_target<'a>(
+    enemies: &'a [Enemy],
+    prefer_heavies: bool,
+    rng: &mut SimpleRng,
+) -> Option<&'a Enemy> {
+    if prefer_heavies {
+        let heavies: Vec<&Enemy> = enemies
+            .iter()
+            .filter(|e| e.is_inside_dome() && e.kind == EnemyKind::Heavy)
+            .collect();
+        if !heavies.is_empty() {
+            let idx = (rng.next_u64() as usize) % heavies.len();
+            return Some(heavies[idx]);
+        }
+        // Nessuna Corazzata dentro la cupola: solo ogni tanto (30%) punta un altro bersaglio
+        if rng.range_f32(0.0, 1.0) >= 0.30 {
+            return None;
+        }
+    }
+    let others: Vec<&Enemy> = enemies.iter().filter(|e| e.is_inside_dome()).collect();
+    if others.is_empty() {
+        return None;
+    }
+    let idx = (rng.next_u64() as usize) % others.len();
+    Some(others[idx])
+}
+
+fn pachul_muzzle_origin(ch: &Character, scale: f32) -> Vec3 {
+    // Centro esatto tra i due occhi della mesh `pachul` (y = 0.99, z_forward = 0.35)
+    let forward = Vec3::new(ch.yaw.sin(), 0.0, -ch.yaw.cos());
+    ch.pos + Vec3::Y * (0.99 * scale) + forward * (0.35 * scale)
+}
+
+fn pachul_lead_dir(origin: Vec3, target: &Enemy) -> Vec3 {
+    let dist = (target.pos - origin).length();
+    let lead_t = (dist / LASER_SPEED).clamp(0.0, 0.45);
+    let predicted = target.pos + target.vel * lead_t;
+    (predicted - origin).normalize_or_zero()
+}
+
+fn face_target_xz(ch: &mut Character, target_pos: Vec3) {
+    let horiz = Vec3::new(target_pos.x - ch.pos.x, 0.0, target_pos.z - ch.pos.z);
+    if horiz.length_squared() > 1e-4 {
+        ch.yaw = horiz.x.atan2(-horiz.z);
+    }
+}
+
+pub fn update_characters(
+    characters: &mut [Character],
+    dt: f32,
+    scale: f32,
+    enemies: &[Enemy],
+    can_shoot: bool,
+    prefer_heavies: bool,
+    shot_interval_s: f32,
+    rng: &mut SimpleRng,
+) -> Vec<PachulShotRequest> {
     let dt = dt.clamp(0.0, 0.1);
     let scale = scale.max(0.1);
+    let shot_interval_s = shot_interval_s.clamp(1.5, 30.0);
+    let mut shots = Vec::new();
 
     for ch in characters {
+        if !can_shoot {
+            ch.attack_state = PachulAttackState::None;
+        } else {
+            match ch.attack_state {
+                PachulAttackState::None => {
+                    ch.shoot_cooldown -= dt;
+                    if ch.shoot_cooldown <= 0.0 {
+                        if let Some(target) = pick_pachul_target(enemies, prefer_heavies, rng) {
+                            ch.pos.y = 0.0;
+                            face_target_xz(ch, target.pos);
+                            let aim_duration = rng.range_f32(0.92, 1.12);
+                            ch.behavior = CharacterBehavior::Idle {
+                                remaining: aim_duration + 0.45,
+                            };
+                            ch.attack_state = PachulAttackState::Aiming {
+                                target_id: target.id,
+                                remaining: aim_duration,
+                                beam_origin: pachul_muzzle_origin(ch, scale),
+                                beam_end: target.pos,
+                            };
+                        } else {
+                            // Nessun bersaglio adatto al momento: riprova più tardi
+                            ch.shoot_cooldown = rng.range_f32(1.2, 2.8);
+                        }
+                    }
+                }
+                PachulAttackState::Aiming {
+                    target_id,
+                    remaining,
+                    ..
+                } => {
+                    if let Some(target) = enemies
+                        .iter()
+                        .find(|e| e.id == target_id && e.is_inside_dome())
+                    {
+                        ch.pos.y = 0.0;
+                        face_target_xz(ch, target.pos);
+                        let origin = pachul_muzzle_origin(ch, scale);
+                        let next_rem = remaining - dt;
+                        if next_rem <= 0.0 {
+                            let dir = pachul_lead_dir(origin, target);
+                            if dir.length_squared() > 0.5 {
+                                // Primo dei 2 colpi subito al termine del puntamento rosso
+                                shots.push(PachulShotRequest {
+                                    origin,
+                                    dir,
+                                    target_id,
+                                });
+                                ch.behavior = CharacterBehavior::Idle { remaining: 0.55 };
+                                ch.attack_state = PachulAttackState::FiringBurst {
+                                    target_id,
+                                    shots_left: 1,
+                                    shot_delay: 0.16,
+                                };
+                            } else {
+                                ch.attack_state = PachulAttackState::None;
+                                ch.shoot_cooldown = rng.range_f32(1.2, 2.6);
+                            }
+                        } else {
+                            ch.behavior = CharacterBehavior::Idle {
+                                remaining: next_rem + 0.35,
+                            };
+                            ch.attack_state = PachulAttackState::Aiming {
+                                target_id,
+                                remaining: next_rem,
+                                beam_origin: origin,
+                                beam_end: target.pos,
+                            };
+                        }
+                    } else {
+                        // Bersaglio perso durante il puntamento: annulla lo sparo
+                        ch.attack_state = PachulAttackState::None;
+                        ch.shoot_cooldown = rng.range_f32(1.5, 3.0);
+                    }
+                }
+                PachulAttackState::FiringBurst {
+                    target_id,
+                    shots_left,
+                    shot_delay,
+                } => {
+                    if let Some(target) = enemies
+                        .iter()
+                        .find(|e| e.id == target_id && e.is_inside_dome())
+                    {
+                        ch.pos.y = 0.0;
+                        face_target_xz(ch, target.pos);
+                        let next_delay = shot_delay - dt;
+                        if next_delay <= 0.0 {
+                            let origin = pachul_muzzle_origin(ch, scale);
+                            let dir = pachul_lead_dir(origin, target);
+                            if dir.length_squared() > 0.5 {
+                                shots.push(PachulShotRequest {
+                                    origin,
+                                    dir,
+                                    target_id,
+                                });
+                            }
+                            let rem_shots = shots_left.saturating_sub(1);
+                            if rem_shots == 0 {
+                                ch.attack_state = PachulAttackState::None;
+                                ch.shoot_cooldown = shot_interval_s * rng.range_f32(0.60, 1.55);
+                                ch.behavior = CharacterBehavior::Idle { remaining: 0.50 };
+                            } else {
+                                ch.attack_state = PachulAttackState::FiringBurst {
+                                    target_id,
+                                    shots_left: rem_shots,
+                                    shot_delay: 0.16,
+                                };
+                            }
+                        } else {
+                            ch.behavior = CharacterBehavior::Idle { remaining: 0.45 };
+                            ch.attack_state = PachulAttackState::FiringBurst {
+                                target_id,
+                                shots_left,
+                                shot_delay: next_delay,
+                            };
+                        }
+                    } else {
+                        // Bersaglio già abbattuto/perso prima del secondo colpo
+                        ch.attack_state = PachulAttackState::None;
+                        ch.shoot_cooldown = shot_interval_s * rng.range_f32(0.60, 1.55);
+                    }
+                }
+            }
+        }
         match ch.behavior {
             CharacterBehavior::Idle { ref mut remaining } => {
                 *remaining -= dt;
@@ -130,6 +352,8 @@ pub fn update_characters(characters: &mut [Character], dt: f32, scale: f32, rng:
             }
         }
     }
+
+    shots
 }
 
 #[cfg(test)]
@@ -141,11 +365,73 @@ mod tests {
         let mut chars = default_characters();
         let mut rng = SimpleRng::from_time();
         for _ in 0..600 {
-            update_characters(&mut chars, 0.04, 1.0, &mut rng);
+            update_characters(&mut chars, 0.04, 1.0, &[], false, true, 7.0, &mut rng);
             let p = &chars[0].pos;
             let r = Vec3::new(p.x, 0.0, p.z).length();
             assert!(r <= PACHUL_MAX_RADIUS + 1e-3, "Pachul fuori cupola: {r}");
             assert!(p.y >= 0.0, "Pachul sotto il piano: {}", p.y);
         }
+    }
+
+    #[test]
+    fn pachul_prefers_heavies_aims_red_laser_then_fires_two_shots() {
+        use crate::state::spawn_enemy_on_dome;
+        let mut rng = SimpleRng::from_time();
+        let mut striker = spawn_enemy_on_dome(&mut rng, Vec3::ZERO, 1);
+        striker.kind = EnemyKind::Striker;
+        striker.pos = Vec3::new(0.0, 10.0, -15.0);
+
+        let mut heavy = spawn_enemy_on_dome(&mut rng, Vec3::ZERO, 2);
+        heavy.kind = EnemyKind::Heavy;
+        heavy.pos = Vec3::new(12.0, 12.0, -20.0);
+
+        let enemies = vec![striker, heavy];
+        let mut chars = default_characters();
+        chars[0].shoot_cooldown = 0.01;
+
+        // 1) Inizia il puntamento laser rosso (nessun colpo immediato)
+        let s0 = update_characters(&mut chars, 0.04, 1.0, &enemies, true, true, 7.0, &mut rng);
+        assert!(s0.is_empty(), "Prima deve puntare con il laser rosso ~1s");
+        assert!(
+            chars[0].aim_laser_segment().is_some(),
+            "Il raggio di puntamento rosso deve essere attivo"
+        );
+
+        // 2) Simula ~1.6 s: deve sparare esattamente 2 colpi verso la Corazzata (id = 2)
+        let mut total_shots = Vec::new();
+        for _ in 0..40 {
+            let s = update_characters(&mut chars, 0.04, 1.0, &enemies, true, true, 7.0, &mut rng);
+            total_shots.extend(s);
+        }
+        assert_eq!(total_shots.len(), 2, "Pachul deve sparare 2 colpi");
+        assert!(
+            total_shots.iter().all(|s| s.target_id == 2),
+            "Pachul deve scegliere la Corazzata"
+        );
+        assert!(
+            chars[0].aim_laser_segment().is_none(),
+            "Dopo lo sparo il laser di puntamento deve spegnersi"
+        );
+    }
+
+    #[test]
+    fn pachul_aborts_shot_if_target_lost_during_aiming() {
+        use crate::state::spawn_enemy_on_dome;
+        let mut rng = SimpleRng::from_time();
+        let mut heavy = spawn_enemy_on_dome(&mut rng, Vec3::ZERO, 5);
+        heavy.kind = EnemyKind::Heavy;
+        heavy.pos = Vec3::new(10.0, 12.0, -18.0);
+
+        let mut chars = default_characters();
+        chars[0].shoot_cooldown = 0.01;
+
+        // Avvia il puntamento
+        let _ = update_characters(&mut chars, 0.04, 1.0, &[heavy], true, true, 7.0, &mut rng);
+        assert!(chars[0].aim_laser_segment().is_some());
+
+        // Bersaglio perso prima del termine del secondo di puntamento
+        let shots = update_characters(&mut chars, 0.04, 1.0, &[], true, true, 7.0, &mut rng);
+        assert!(shots.is_empty(), "Se perde il bersaglio non deve sparare");
+        assert!(chars[0].aim_laser_segment().is_none());
     }
 }
