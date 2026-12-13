@@ -728,7 +728,7 @@ impl ApplicationHandler for App {
             });
             let hud_attrs = Window::default_attributes()
                 .with_title(format!(
-                    "RUST-JOYSTICK {} — Controlli & Telemetria — versione sviluppata con aiuto di Codex",
+                    "RUST-JOYSTICK {} — Controlli & Telemetria — versione sviluppata con aiuto di Antigravity",
                     APP_VERSION
                 ))
                 .with_transparent(true)
@@ -755,7 +755,7 @@ impl ApplicationHandler for App {
             });
             let game_attrs = Window::default_attributes()
                 .with_title(format!(
-                    "RUST-JOYSTICK {} — Area Gioco 3D (25 FPS) — versione sviluppata con aiuto di Codex",
+                    "RUST-JOYSTICK {} — Area Gioco 3D (25 FPS) — versione sviluppata con aiuto di Antigravity",
                     APP_VERSION
                 ))
                 .with_inner_size(LogicalSize::new(
