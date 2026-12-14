@@ -31,6 +31,10 @@ impl App {
             self.audio_music_enabled,
             self.audio_music_volume_pct,
             self.audio_music_loop,
+            &self.audio_music_track,
+            self.audio_music_range_enabled,
+            self.audio_music_start_s,
+            self.audio_music_end_s,
         );
         let mut lx = 0.0f32;
         let mut ly = 0.0f32;
@@ -241,10 +245,11 @@ impl App {
             self.camera.clamp_pitch();
         }
 
+        let any_character_visible = self.show_pachul || self.show_daryl || self.show_galatto;
         // Routing controlli separati per Giocatore 1 (slot 0, cannone sotto) e Giocatore 2 (slot 1, cannone sopra)
         self.lasers.retain(|l| {
             if l.owner == PACHUL_LASER_OWNER {
-                self.show_characters && self.pachul_can_shoot
+                any_character_visible && self.pachul_can_shoot
             } else {
                 self.player_enabled
                     .get(l.owner as usize)
@@ -1564,9 +1569,11 @@ impl App {
             self.outer_dome_flicker_alpha = 14.0 / 255.0;
         }
 
-        if self.show_characters {
+        let enabled_kinds = [self.show_pachul, self.show_daryl, self.show_galatto];
+        if enabled_kinds.iter().any(|&v| v) {
             let pachul_shots = update_characters(
                 &mut self.characters,
+                enabled_kinds,
                 dt,
                 self.character_scale,
                 &self.enemies,

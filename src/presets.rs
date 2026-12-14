@@ -7,8 +7,12 @@ use crate::state::SavedState;
 /// (nome mostrato, contenuto JSON). Il JSON vuoto = default precedente (classico) di primo avvio.
 pub const PRESETS: &[(&str, &str)] = &[
     (
-        "Default attuale (13/12/2026)",
+        "Default attuale (14/12/2026)",
         include_str!("../assets/presets/default_attuale.json"),
+    ),
+    (
+        "Default precedente (13/12/2026)",
+        include_str!("../assets/presets/default_2026_12_13.json"),
     ),
     ("Default precedente (classico)", ""),
     (

@@ -238,6 +238,14 @@ fn default_interstellar_road_color() -> String {
     "#383C4233".to_string()
 }
 
+fn default_interstellar_road_height() -> f32 {
+    15.0
+}
+
+fn default_ground_glass_alpha_pct() -> f32 {
+    10.0
+}
+
 //--------------------------------------
 //
 //
@@ -348,6 +356,10 @@ pub fn default_audio_volume_pct() -> f32 {
 
 pub fn default_audio_music_volume_pct() -> f32 {
     45.0
+}
+
+pub fn default_audio_music_track() -> String {
+    "musica-gioco-1.mp3".to_string()
 }
 
 //--------------------------------------
@@ -731,6 +743,8 @@ pub struct SavedState {
     #[serde(default = "default_true")]
     pub show_game_scores: bool,
     #[serde(default = "default_true")]
+    pub show_game_bottom_hud: bool,
+    #[serde(default = "default_true")]
     pub show_game_clock: bool,
     #[serde(default = "default_true")]
     pub show_game_options_btn: bool,
@@ -738,14 +752,12 @@ pub struct SavedState {
     pub interstellar_travel: bool,
     #[serde(default = "default_interstellar_speed")]
     pub interstellar_speed: f32,
-    #[serde(default)]
-    pub interstellar_road: bool,
     #[serde(default = "default_true")]
     pub interstellar_route_markers: bool,
-    #[serde(default = "default_true")]
-    pub interstellar_road_filled: bool,
     #[serde(default = "default_interstellar_road_color")]
     pub interstellar_road_color: String,
+    #[serde(default = "default_interstellar_road_height")]
+    pub interstellar_road_height: f32,
     #[serde(default)]
     pub interstellar_geometric_asteroids: bool,
     #[serde(default = "default_true")]
@@ -760,12 +772,22 @@ pub struct SavedState {
     pub cull_barrier_wire_back: bool,
     #[serde(default)]
     pub ground_terrain: u8,
+    #[serde(default = "default_ground_glass_alpha_pct")]
+    pub ground_glass_alpha_pct: f32,
     #[serde(default = "default_true")]
     pub show_enemy_droplines: bool,
     #[serde(default = "default_true")]
     pub show_aim_arc_guides: bool,
     #[serde(default = "default_true")]
-    pub show_characters: bool,
+    pub show_pachul: bool,
+    #[serde(default = "default_true")]
+    pub show_daryl: bool,
+    #[serde(default = "default_true")]
+    pub show_galatto: bool,
+    #[serde(default)]
+    pub pachul_camera_follow: bool,
+    #[serde(default)]
+    pub camera_follow_character: crate::characters::CharacterKind,
     #[serde(default = "default_character_scale")]
     pub character_scale: f32,
     #[serde(default = "default_true")]
@@ -802,6 +824,14 @@ pub struct SavedState {
     pub audio_music_volume_pct: f32,
     #[serde(default = "default_true")]
     pub audio_music_loop: bool,
+    #[serde(default = "default_audio_music_track")]
+    pub audio_music_track: String,
+    #[serde(default)]
+    pub audio_music_range_enabled: bool,
+    #[serde(default)]
+    pub audio_music_start_s: f32,
+    #[serde(default)]
+    pub audio_music_end_s: f32,
     #[serde(default = "default_match_duration_secs")]
     pub match_duration_secs: u32,
     #[serde(default)]
@@ -913,14 +943,14 @@ impl SavedState {
             show_alarm_rings: true,
             alarm_priority_target: true,
             show_game_scores: true,
+            show_game_bottom_hud: true,
             show_game_clock: true,
             show_game_options_btn: true,
             interstellar_travel: false,
             interstellar_speed: default_interstellar_speed(),
-            interstellar_road: false,
             interstellar_route_markers: true,
-            interstellar_road_filled: true,
             interstellar_road_color: default_interstellar_road_color(),
+            interstellar_road_height: default_interstellar_road_height(),
             interstellar_geometric_asteroids: false,
             show_barrier_dome: false,
             show_outer_wire: false,
@@ -928,9 +958,14 @@ impl SavedState {
             cull_outer_wire_back: true,
             cull_barrier_wire_back: true,
             ground_terrain: 0,
+            ground_glass_alpha_pct: default_ground_glass_alpha_pct(),
             show_enemy_droplines: true,
             show_aim_arc_guides: true,
-            show_characters: true,
+            show_pachul: true,
+            show_daryl: true,
+            show_galatto: true,
+            pachul_camera_follow: false,
+            camera_follow_character: crate::characters::CharacterKind::Pachul,
             character_scale: default_character_scale(),
             pachul_can_shoot: true,
             pachul_prefer_heavies: true,
@@ -949,6 +984,10 @@ impl SavedState {
             audio_music_enabled: false,
             audio_music_volume_pct: default_audio_music_volume_pct(),
             audio_music_loop: true,
+            audio_music_track: default_audio_music_track(),
+            audio_music_range_enabled: false,
+            audio_music_start_s: 0.0,
+            audio_music_end_s: 0.0,
             match_duration_secs: 600,
             continuous_mode: false,
             match_total_enemies: 500,

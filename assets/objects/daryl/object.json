@@ -1,0 +1,79 @@
+{
+  "format_version": 1,
+  "name": "daryl",
+  "generator": "rust-texture v1.0.2",
+  "mesh_file": "mesh.obj",
+  "material_file": "material.mtl",
+  "texture_file": "texture.png",
+  "mesh_kind": "Daryl",
+  "segments": 14,
+  "mapping_mode": "UvAtlas",
+  "uv_origin": "bottom_left_obj",
+  "uv_scale": 1.0,
+  "uv_offset": [
+    0.0,
+    0.0
+  ],
+  "filter_mode": "Linear",
+  "wrap_mode": "Repeat",
+  "coordinate_system": {
+    "handedness": "right_handed",
+    "up": "+Y",
+    "forward": "+Z",
+    "unit": "meter"
+  },
+  "vertex_count": 4076,
+  "triangle_count": 3200,
+  "bounds": {
+    "min": [
+      -0.54,
+      0.0,
+      -0.436
+    ],
+    "max": [
+      0.418215,
+      1.7872169,
+      0.258
+    ],
+    "size": [
+      0.958215,
+      1.7872169,
+      0.694
+    ]
+  },
+  "anchors": {
+    "pivot": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "muzzle": [
+      0.0,
+      1.24,
+      0.27
+    ],
+    "aim_dir": [
+      0.0,
+      0.0,
+      1.0
+    ]
+  },
+  "parts": [
+    {
+      "id": 0,
+      "name": "Testa & Volto (Alto-SX)"
+    },
+    {
+      "id": 1,
+      "name": "Dreadlocks & Argento (Alto-DX)"
+    },
+    {
+      "id": 2,
+      "name": "Giacca & Mantello (Basso-SX)"
+    },
+    {
+      "id": 3,
+      "name": "Pantaloni, Cintura & Stivali (Basso-DX)"
+    }
+  ]
+}

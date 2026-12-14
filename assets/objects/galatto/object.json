@@ -1,0 +1,79 @@
+{
+  "format_version": 1,
+  "name": "galatto",
+  "generator": "rust-texture v1.0.2",
+  "mesh_file": "mesh.obj",
+  "material_file": "material.mtl",
+  "texture_file": "texture.png",
+  "mesh_kind": "Galatto",
+  "segments": 12,
+  "mapping_mode": "UvAtlas",
+  "uv_origin": "bottom_left_obj",
+  "uv_scale": 1.0,
+  "uv_offset": [
+    0.0,
+    0.0
+  ],
+  "filter_mode": "Linear",
+  "wrap_mode": "Repeat",
+  "coordinate_system": {
+    "handedness": "right_handed",
+    "up": "+Y",
+    "forward": "+Z",
+    "unit": "meter"
+  },
+  "vertex_count": 2336,
+  "triangle_count": 1144,
+  "bounds": {
+    "min": [
+      -0.81510055,
+      0.0,
+      -0.342
+    ],
+    "max": [
+      0.8641404,
+      2.47,
+      0.382
+    ],
+    "size": [
+      1.679241,
+      2.47,
+      0.724
+    ]
+  },
+  "anchors": {
+    "pivot": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "muzzle": [
+      0.0,
+      1.81,
+      0.28
+    ],
+    "aim_dir": [
+      0.0,
+      0.0,
+      1.0
+    ]
+  },
+  "parts": [
+    {
+      "id": 0,
+      "name": "Scafo Bianco & Blu (Alto-SX)"
+    },
+    {
+      "id": 1,
+      "name": "Occhi & Sorriso (Alto-DX)"
+    },
+    {
+      "id": 2,
+      "name": "Luci Ambra & Griglie (Basso-SX)"
+    },
+    {
+      "id": 3,
+      "name": "Cingoli, Cavi & Assali (Basso-DX)"
+    }
+  ]
+}

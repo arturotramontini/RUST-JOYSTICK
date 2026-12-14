@@ -40,6 +40,7 @@ pub struct UiActions {
     pub test_barrier_sound: bool,
     pub test_laser_sound: Option<usize>,
     pub restart_bg_music: bool,
+    pub seek_bg_music: Option<f32>,
     pub test_haptics: Option<HapticsTestAction>,
     pub exit_action: Option<bool>,
     pub cancel_exit: bool,
@@ -102,14 +103,14 @@ pub struct UiStateMut<'a> {
     pub show_alarm_rings: &'a mut bool,
     pub alarm_priority_target: &'a mut bool,
     pub show_game_scores: &'a mut bool,
+    pub show_game_bottom_hud: &'a mut bool,
     pub show_game_clock: &'a mut bool,
     pub show_game_options_btn: &'a mut bool,
     pub interstellar_travel: &'a mut bool,
     pub interstellar_speed: &'a mut f32,
-    pub interstellar_road: &'a mut bool,
     pub interstellar_route_markers: &'a mut bool,
-    pub interstellar_road_filled: &'a mut bool,
     pub interstellar_road_color: &'a mut String,
+    pub interstellar_road_height: &'a mut f32,
     pub interstellar_geometric_asteroids: &'a mut bool,
     pub show_barrier_dome: &'a mut bool,
     pub show_universe: &'a mut bool,
@@ -119,9 +120,14 @@ pub struct UiStateMut<'a> {
     pub cull_outer_wire_back: &'a mut bool,
     pub cull_barrier_wire_back: &'a mut bool,
     pub ground_terrain: &'a mut u8,
+    pub ground_glass_alpha_pct: &'a mut f32,
     pub show_enemy_droplines: &'a mut bool,
     pub show_aim_arc_guides: &'a mut bool,
-    pub show_characters: &'a mut bool,
+    pub show_pachul: &'a mut bool,
+    pub show_daryl: &'a mut bool,
+    pub show_galatto: &'a mut bool,
+    pub pachul_camera_follow: &'a mut bool,
+    pub camera_follow_character: &'a mut crate::characters::CharacterKind,
     pub character_scale: &'a mut f32,
     pub pachul_can_shoot: &'a mut bool,
     pub pachul_prefer_heavies: &'a mut bool,
@@ -147,6 +153,14 @@ pub struct UiStateMut<'a> {
     pub audio_music_enabled: &'a mut bool,
     pub audio_music_volume_pct: &'a mut f32,
     pub audio_music_loop: &'a mut bool,
+    pub audio_music_track: &'a mut String,
+    pub available_music_tracks: &'a [crate::audio::AudioTrack],
+    pub audio_music_range_enabled: &'a mut bool,
+    pub audio_music_start_s: &'a mut f32,
+    pub audio_music_end_s: &'a mut f32,
+    pub audio_music_track_duration_s: Option<f32>,
+    pub audio_music_pos_s: Option<f32>,
+    pub audio_music_seek_s: &'a mut f32,
     pub haptics_options: &'a mut HapticsOptions,
     pub color_wheel_hsva: &'a mut [f32; 4],
     pub color_wheel_hex: &'a mut String,
@@ -810,9 +824,12 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                 |ui| {
                                     ui.add(
                                         egui::Slider::new(state.audio_volume_pct, 0.0..=100.0)
-                                            .text("Volume")
+                                            .text("Volume effetti")
                                             .suffix("%")
                                             .step_by(1.0),
+                                    )
+                                    .on_hover_text(
+                                        "Controlla il volume degli effetti sonori (autonomo rispetto al Volume musica).",
                                     );
                                     ui.checkbox(state.audio_laser_enabled, "Emissione laser");
                                     ui.add_enabled_ui(*state.audio_laser_enabled, |ui| {
@@ -865,15 +882,37 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                     ui.separator();
                                     ui.checkbox(
                                         state.audio_music_enabled,
-                                        "Musica di sottofondo (musica-gioco-1)",
+                                        "Musica di sottofondo",
                                     );
                                     ui.add_enabled_ui(*state.audio_music_enabled, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.add_space(10.0);
+                                            ui.label("Traccia:");
+                                            let selected_label = state
+                                                .available_music_tracks
+                                                .iter()
+                                                .find(|t| t.file_name == *state.audio_music_track)
+                                                .map(|t| t.file_name.as_str())
+                                                .unwrap_or_else(|| state.audio_music_track.as_str());
+                                            egui::ComboBox::from_id_salt("bg_music_track_combo")
+                                                .selected_text(selected_label)
+                                                .width(220.0)
+                                                .show_ui(ui, |ui| {
+                                                    for track in state.available_music_tracks {
+                                                        ui.selectable_value(
+                                                            state.audio_music_track,
+                                                            track.file_name.clone(),
+                                                            &track.file_name,
+                                                        );
+                                                    }
+                                                });
+                                        });
                                         ui.horizontal(|ui| {
                                             ui.add_space(10.0);
                                             ui.add(
                                                 egui::Slider::new(
                                                     state.audio_music_volume_pct,
-                                                    0.0..=100.0,
+                                                    0.0..=200.0,
                                                 )
                                                 .text("Volume musica")
                                                 .suffix("%")
@@ -887,6 +926,128 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                                 actions.restart_bg_music = true;
                                             }
                                         });
+                                        let fmt_pos_mmss = |secs: f32| -> String {
+                                            let total = secs.max(0.0).round() as u32;
+                                            format!("{:02}:{:02}", total / 60, total % 60)
+                                        };
+                                        let max_seek_dur = state
+                                            .audio_music_track_duration_s
+                                            .unwrap_or(3600.0)
+                                            .max(10.0);
+                                        ui.horizontal(|ui| {
+                                            ui.add_space(10.0);
+                                            let pos_txt = match state.audio_music_pos_s {
+                                                Some(p) => {
+                                                    let p_s = p.max(0.0);
+                                                    match state.audio_music_track_duration_s {
+                                                        Some(tot) => format!(
+                                                            "Posizione: {:.0} s ({}) / {:.0} s ({})",
+                                                            p_s,
+                                                            fmt_pos_mmss(p_s),
+                                                            tot,
+                                                            fmt_pos_mmss(tot)
+                                                        ),
+                                                        None => format!(
+                                                            "Posizione: {:.0} s ({})",
+                                                            p_s,
+                                                            fmt_pos_mmss(p_s)
+                                                        ),
+                                                    }
+                                                }
+                                                None => "Posizione: --".to_string(),
+                                            };
+                                            ui.small(pos_txt);
+                                        });
+                                        ui.horizontal(|ui| {
+                                            ui.add_space(10.0);
+                                            ui.label("Vai a:");
+                                            let r_seek = ui.add(
+                                                egui::DragValue::new(state.audio_music_seek_s)
+                                                    .range(0.0..=max_seek_dur)
+                                                    .speed(1.0)
+                                                    .suffix(" s"),
+                                            );
+                                            if ui.small_button("Vai").clicked()
+                                                || (r_seek.lost_focus()
+                                                    && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                                            {
+                                                actions.seek_bg_music =
+                                                    Some((*state.audio_music_seek_s).max(0.0));
+                                            }
+                                        });
+                                        ui.horizontal(|ui| {
+                                            ui.add_space(10.0);
+                                            ui.checkbox(
+                                                state.audio_music_range_enabled,
+                                                "Intervallo (Da → A)",
+                                            )
+                                            .on_hover_text(
+                                                "Esegue il brano solo tra i due marcatori temporali (sia in Loop continuo che in riproduzione singola).",
+                                            );
+                                        });
+                                        if *state.audio_music_range_enabled {
+                                            let max_dur = state
+                                                .audio_music_track_duration_s
+                                                .unwrap_or(3600.0)
+                                                .max(10.0);
+                                            let fmt_mmss = |secs: f32| -> String {
+                                                let total = secs.max(0.0).round() as u32;
+                                                format!("{:02}:{:02}", total / 60, total % 60)
+                                            };
+                                            ui.horizontal(|ui| {
+                                                ui.add_space(20.0);
+                                                ui.label("Da:");
+                                                let r_from = ui.add(
+                                                    egui::DragValue::new(state.audio_music_start_s)
+                                                        .range(0.0..=max_dur)
+                                                        .speed(1.0)
+                                                        .suffix(" s"),
+                                                );
+                                                ui.label("A:");
+                                                let r_to = ui
+                                                    .add(
+                                                        egui::DragValue::new(
+                                                            state.audio_music_end_s,
+                                                        )
+                                                        .range(0.0..=max_dur)
+                                                        .speed(1.0)
+                                                        .suffix(" s"),
+                                                    )
+                                                    .on_hover_text(
+                                                        "0 s = fino alla fine del brano.",
+                                                    );
+                                                if ui.small_button("Applica").clicked()
+                                                    || r_from.drag_stopped()
+                                                    || r_to.drag_stopped()
+                                                    || ((r_from.lost_focus() || r_to.lost_focus())
+                                                        && ui.input(|i| {
+                                                            i.key_pressed(egui::Key::Enter)
+                                                        }))
+                                                {
+                                                    actions.restart_bg_music = true;
+                                                }
+                                            });
+                                            let end_txt = if *state.audio_music_end_s
+                                                > *state.audio_music_start_s + 0.05
+                                            {
+                                                fmt_mmss(*state.audio_music_end_s)
+                                            } else {
+                                                "Fine".to_string()
+                                            };
+                                            let tot_txt = state
+                                                .audio_music_track_duration_s
+                                                .map(|d| format!("  |  Tot: {}", fmt_mmss(d)))
+                                                .unwrap_or_default();
+                                            ui.horizontal(|ui| {
+                                                ui.add_space(20.0);
+                                                ui.small(format!(
+                                                    "{} → {}{}",
+                                                    fmt_mmss(*state.audio_music_start_s),
+                                                    end_txt,
+                                                    tot_txt
+                                                ));
+                                            });
+                                        }
                                     });
                                 },
                             );
@@ -1083,12 +1244,14 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                 ui.add_space(6.0);
 
-                // Riquadro 2c: Personaggio Pachul
+                // Riquadro 2c: Personaggi alleati (Pachul, Daryl, Galatto)
+                let any_character_shown =
+                    *state.show_pachul || *state.show_daryl || *state.show_galatto;
                 egui::Frame::group(ui.style())
                     .fill(hud_group_fill())
                     .show(ui, |ui| {
                         egui::CollapsingHeader::new(
-                            egui::RichText::new("Personaggio Pachul")
+                            egui::RichText::new("Personaggi (Pachul, Daryl, Galatto)")
                                 .strong()
                                 .color(egui::Color32::from_rgb(135, 255, 165)),
                         )
@@ -1096,11 +1259,15 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         .default_open(true)
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                ui.checkbox(state.show_characters, "Mostra Pachul")
-                                    .on_hover_text(
-                                        "Mostra Pachul sul piano interno alla cupola esterna.",
-                                    );
-                                ui.add_enabled_ui(*state.show_characters, |ui| {
+                                ui.checkbox(state.show_pachul, "Pachul")
+                                    .on_hover_text("Mostra Pachul sul piano interno alla cupola esterna.");
+                                ui.checkbox(state.show_daryl, "Daryl")
+                                    .on_hover_text("Mostra Daryl sul piano interno alla cupola esterna.");
+                                ui.checkbox(state.show_galatto, "Galatto")
+                                    .on_hover_text("Mostra Galatto sul piano interno alla cupola esterna.");
+                            });
+                            ui.add_enabled_ui(any_character_shown, |ui| {
+                                ui.horizontal(|ui| {
                                     ui.label("Dim.:");
                                     ui.add(
                                         egui::Slider::new(state.character_scale, 0.3..=5.0)
@@ -1108,14 +1275,35 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                             .suffix("x"),
                                     );
                                 });
-                            });
-                            ui.add_enabled_ui(*state.show_characters, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.checkbox(
+                                        state.pachul_camera_follow,
+                                        "Centra camera su",
+                                    )
+                                    .on_hover_text(
+                                        "Centra l'orbita della camera sul personaggio scelto invece che sulla torretta (in terza persona).",
+                                    );
+                                    ui.add_enabled_ui(*state.pachul_camera_follow, |ui| {
+                                        egui::ComboBox::from_id_salt("camera_follow_character_combo")
+                                            .selected_text(state.camera_follow_character.label())
+                                            .width(86.0)
+                                            .show_ui(ui, |ui| {
+                                                for kind in crate::characters::CharacterKind::ALL {
+                                                    ui.selectable_value(
+                                                        state.camera_follow_character,
+                                                        kind,
+                                                        kind.label(),
+                                                    );
+                                                }
+                                            });
+                                    });
+                                });
                                 ui.checkbox(
                                     state.pachul_can_shoot,
                                     "Spara ogni tanto (mira infallibile, 2 colpi)",
                                 )
                                 .on_hover_text(
-                                    "Quando ne ha voglia, Pachul punta il bersaglio per ~1 s con un laser magenta; se non lo perde spara 2 colpi infallibili.",
+                                    "Quando ne hanno voglia, i personaggi puntano il bersaglio per ~1 s con un laser magenta; se non lo perdono sparano 2 colpi infallibili.",
                                 );
                                 ui.add_enabled_ui(*state.pachul_can_shoot, |ui| {
                                     ui.horizontal(|ui| {
@@ -1219,12 +1407,14 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                             ui.horizontal(|ui| {
                                 if ui.button("Nascondi tutto").clicked() {
                                     *state.show_game_scores = false;
+                                    *state.show_game_bottom_hud = false;
                                     *state.show_minimap = false;
                                     *state.show_game_clock = false;
                                     *state.show_game_options_btn = false;
                                 }
                                 if ui.button("Mostra tutto").clicked() {
                                     *state.show_game_scores = true;
+                                    *state.show_game_bottom_hud = true;
                                     *state.show_minimap = true;
                                     *state.show_game_clock = true;
                                     *state.show_game_options_btn = true;
@@ -1232,7 +1422,11 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                             });
                             ui.checkbox(
                                 state.show_game_scores,
-                                "Punteggi e stato partita",
+                                "Punteggi e stato partita (riquadro)",
+                            );
+                            ui.checkbox(
+                                state.show_game_bottom_hud,
+                                "Punteggi / stato in basso",
                             );
                             ui.checkbox(state.show_minimap, "Minimappa / Radar");
                             ui.checkbox(state.show_game_clock, "Orologio / Timer sessione");
@@ -1270,10 +1464,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     ui.horizontal(|ui| {
                         ui.add_space(12.0);
                         ui.checkbox(state.interstellar_route_markers, "Strada e meta");
-                        ui.checkbox(state.interstellar_road, "Strada rotta");
-                        ui.add_enabled_ui(*state.interstellar_road, |ui| {
-                            ui.checkbox(state.interstellar_road_filled, "Piena")
-                                .on_hover_text("Se attivo, disegna la strada piena con bordi sfumati; altrimenti solo i bordi.");
+                        ui.add_enabled_ui(*state.interstellar_route_markers, |ui| {
                             ui.label("Col:");
                             ui.add(
                                 egui::TextEdit::singleline(state.interstellar_road_color)
@@ -1281,6 +1472,15 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                     .hint_text("#383C4233"),
                             );
                         });
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.label("Altezza strada:");
+                        ui.add(
+                            egui::Slider::new(state.interstellar_road_height, 1.0..=20.0)
+                                .fixed_decimals(0)
+                                .suffix(" m"),
+                        );
                     });
                     ui.horizontal(|ui| {
                         ui.add_space(12.0);
@@ -1325,6 +1525,17 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         ui.selectable_value(state.ground_terrain, val, label);
                     }
                 });
+                if *state.ground_terrain == 4 {
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.label("Vetro:");
+                        ui.add(
+                            egui::Slider::new(state.ground_glass_alpha_pct, 1.0..=70.0)
+                                .fixed_decimals(0)
+                                .suffix("%"),
+                        );
+                    });
+                }
                 ui.checkbox(
                     state.show_enemy_droplines,
                     "Filo a piombo e ombra bersagli",
@@ -2270,6 +2481,8 @@ pub fn draw_stylized_joystick(ui: &mut egui::Ui, st: &DualSenseState, connected:
 #[allow(clippy::too_many_arguments)]
 pub fn draw_game_scores_overlay(
     ctx: &egui::Context,
+    show_top_panel: bool,
+    show_bottom_hud: bool,
     player_enabled: [bool; 2],
     player_auto: [bool; 2],
     player_devices: [ControlDevice; 2],
@@ -2317,7 +2530,8 @@ pub fn draw_game_scores_overlay(
         None
     };
 
-    egui::Area::new(egui::Id::new("game_scores_overlay"))
+    if show_top_panel {
+        egui::Area::new(egui::Id::new("game_scores_overlay"))
         .anchor(egui::Align2::LEFT_TOP, egui::vec2(14.0, 14.0))
         .interactable(false)
         .show(ctx, |ui| {
@@ -2509,13 +2723,14 @@ pub fn draw_game_scores_overlay(
                     );
                 });
         });
+    }
 
     // Fascia inferiore centrale (senza riquadri né sfondi):
     // [G1: X pt]   [LOCKED]   |   [LOCKED]   [G2: Y pt]
     // con "★ IN TESTA" sopra il punteggio del giocatore in vantaggio
-    {
+    if show_bottom_hud {
         let painter = ctx.layer_painter(egui::LayerId::new(
-            egui::Order::Middle,
+            egui::Order::Foreground,
             egui::Id::new("game_bottom_hud_text"),
         ));
         let screen = ctx.screen_rect();
@@ -2595,7 +2810,7 @@ pub fn draw_game_scores_overlay(
 
     // Notifica di fine partita in alto a destra nella finestra GPU (compatta e traslucida
     // per lasciare libero il centro della cupola e vedere eventuali nemici residui)
-    if match_phase == MatchPhase::Finished {
+    if show_top_panel && match_phase == MatchPhase::Finished {
         let time_expired = match_ended_by_timeout;
         let (headline, accent) = match leader {
             Some(0) => (

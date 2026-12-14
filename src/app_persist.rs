@@ -85,16 +85,20 @@ impl App {
         self.show_alarm_rings = saved.show_alarm_rings;
         self.alarm_priority_target = saved.alarm_priority_target;
         self.show_game_scores = saved.show_game_scores;
+        self.show_game_bottom_hud = saved.show_game_bottom_hud;
         self.show_game_clock = saved.show_game_clock;
         self.show_game_options_btn = saved.show_game_options_btn;
         self.interstellar_travel = saved.interstellar_travel;
         self.interstellar_speed = saved.interstellar_speed.clamp(0.0, 100.0);
-        self.interstellar_road = saved.interstellar_road;
         self.interstellar_route_markers = saved.interstellar_route_markers;
-        self.interstellar_road_filled = saved.interstellar_road_filled;
         self.interstellar_road_color = saved.interstellar_road_color.clone();
+        self.interstellar_road_height = saved.interstellar_road_height.clamp(1.0, 20.0);
         self.interstellar_geometric_asteroids = saved.interstellar_geometric_asteroids;
-        self.show_characters = saved.show_characters;
+        self.show_pachul = saved.show_pachul;
+        self.show_daryl = saved.show_daryl;
+        self.show_galatto = saved.show_galatto;
+        self.pachul_camera_follow = saved.pachul_camera_follow;
+        self.camera_follow_character = saved.camera_follow_character;
         self.character_scale = saved.character_scale.clamp(0.3, 5.0);
         self.pachul_can_shoot = saved.pachul_can_shoot;
         self.pachul_prefer_heavies = saved.pachul_prefer_heavies;
@@ -169,6 +173,7 @@ impl App {
         self.cull_outer_wire_back = saved.cull_outer_wire_back;
         self.cull_barrier_wire_back = saved.cull_barrier_wire_back;
         self.ground_terrain = saved.ground_terrain.min(4);
+        self.ground_glass_alpha_pct = saved.ground_glass_alpha_pct.clamp(1.0, 70.0);
         self.show_enemy_droplines = saved.show_enemy_droplines;
         self.show_aim_arc_guides = saved.show_aim_arc_guides;
 
@@ -197,8 +202,16 @@ impl App {
         self.audio_barrier_enabled = saved.audio_barrier_enabled;
         self.audio_volume_pct = saved.audio_volume_pct.clamp(0.0, 100.0);
         self.audio_music_enabled = saved.audio_music_enabled;
-        self.audio_music_volume_pct = saved.audio_music_volume_pct.clamp(0.0, 100.0);
+        self.audio_music_volume_pct = saved.audio_music_volume_pct.clamp(0.0, 200.0);
         self.audio_music_loop = saved.audio_music_loop;
+        self.audio_music_track = if saved.audio_music_track.trim().is_empty() {
+            crate::state::default_audio_music_track()
+        } else {
+            saved.audio_music_track.clone()
+        };
+        self.audio_music_range_enabled = saved.audio_music_range_enabled;
+        self.audio_music_start_s = saved.audio_music_start_s.max(0.0);
+        self.audio_music_end_s = saved.audio_music_end_s.max(0.0);
 
         self.haptics_options = saved.haptics_options;
         self.haptics_options.intensity_pct = self.haptics_options.intensity_pct.clamp(0.0, 100.0);
@@ -448,14 +461,14 @@ impl App {
             show_alarm_rings: self.show_alarm_rings,
             alarm_priority_target: self.alarm_priority_target,
             show_game_scores: self.show_game_scores,
+            show_game_bottom_hud: self.show_game_bottom_hud,
             show_game_clock: self.show_game_clock,
             show_game_options_btn: self.show_game_options_btn,
             interstellar_travel: self.interstellar_travel,
             interstellar_speed: self.interstellar_speed,
-            interstellar_road: self.interstellar_road,
             interstellar_route_markers: self.interstellar_route_markers,
-            interstellar_road_filled: self.interstellar_road_filled,
             interstellar_road_color: self.interstellar_road_color.clone(),
+            interstellar_road_height: self.interstellar_road_height.clamp(1.0, 20.0),
             interstellar_geometric_asteroids: self.interstellar_geometric_asteroids,
             show_barrier_dome: self.show_barrier_dome,
             show_outer_wire: self.show_outer_wire,
@@ -463,9 +476,14 @@ impl App {
             cull_outer_wire_back: self.cull_outer_wire_back,
             cull_barrier_wire_back: self.cull_barrier_wire_back,
             ground_terrain: self.ground_terrain.min(4),
+            ground_glass_alpha_pct: self.ground_glass_alpha_pct.clamp(1.0, 70.0),
             show_enemy_droplines: self.show_enemy_droplines,
             show_aim_arc_guides: self.show_aim_arc_guides,
-            show_characters: self.show_characters,
+            show_pachul: self.show_pachul,
+            show_daryl: self.show_daryl,
+            show_galatto: self.show_galatto,
+            pachul_camera_follow: self.pachul_camera_follow,
+            camera_follow_character: self.camera_follow_character,
             character_scale: self.character_scale.clamp(0.3, 5.0),
             pachul_can_shoot: self.pachul_can_shoot,
             pachul_prefer_heavies: self.pachul_prefer_heavies,
@@ -484,6 +502,10 @@ impl App {
             audio_music_enabled: self.audio_music_enabled,
             audio_music_volume_pct: self.audio_music_volume_pct,
             audio_music_loop: self.audio_music_loop,
+            audio_music_track: self.audio_music_track.clone(),
+            audio_music_range_enabled: self.audio_music_range_enabled,
+            audio_music_start_s: self.audio_music_start_s.max(0.0),
+            audio_music_end_s: self.audio_music_end_s.max(0.0),
             match_duration_secs: self.match_duration_secs,
             continuous_mode: self.continuous_mode,
             match_total_enemies: self.match_total_enemies,

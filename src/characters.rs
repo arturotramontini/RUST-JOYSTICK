@@ -8,9 +8,50 @@ pub const PACHUL_LASER_OWNER: u8 = 2;
 const PACHUL_MIN_RADIUS: f32 = BARRIER_RADIUS + 2.0;
 const PACHUL_MAX_RADIUS: f32 = DOME_RADIUS_XZ - 3.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CharacterKind {
+    #[default]
     Pachul,
+    Daryl,
+    Galatto,
+}
+
+impl CharacterKind {
+    pub const ALL: [Self; 3] = [Self::Pachul, Self::Daryl, Self::Galatto];
+
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Pachul => 0,
+            Self::Daryl => 1,
+            Self::Galatto => 2,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Pachul => "Pachul",
+            Self::Daryl => "Daryl",
+            Self::Galatto => "Galatto",
+        }
+    }
+
+    /// Offset locale `(y_up, z_forward)` del punto di sparo a scala 1.0.
+    pub const fn muzzle_offset(self) -> (f32, f32) {
+        match self {
+            Self::Pachul => (0.99, 0.35),
+            Self::Daryl => (1.24, 0.27),
+            Self::Galatto => (1.81, 0.28),
+        }
+    }
+
+    /// Altezza locale del bersaglio camera in terza persona a scala 1.0.
+    pub const fn camera_focus_y(self) -> f32 {
+        match self {
+            Self::Pachul => 0.75,
+            Self::Daryl => 1.05,
+            Self::Galatto => 1.35,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -54,14 +95,14 @@ pub struct PachulShotRequest {
 }
 
 impl Character {
-    pub fn new_pachul(pos: Vec3, yaw: f32) -> Self {
+    pub fn new(kind: CharacterKind, pos: Vec3, yaw: f32, shoot_cooldown: f32) -> Self {
         Self {
-            kind: CharacterKind::Pachul,
+            kind,
             pos: Vec3::new(pos.x, 0.0, pos.z),
             yaw,
             behavior: CharacterBehavior::Idle { remaining: 2.0 },
             walk_phase: 0.0,
-            shoot_cooldown: 4.0,
+            shoot_cooldown,
             attack_state: PachulAttackState::None,
         }
     }
@@ -76,10 +117,27 @@ impl Character {
             _ => None,
         }
     }
+
+    /// Fattore `[0.0, 1.0]` di accorciamento delle zampette durante il saltino di camminata.
+    pub fn leg_tuck(&self) -> f32 {
+        if self.kind == CharacterKind::Galatto {
+            return 0.0;
+        }
+        match self.behavior {
+            CharacterBehavior::Wandering { .. } if self.pos.y > 0.0 => {
+                self.walk_phase.sin().abs().clamp(0.0, 1.0)
+            }
+            _ => 0.0,
+        }
+    }
 }
 
 pub fn default_characters() -> Vec<Character> {
-    vec![Character::new_pachul(Vec3::new(10.0, 0.0, -12.0), 0.4)]
+    vec![
+        Character::new(CharacterKind::Pachul, Vec3::new(10.0, 0.0, -12.0), 0.4, 4.0),
+        Character::new(CharacterKind::Daryl, Vec3::new(-12.0, 0.0, -9.0), -0.5, 5.5),
+        Character::new(CharacterKind::Galatto, Vec3::new(3.0, 0.0, 14.0), 2.4, 7.0),
+    ]
 }
 
 fn sample_dome_plane_target(rng: &mut SimpleRng, current: Vec3) -> Vec3 {
@@ -129,10 +187,10 @@ fn pick_pachul_target<'a>(
     Some(others[idx])
 }
 
-fn pachul_muzzle_origin(ch: &Character, scale: f32) -> Vec3 {
-    // Centro esatto tra i due occhi della mesh `pachul` (y = 0.99, z_forward = 0.35)
+fn character_muzzle_origin(ch: &Character, scale: f32) -> Vec3 {
+    let (y_up, z_fwd) = ch.kind.muzzle_offset();
     let forward = Vec3::new(ch.yaw.sin(), 0.0, -ch.yaw.cos());
-    ch.pos + Vec3::Y * (0.99 * scale) + forward * (0.35 * scale)
+    ch.pos + Vec3::Y * (y_up * scale) + forward * (z_fwd * scale)
 }
 
 fn pachul_lead_dir(origin: Vec3, target: &Enemy) -> Vec3 {
@@ -151,6 +209,7 @@ fn face_target_xz(ch: &mut Character, target_pos: Vec3) {
 
 pub fn update_characters(
     characters: &mut [Character],
+    enabled_kinds: [bool; 3],
     dt: f32,
     scale: f32,
     enemies: &[Enemy],
@@ -165,6 +224,10 @@ pub fn update_characters(
     let mut shots = Vec::new();
 
     for ch in characters {
+        if !enabled_kinds[ch.kind.index()] {
+            ch.attack_state = PachulAttackState::None;
+            continue;
+        }
         if !can_shoot {
             ch.attack_state = PachulAttackState::None;
         } else {
@@ -182,7 +245,7 @@ pub fn update_characters(
                             ch.attack_state = PachulAttackState::Aiming {
                                 target_id: target.id,
                                 remaining: aim_duration,
-                                beam_origin: pachul_muzzle_origin(ch, scale),
+                                beam_origin: character_muzzle_origin(ch, scale),
                                 beam_end: target.pos,
                             };
                         } else {
@@ -202,7 +265,7 @@ pub fn update_characters(
                     {
                         ch.pos.y = 0.0;
                         face_target_xz(ch, target.pos);
-                        let origin = pachul_muzzle_origin(ch, scale);
+                        let origin = character_muzzle_origin(ch, scale);
                         let next_rem = remaining - dt;
                         if next_rem <= 0.0 {
                             let dir = pachul_lead_dir(origin, target);
@@ -253,7 +316,7 @@ pub fn update_characters(
                         face_target_xz(ch, target.pos);
                         let next_delay = shot_delay - dt;
                         if next_delay <= 0.0 {
-                            let origin = pachul_muzzle_origin(ch, scale);
+                            let origin = character_muzzle_origin(ch, scale);
                             let dir = pachul_lead_dir(origin, target);
                             if dir.length_squared() > 0.5 {
                                 shots.push(PachulShotRequest {
@@ -365,11 +428,13 @@ mod tests {
         let mut chars = default_characters();
         let mut rng = SimpleRng::from_time();
         for _ in 0..600 {
-            update_characters(&mut chars, 0.04, 1.0, &[], false, true, 7.0, &mut rng);
-            let p = &chars[0].pos;
-            let r = Vec3::new(p.x, 0.0, p.z).length();
-            assert!(r <= PACHUL_MAX_RADIUS + 1e-3, "Pachul fuori cupola: {r}");
-            assert!(p.y >= 0.0, "Pachul sotto il piano: {}", p.y);
+            update_characters(&mut chars, [true; 3], 0.04, 1.0, &[], false, true, 7.0, &mut rng);
+            for ch in &chars {
+                let p = &ch.pos;
+                let r = Vec3::new(p.x, 0.0, p.z).length();
+                assert!(r <= PACHUL_MAX_RADIUS + 1e-3, "{} fuori cupola: {r}", ch.kind.label());
+                assert!(p.y >= 0.0, "{} sotto il piano: {}", ch.kind.label(), p.y);
+            }
         }
     }
 
@@ -386,11 +451,11 @@ mod tests {
         heavy.pos = Vec3::new(12.0, 12.0, -20.0);
 
         let enemies = vec![striker, heavy];
-        let mut chars = default_characters();
+        let mut chars = vec![default_characters().into_iter().next().unwrap()];
         chars[0].shoot_cooldown = 0.01;
 
         // 1) Inizia il puntamento laser rosso (nessun colpo immediato)
-        let s0 = update_characters(&mut chars, 0.04, 1.0, &enemies, true, true, 7.0, &mut rng);
+        let s0 = update_characters(&mut chars, [true; 3], 0.04, 1.0, &enemies, true, true, 7.0, &mut rng);
         assert!(s0.is_empty(), "Prima deve puntare con il laser rosso ~1s");
         assert!(
             chars[0].aim_laser_segment().is_some(),
@@ -400,7 +465,7 @@ mod tests {
         // 2) Simula ~1.6 s: deve sparare esattamente 2 colpi verso la Corazzata (id = 2)
         let mut total_shots = Vec::new();
         for _ in 0..40 {
-            let s = update_characters(&mut chars, 0.04, 1.0, &enemies, true, true, 7.0, &mut rng);
+            let s = update_characters(&mut chars, [true; 3], 0.04, 1.0, &enemies, true, true, 7.0, &mut rng);
             total_shots.extend(s);
         }
         assert_eq!(total_shots.len(), 2, "Pachul deve sparare 2 colpi");
@@ -422,16 +487,49 @@ mod tests {
         heavy.kind = EnemyKind::Heavy;
         heavy.pos = Vec3::new(10.0, 12.0, -18.0);
 
-        let mut chars = default_characters();
+        let mut chars = vec![default_characters().into_iter().next().unwrap()];
         chars[0].shoot_cooldown = 0.01;
 
         // Avvia il puntamento
-        let _ = update_characters(&mut chars, 0.04, 1.0, &[heavy], true, true, 7.0, &mut rng);
+        let _ = update_characters(&mut chars, [true; 3], 0.04, 1.0, &[heavy], true, true, 7.0, &mut rng);
         assert!(chars[0].aim_laser_segment().is_some());
 
         // Bersaglio perso prima del termine del secondo di puntamento
-        let shots = update_characters(&mut chars, 0.04, 1.0, &[], true, true, 7.0, &mut rng);
+        let shots = update_characters(&mut chars, [true; 3], 0.04, 1.0, &[], true, true, 7.0, &mut rng);
         assert!(shots.is_empty(), "Se perde il bersaglio non deve sparare");
         assert!(chars[0].aim_laser_segment().is_none());
+    }
+
+    #[test]
+    fn daryl_and_galatto_respect_visibility_and_aim_from_own_muzzle() {
+        use crate::state::spawn_enemy_on_dome;
+        let mut rng = SimpleRng::from_time();
+        let mut heavy = spawn_enemy_on_dome(&mut rng, Vec3::ZERO, 9);
+        heavy.kind = EnemyKind::Heavy;
+        heavy.pos = Vec3::new(0.0, 12.0, -18.0);
+
+        let mut chars = default_characters();
+        assert_eq!(chars.len(), 3);
+        for ch in &mut chars {
+            ch.shoot_cooldown = 0.01;
+        }
+
+        // Disabilita Pachul, abilita solo Daryl e Galatto
+        let _ = update_characters(
+            &mut chars,
+            [false, true, true],
+            0.04,
+            1.0,
+            &[heavy],
+            true,
+            true,
+            7.0,
+            &mut rng,
+        );
+        assert!(chars[0].aim_laser_segment().is_none(), "Pachul disabilitato non deve puntare");
+        let (daryl_orig, _) = chars[1].aim_laser_segment().expect("Daryl deve puntare");
+        let (galatto_orig, _) = chars[2].aim_laser_segment().expect("Galatto deve puntare");
+        assert!((daryl_orig.y - 1.24).abs() < 1e-3);
+        assert!((galatto_orig.y - 1.81).abs() < 1e-3);
     }
 }

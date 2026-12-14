@@ -59,7 +59,32 @@ impl App {
         };
 
         let aspect = gpu.game_config.width as f32 / gpu.game_config.height.max(1) as f32;
-        let (eye_raw, target_local) = self.camera.eye_and_target(&self.player);
+        let (mut eye_raw, mut target_local) = self.camera.eye_and_target(&self.player);
+        let character_enabled = [self.show_pachul, self.show_daryl, self.show_galatto];
+        let any_character_visible = character_enabled.iter().any(|&v| v);
+        if self.pachul_camera_follow && any_character_visible && !self.camera.first_person {
+            let followed = self
+                .characters
+                .iter()
+                .find(|ch| {
+                    ch.kind == self.camera_follow_character && character_enabled[ch.kind.index()]
+                })
+                .or_else(|| {
+                    self.characters
+                        .iter()
+                        .find(|ch| character_enabled[ch.kind.index()])
+                });
+            if let Some(ch) = followed {
+                let char_target = Vec3::new(
+                    ch.pos.x,
+                    ch.kind.camera_focus_y() * self.character_scale,
+                    ch.pos.z,
+                );
+                let delta = char_target - target_local;
+                target_local += delta;
+                eye_raw += delta;
+            }
+        }
         let route_elapsed = self.app_start_instant.elapsed().as_secs_f32();
         let route_yaw_d = self.interstellar_dest_yaw;
         let route_pitch_d = self.interstellar_dest_pitch;
@@ -172,7 +197,11 @@ impl App {
             self.universe_time,
             if self.universe_twinkle { 1.0 } else { 0.0 },
             self.universe_seed,
-            0.0,
+            if self.ground_terrain == 4 {
+                (self.ground_glass_alpha_pct / 100.0).clamp(0.01, 0.70)
+            } else {
+                1.0
+            },
         ];
         let universe_cam_uniform = CameraUniform {
             view_proj: universe_view_proj.to_cols_array_2d(),
@@ -980,6 +1009,10 @@ impl App {
             Vec::with_capacity(MAX_ENEMY_INSTANCES);
         let mut pachul_mesh_instances: Vec<SphereInstance> =
             Vec::with_capacity(MAX_CHARACTER_INSTANCES);
+        let mut daryl_mesh_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_CHARACTER_INSTANCES);
+        let mut galatto_mesh_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_CHARACTER_INSTANCES);
         let mut striker_mesh_instances: Vec<SphereInstance> =
             Vec::with_capacity(MAX_ENEMY_INSTANCES);
         let mut heavy_mesh_instances: Vec<SphereInstance> =
@@ -1242,10 +1275,10 @@ impl App {
         if self.show_outer_dome && self.show_outer_wire {
             const CARDINAL_SEGS: usize = 24;
             let cardinals: [([f32; 2], [f32; 4]); 4] = [
-                ([0.0, -1.0], [0.18, 0.50, 1.0, 0.95]), // Nord (-Z): Blu
-                ([1.0, 0.0], [1.0, 0.22, 0.22, 0.95]),  // Est (+X): Rosso
-                ([0.0, 1.0], [0.20, 0.95, 0.30, 0.95]), // Sud (+Z): Verde
-                ([-1.0, 0.0], [1.0, 0.90, 0.15, 0.95]), // Ovest (-X): Giallo
+                ([0.0, -1.0], [0.25, 0.55, 0.95, 0.10]), // Nord (-Z): Blu
+                ([1.0, 0.0], [0.85, 0.25, 0.25, 0.10]),  // Est (+X): Rosso
+                ([0.0, 1.0], [0.95, 0.95, 0.95, 0.10]),  // Sud (+Z): Bianco
+                ([-1.0, 0.0], [0.25, 0.85, 0.35, 0.10]), // Ovest (-X): Verde
             ];
             for (dir_xz, col) in cardinals {
                 for s in 0..CARDINAL_SEGS {
@@ -1280,7 +1313,7 @@ impl App {
             let base_speed = (6.0 + speed_norm * 240.0) * 2.0;
             let base_streak = 0.45 + speed_norm * 28.0;
 
-            if self.interstellar_road && self.interstellar_route_markers {
+            if self.interstellar_route_markers {
                 let road_col = {
                     let s = self.interstellar_road_color.trim().trim_start_matches('#');
                     if s.len() == 8 {
@@ -1299,102 +1332,142 @@ impl App {
                         } else {
                             [0.22, 0.24, 0.26, 0.20]
                         }
+                    } else if s.len() == 6 {
+                        if let (Ok(r), Ok(g), Ok(b)) = (
+                            u8::from_str_radix(&s[0..2], 16),
+                            u8::from_str_radix(&s[2..4], 16),
+                            u8::from_str_radix(&s[4..6], 16),
+                        ) {
+                            [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]
+                        } else {
+                            [0.22, 0.24, 0.26, 0.20]
+                        }
                     } else {
                         [0.22, 0.24, 0.26, 0.20]
                     }
                 };
-                let road_edge_col = [road_col[0], road_col[1], road_col[2], 0.0];
                 const ROAD_SEGS: usize = 48;
-                let mut prev_pts: Option<[Vec3; 4]> = None;
+                let road_h = self.interstellar_road_height.clamp(1.0, 20.0);
+                let mut prev: Option<([Vec3; 3], [f32; 4])> = None;
                 for s in 0..=ROAD_SEGS {
                     let t = s as f32 / ROAD_SEGS as f32;
                     let (tang, lat_dir, half_w) = route_cross(t);
-                    // Strada 15 metri sotto al piano lungo la normale del piano, convergente sulla meta a t = 1
+                    // Strada sotto al piano lungo la normale del piano, convergente sulla meta a t = 1
                     let center_w =
-                        route_base_curve(t) - route_plane_up * (15.0 * (1.0 - t * t * t));
+                        route_base_curve(t) - route_plane_up * (road_h * (1.0 - t * t * t));
                     let slope = tang.dot(Vec3::Y);
                     let shade = (1.0 + slope * 0.85).clamp(0.42, 1.32);
-                    let feather = half_w * 0.45;
-                    let pts = [
-                        road_inv_rot * (center_w - lat_dir * (half_w + feather)),
-                        road_inv_rot * (center_w - lat_dir * half_w),
-                        road_inv_rot * (center_w + lat_dir * half_w),
-                        road_inv_rot * (center_w + lat_dir * (half_w + feather)),
+                    let fade_far = (1.0 - t.powi(3) * 0.65).clamp(0.2, 1.0);
+                    let c_line = [
+                        (road_col[0] * shade).clamp(0.0, 1.0),
+                        (road_col[1] * shade).clamp(0.0, 1.0),
+                        (road_col[2] * shade).clamp(0.0, 1.0),
+                        road_col[3] * fade_far,
                     ];
-                    if let Some(p0) = prev_pts {
-                        let fade_far = (1.0 - t.powi(3) * 0.65).clamp(0.2, 1.0);
-                        let c_in = [
-                            (road_col[0] * shade).clamp(0.0, 1.0),
-                            (road_col[1] * shade).clamp(0.0, 1.0),
-                            (road_col[2] * shade).clamp(0.0, 1.0),
-                            road_col[3] * fade_far,
-                        ];
-                        if self.interstellar_road_filled {
-                            let push_quad = |verts: &mut Vec<LineVertex>,
-                                             a0: Vec3,
-                                             a1: Vec3,
-                                             b0: Vec3,
-                                             b1: Vec3,
-                                             ca: [f32; 4],
-                                             cb: [f32; 4]| {
-                                verts.push(LineVertex { world_pos: a0.to_array(), color: ca });
-                                verts.push(LineVertex { world_pos: a1.to_array(), color: ca });
-                                verts.push(LineVertex { world_pos: b1.to_array(), color: cb });
-                                verts.push(LineVertex { world_pos: a0.to_array(), color: ca });
-                                verts.push(LineVertex { world_pos: b1.to_array(), color: cb });
-                                verts.push(LineVertex { world_pos: b0.to_array(), color: cb });
-                            };
-                            push_quad(&mut hex_fill_verts, p0[0], pts[0], p0[1], pts[1], road_edge_col, c_in);
-                            push_quad(&mut hex_fill_verts, p0[1], pts[1], p0[2], pts[2], c_in, c_in);
-                            push_quad(&mut hex_fill_verts, p0[2], pts[2], p0[3], pts[3], c_in, road_edge_col);
-                        } else {
-                            let push_edge = |verts: &mut Vec<LineVertex>,
-                                             a0: Vec3,
-                                             a1: Vec3,
-                                             b0: Vec3,
-                                             b1: Vec3| {
-                                verts.push(LineVertex { world_pos: a0.to_array(), color: road_edge_col });
-                                verts.push(LineVertex { world_pos: a1.to_array(), color: road_edge_col });
-                                verts.push(LineVertex { world_pos: b1.to_array(), color: c_in });
-                                verts.push(LineVertex { world_pos: a0.to_array(), color: road_edge_col });
-                                verts.push(LineVertex { world_pos: b1.to_array(), color: c_in });
-                                verts.push(LineVertex { world_pos: b0.to_array(), color: c_in });
-                            };
-                            push_edge(&mut hex_fill_verts, p0[0], pts[0], p0[1], pts[1]);
-                            push_edge(&mut hex_fill_verts, p0[3], pts[3], p0[2], pts[2]);
+                    let pts = [
+                        road_inv_rot * (center_w - lat_dir * half_w),
+                        road_inv_rot * center_w,
+                        road_inv_rot * (center_w + lat_dir * half_w),
+                    ];
+                    if let Some((p0, c0)) = prev {
+                        for k in 0..3 {
+                            outline_verts.push(LineVertex {
+                                world_pos: p0[k].to_array(),
+                                color: c0,
+                            });
+                            outline_verts.push(LineVertex {
+                                world_pos: pts[k].to_array(),
+                                color: c_line,
+                            });
                         }
                     }
-                    prev_pts = Some(pts);
+                    prev = Some((pts, c_line));
                 }
-            }
-            if self.interstellar_route_markers {
-            let halo_r = 7.5_f32;
-            const HALO_SEGS: usize = 24;
-            let halo_center_col = [0.62, 0.88, 1.0, 0.20];
-            let halo_rim_col = [0.35, 0.72, 1.0, 0.0];
-            let halo_center_local = road_inv_rot * route_dest_pos;
-            for s in 0..HALO_SEGS {
-                let a0 = (s as f32 / HALO_SEGS as f32) * std::f32::consts::TAU;
-                let a1 = ((s + 1) as f32 / HALO_SEGS as f32) * std::f32::consts::TAU;
-                let p0 = road_inv_rot
-                    * (route_dest_pos
-                        + (route_dest_right * a0.cos() + route_dest_up * a0.sin()) * halo_r);
-                let p1 = road_inv_rot
-                    * (route_dest_pos
-                        + (route_dest_right * a1.cos() + route_dest_up * a1.sin()) * halo_r);
-                hex_fill_verts.push(LineVertex {
-                    world_pos: halo_center_local.to_array(),
-                    color: halo_center_col,
+
+                // Linea dal sotto del centro del piano (astronave) fino alla linea centrale della strada
+                let (tang_tc, lat_tc, half_w_tc) = route_cross(route_t_c);
+                let center_tc_w = route_base_curve(route_t_c)
+                    - route_plane_up * (road_h * (1.0 - route_t_c.powi(3)));
+                let p_road_center = road_inv_rot * center_tc_w;
+                let p_road_west = (road_inv_rot * (center_tc_w - lat_tc * half_w_tc)).to_array();
+                let p_road_east = (road_inv_rot * (center_tc_w + lat_tc * half_w_tc)).to_array();
+                let slope_tc = tang_tc.dot(Vec3::Y);
+                let shade_tc = (1.0 + slope_tc * 0.85).clamp(0.42, 1.32);
+                let c_drop = [
+                    (road_col[0] * shade_tc).clamp(0.0, 1.0),
+                    (road_col[1] * shade_tc).clamp(0.0, 1.0),
+                    (road_col[2] * shade_tc).clamp(0.0, 1.0),
+                    road_col[3],
+                ];
+                let p_center_top = Vec3::new(0.0, -0.02, 0.0);
+                let drop_len = (p_road_center - p_center_top).length();
+                let y_bot = p_center_top.y - drop_len;
+                let p_west_top = [-DOME_RADIUS_XZ, p_center_top.y, 0.0];
+                let p_west_bot = [-DOME_RADIUS_XZ, y_bot, 0.0];
+                let p_east_top = [DOME_RADIUS_XZ, p_center_top.y, 0.0];
+                let p_east_bot = [DOME_RADIUS_XZ, y_bot, 0.0];
+                outline_verts.push(LineVertex {
+                    world_pos: p_center_top.to_array(),
+                    color: c_drop,
                 });
-                hex_fill_verts.push(LineVertex {
-                    world_pos: p0.to_array(),
-                    color: halo_rim_col,
+                outline_verts.push(LineVertex {
+                    world_pos: p_road_center.to_array(),
+                    color: c_drop,
                 });
-                hex_fill_verts.push(LineVertex {
-                    world_pos: p1.to_array(),
-                    color: halo_rim_col,
+                // Linee perpendicolari dai bordi ovest ed est della cupola + traverse superiore e inferiore
+                for (a, b) in [
+                    (p_west_top, p_west_bot),
+                    (p_east_top, p_east_bot),
+                    (p_west_top, p_east_top),
+                    (p_west_bot, p_east_bot),
+                ] {
+                    outline_verts.push(LineVertex {
+                        world_pos: a,
+                        color: c_drop,
+                    });
+                    outline_verts.push(LineVertex {
+                        world_pos: b,
+                        color: c_drop,
+                    });
+                }
+                // Linea grigio scuro che congiunge i due bordi della strada al centro dell'astronave
+                let c_road_cross = [0.25, 0.27, 0.30, 0.85];
+                outline_verts.push(LineVertex {
+                    world_pos: p_road_west,
+                    color: c_road_cross,
                 });
-            }
+                outline_verts.push(LineVertex {
+                    world_pos: p_road_east,
+                    color: c_road_cross,
+                });
+
+                let halo_r = 2.5_f32;
+                const HALO_SEGS: usize = 24;
+                let halo_center_col = [0.62, 0.88, 1.0, 0.20];
+                let halo_rim_col = [0.35, 0.72, 1.0, 0.0];
+                let halo_center_local = road_inv_rot * route_dest_pos;
+                for s in 0..HALO_SEGS {
+                    let a0 = (s as f32 / HALO_SEGS as f32) * std::f32::consts::TAU;
+                    let a1 = ((s + 1) as f32 / HALO_SEGS as f32) * std::f32::consts::TAU;
+                    let p0 = road_inv_rot
+                        * (route_dest_pos
+                            + (route_dest_right * a0.cos() + route_dest_up * a0.sin()) * halo_r);
+                    let p1 = road_inv_rot
+                        * (route_dest_pos
+                            + (route_dest_right * a1.cos() + route_dest_up * a1.sin()) * halo_r);
+                    hex_fill_verts.push(LineVertex {
+                        world_pos: halo_center_local.to_array(),
+                        color: halo_center_col,
+                    });
+                    hex_fill_verts.push(LineVertex {
+                        world_pos: p0.to_array(),
+                        color: halo_rim_col,
+                    });
+                    hex_fill_verts.push(LineVertex {
+                        world_pos: p1.to_array(),
+                        color: halo_rim_col,
+                    });
+                }
             }
 
             const STAR_COUNT: usize = 220;
@@ -1526,23 +1599,27 @@ impl App {
                 bytemuck::cast_slice(&asteroide1_mesh_instances),
             );
         }
-        if self.show_characters {
+        if any_character_visible {
             for ch in &self.characters {
-                match ch.kind {
-                    crate::characters::CharacterKind::Pachul => {
-                        if pachul_mesh_instances.len() < MAX_CHARACTER_INSTANCES {
-                            pachul_mesh_instances.push(SphereInstance {
-                                pos_and_radius: [
-                                    ch.pos.x,
-                                    ch.pos.y,
-                                    ch.pos.z,
-                                    self.character_scale,
-                                ],
-                                color: [1.0, 1.0, 1.0, 1.0],
-                                yaw_and_pad: [ch.yaw, 0.0, 1.0, 0.0],
-                            });
-                        }
-                    }
+                if !character_enabled[ch.kind.index()] {
+                    continue;
+                }
+                let target_vec = match ch.kind {
+                    crate::characters::CharacterKind::Pachul => &mut pachul_mesh_instances,
+                    crate::characters::CharacterKind::Daryl => &mut daryl_mesh_instances,
+                    crate::characters::CharacterKind::Galatto => &mut galatto_mesh_instances,
+                };
+                if target_vec.len() < MAX_CHARACTER_INSTANCES {
+                    target_vec.push(SphereInstance {
+                        pos_and_radius: [
+                            ch.pos.x,
+                            ch.pos.y,
+                            ch.pos.z,
+                            self.character_scale,
+                        ],
+                        color: [1.0, 1.0, 1.0, 1.0],
+                        yaw_and_pad: [ch.yaw, ch.leg_tuck(), 1.0, 0.0],
+                    });
                 }
             }
         }
@@ -1559,6 +1636,20 @@ impl App {
                 &gpu.pachul_mesh.instance_buffer,
                 0,
                 bytemuck::cast_slice(&pachul_mesh_instances),
+            );
+        }
+        if !daryl_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.daryl_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&daryl_mesh_instances),
+            );
+        }
+        if !galatto_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.galatto_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&galatto_mesh_instances),
             );
         }
         if !striker_mesh_instances.is_empty() {
@@ -1658,9 +1749,12 @@ impl App {
                 color: col,
             });
         }
-        // Laser magenta sottile di puntamento di Pachul (~1 s prima della raffica da 2 colpi)
-        if self.show_characters && self.pachul_can_shoot {
+        // Laser magenta sottile di puntamento dei personaggi (~1 s prima della raffica da 2 colpi)
+        if any_character_visible && self.pachul_can_shoot {
             for ch in &self.characters {
+                if !character_enabled[ch.kind.index()] {
+                    continue;
+                }
                 if cyl_instances.len() >= MAX_CYLINDER_INSTANCES {
                     break;
                 }
@@ -1851,14 +1945,14 @@ impl App {
                 show_alarm_rings: &mut self.show_alarm_rings,
                 alarm_priority_target: &mut self.alarm_priority_target,
                 show_game_scores: &mut self.show_game_scores,
+                show_game_bottom_hud: &mut self.show_game_bottom_hud,
                 show_game_clock: &mut self.show_game_clock,
                 show_game_options_btn: &mut self.show_game_options_btn,
                 interstellar_travel: &mut self.interstellar_travel,
                 interstellar_speed: &mut self.interstellar_speed,
-                interstellar_road: &mut self.interstellar_road,
                 interstellar_route_markers: &mut self.interstellar_route_markers,
-                interstellar_road_filled: &mut self.interstellar_road_filled,
                 interstellar_road_color: &mut self.interstellar_road_color,
+                interstellar_road_height: &mut self.interstellar_road_height,
                 interstellar_geometric_asteroids: &mut self.interstellar_geometric_asteroids,
                 show_barrier_dome: &mut self.show_barrier_dome,
                 show_universe: &mut self.show_universe,
@@ -1868,9 +1962,14 @@ impl App {
                 cull_outer_wire_back: &mut self.cull_outer_wire_back,
                 cull_barrier_wire_back: &mut self.cull_barrier_wire_back,
                 ground_terrain: &mut self.ground_terrain,
+                ground_glass_alpha_pct: &mut self.ground_glass_alpha_pct,
                 show_enemy_droplines: &mut self.show_enemy_droplines,
                 show_aim_arc_guides: &mut self.show_aim_arc_guides,
-                show_characters: &mut self.show_characters,
+                show_pachul: &mut self.show_pachul,
+                show_daryl: &mut self.show_daryl,
+                show_galatto: &mut self.show_galatto,
+                pachul_camera_follow: &mut self.pachul_camera_follow,
+                camera_follow_character: &mut self.camera_follow_character,
                 character_scale: &mut self.character_scale,
                 pachul_can_shoot: &mut self.pachul_can_shoot,
                 pachul_prefer_heavies: &mut self.pachul_prefer_heavies,
@@ -1896,6 +1995,14 @@ impl App {
                 audio_music_enabled: &mut self.audio_music_enabled,
                 audio_music_volume_pct: &mut self.audio_music_volume_pct,
                 audio_music_loop: &mut self.audio_music_loop,
+                audio_music_track: &mut self.audio_music_track,
+                available_music_tracks: self.audio.music_tracks(),
+                audio_music_range_enabled: &mut self.audio_music_range_enabled,
+                audio_music_start_s: &mut self.audio_music_start_s,
+                audio_music_end_s: &mut self.audio_music_end_s,
+                audio_music_track_duration_s: self.audio.music_track_duration_s(),
+                audio_music_pos_s: self.audio.music_position_s(),
+                audio_music_seek_s: &mut self.audio_music_seek_s,
                 haptics_options: &mut self.haptics_options,
                 color_wheel_hsva: &mut self.color_wheel_hsva,
                 color_wheel_hex: &mut self.color_wheel_hex,
@@ -1963,9 +2070,11 @@ impl App {
                         .player
                         .lower_fire_upper_cannon_hit(self.player_enabled[1])
                         .is_some();
-                if self.show_game_scores {
+                if self.show_game_scores || self.show_game_bottom_hud {
                     draw_game_scores_overlay(
                         ctx,
+                        self.show_game_scores,
+                        self.show_game_bottom_hud,
                         self.player_enabled,
                         self.player_auto,
                         self.player_devices,
@@ -2032,29 +2141,21 @@ impl App {
                     );
                 }
                 {
-                    // Numero di avversari nella cupola, poco sotto la base della torretta
+                    // Numero di avversari nella cupola, in basso a sinistra poco sopra i riquadri egui
                     let n_in = self.enemies.iter().filter(|e| e.is_inside_dome()).count();
-                    let base = self.player.pos + Vec3::new(0.0, -0.5 * self.player.scale, 0.0);
-                    let clip = view_proj * base.extend(1.0);
-                    if clip.w > 0.0 {
-                        let ndc = clip.truncate() / clip.w;
-                        let sr = ctx.screen_rect();
-                        let pos = egui::pos2(
-                            sr.left() + (ndc.x * 0.5 + 0.5) * sr.width(),
-                            sr.top() + (0.5 - ndc.y * 0.5) * sr.height() + 22.0,
-                        );
-                        ctx.layer_painter(egui::LayerId::new(
-                            egui::Order::Foreground,
-                            egui::Id::new("dome_enemy_count"),
-                        ))
-                        .text(
-                            pos,
-                            egui::Align2::CENTER_CENTER,
-                            n_in.to_string(),
-                            egui::FontId::proportional(24.0),
-                            egui::Color32::from_rgb(120, 230, 255),
-                        );
-                    }
+                    let sr = ctx.screen_rect();
+                    let pos = egui::pos2(sr.left() + 18.0, sr.bottom() - 88.0);
+                    ctx.layer_painter(egui::LayerId::new(
+                        egui::Order::Foreground,
+                        egui::Id::new("dome_enemy_count"),
+                    ))
+                    .text(
+                        pos,
+                        egui::Align2::LEFT_BOTTOM,
+                        n_in.to_string(),
+                        egui::FontId::proportional(24.0),
+                        egui::Color32::from_rgb(120, 230, 255),
+                    );
                 }
                 if self.show_exit_confirm {
                     let (act, cancel) = draw_exit_confirm_modal(ctx, true);
@@ -2190,7 +2291,11 @@ impl App {
             // 0. Piano terreno texturizzato 128×128 (0: nessuno, 1: erba, 2: sabbia, 3: terriccio, 4: vetro)
             if self.ground_terrain >= 1 && self.ground_terrain <= 4 {
                 let bg = &gpu.ground_bind_groups[(self.ground_terrain - 1) as usize];
-                pass.set_pipeline(&gpu.ground_pipeline);
+                if self.ground_terrain == 4 {
+                    pass.set_pipeline(&gpu.ground_glass_pipeline);
+                } else {
+                    pass.set_pipeline(&gpu.ground_pipeline);
+                }
                 pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
                 pass.set_bind_group(1, bg, &[]);
                 pass.set_vertex_buffer(0, gpu.ground_vertex_buffer.slice(..));
@@ -2392,15 +2497,20 @@ impl App {
                 pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..m.index_count, 0, 0..asteroide2_mesh_instances.len() as u32);
             }
-            if !pachul_mesh_instances.is_empty() {
-                let m = &gpu.pachul_mesh;
-                pass.set_pipeline(&gpu.textured_mesh_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &m.texture_bind_group, &[]);
-                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
-                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..m.index_count, 0, 0..pachul_mesh_instances.len() as u32);
+            for (mesh, instances) in [
+                (&gpu.pachul_mesh, &pachul_mesh_instances),
+                (&gpu.daryl_mesh, &daryl_mesh_instances),
+                (&gpu.galatto_mesh, &galatto_mesh_instances),
+            ] {
+                if !instances.is_empty() {
+                    pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                    pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
+                    pass.set_bind_group(1, &mesh.texture_bind_group, &[]);
+                    pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                    pass.set_vertex_buffer(1, mesh.instance_buffer.slice(..));
+                    pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..mesh.index_count, 0, 0..instances.len() as u32);
+                }
             }
             if !striker_mesh_instances.is_empty() {
                 let m = gpu.active_striker_mesh(draw_striker_mh);
@@ -2777,12 +2887,26 @@ impl App {
                 self.audio_volume_pct,
             );
         }
-        if ui_actions.restart_bg_music {
+        if let Some(seek_s) = ui_actions.seek_bg_music {
+            self.audio.seek_background_music(
+                self.audio_enabled,
+                self.audio_music_enabled,
+                self.audio_music_volume_pct,
+                &self.audio_music_track,
+                self.audio_music_range_enabled,
+                self.audio_music_end_s,
+                seek_s,
+            );
+        } else if ui_actions.restart_bg_music {
             self.audio.restart_background_music(
                 self.audio_enabled,
                 self.audio_volume_pct,
                 self.audio_music_enabled,
                 self.audio_music_volume_pct,
+                &self.audio_music_track,
+                self.audio_music_range_enabled,
+                self.audio_music_start_s,
+                self.audio_music_end_s,
             );
         } else {
             self.audio.sync_background_music(
@@ -2791,6 +2915,10 @@ impl App {
                 self.audio_music_enabled,
                 self.audio_music_volume_pct,
                 self.audio_music_loop,
+                &self.audio_music_track,
+                self.audio_music_range_enabled,
+                self.audio_music_start_s,
+                self.audio_music_end_s,
             );
         }
         if toggle_hud_clicked {

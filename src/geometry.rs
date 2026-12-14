@@ -1557,7 +1557,7 @@ pub fn build_terrain_textures_128() -> [Vec<u8>; 4] {
             glass[idx] = gl_col[0] as u8;
             glass[idx + 1] = gl_col[1] as u8;
             glass[idx + 2] = gl_col[2] as u8;
-            glass[idx + 3] = (24.0 + gl_t * 14.0).round().clamp(20.0, 42.0) as u8;
+            glass[idx + 3] = 26;
         }
     }
 

@@ -4,17 +4,17 @@
     0.625,
     0.0
   ],
-  "player_facing_yaw": -623.91095,
-  "player2_facing_yaw": -153.87271,
-  "camera_yaw": 12.741251,
-  "camera_pitch": -0.24614291,
-  "camera_distance": 100.89206,
+  "player_facing_yaw": 18.8673,
+  "player2_facing_yaw": 44.080128,
+  "camera_yaw": 12.904483,
+  "camera_pitch": 0.4879291,
+  "camera_distance": 81.85526,
   "first_person": false,
   "swap_sticks": false,
   "invert_cannon_y": false,
   "rotate_turret_with_world": false,
   "show_joystick_widget": true,
-  "show_grid": true,
+  "show_grid": false,
   "show_compass": false,
   "show_minimap": false,
   "show_arrow": false,
@@ -40,44 +40,53 @@
   "p2_scan_scale": 4,
   "p1_multishot": 20,
   "p2_multishot": 5,
-  "show_outer_dome": false,
+  "show_outer_dome": true,
   "show_dome_breaches": false,
   "show_alarm_rings": true,
   "alarm_priority_target": true,
   "show_game_scores": false,
+  "show_game_bottom_hud": true,
   "show_game_clock": false,
   "show_game_options_btn": true,
   "interstellar_travel": true,
   "interstellar_speed": 100.0,
-  "interstellar_road": false,
-  "interstellar_route_markers": false,
-  "interstellar_road_filled": false,
-  "interstellar_road_color": "#383C4233",
+  "interstellar_route_markers": true,
+  "interstellar_road_color": "#70131aff",
+  "interstellar_road_height": 15.0,
   "interstellar_geometric_asteroids": false,
   "show_barrier_dome": false,
   "show_outer_wire": false,
   "show_barrier_wire": false,
   "cull_outer_wire_back": true,
   "cull_barrier_wire_back": true,
-  "ground_terrain": 0,
+  "ground_terrain": 1,
+  "ground_glass_alpha_pct": 10.0,
   "show_enemy_droplines": true,
   "show_aim_arc_guides": false,
   "show_characters": true,
+  "pachul_camera_follow": true,
   "character_scale": 2.5,
+  "pachul_can_shoot": true,
+  "pachul_prefer_heavies": true,
+  "pachul_shot_interval_s": 7.0,
   "depth_lighting_fog": false,
   "hide_scan_on_lock": true,
   "show_scan_tunnel": false,
   "show_scan_target_slice": false,
   "audio_enabled": true,
-  "audio_laser_enabled": false,
-  "p1_shot_sound": "Pistol",
-  "p2_shot_sound": "Pistol",
+  "audio_laser_enabled": true,
+  "p1_shot_sound": "Laser",
+  "p2_shot_sound": "Laser",
   "audio_hit_enabled": true,
   "audio_barrier_enabled": false,
-  "audio_volume_pct": 100.0,
+  "audio_volume_pct": 50.0,
   "audio_music_enabled": true,
-  "audio_music_volume_pct": 16.0,
+  "audio_music_volume_pct": 85.0,
   "audio_music_loop": true,
+  "audio_music_track": "horrible-music-played-by-an-incompetent-pianist.ogg",
+  "audio_music_range_enabled": true,
+  "audio_music_start_s": 190.0,
+  "audio_music_end_s": 3600.0,
   "match_duration_secs": 800,
   "continuous_mode": true,
   "match_total_enemies": 500,
@@ -96,633 +105,129 @@
   "turret_dark_color": false,
   "gyro_aim": false,
   "game_window_rect": {
-    "x": 213.0,
-    "y": 197.0,
-    "width": 1580.0,
-    "height": 908.0
+    "x": 74.0,
+    "y": 318.0,
+    "width": 1568.0,
+    "height": 931.0
   },
   "hud_window_rect": {
-    "x": 1830.0,
-    "y": 61.0,
-    "width": 730.0,
-    "height": 742.0
+    "x": 1726.0,
+    "y": 342.0,
+    "width": 746.0,
+    "height": 618.0
   },
   "saved_enemies": [
     {
-      "id": 5268,
+      "id": 21135,
       "kind": "Striker",
       "pos": [
-        59.370785,
-        29.554659,
-        -34.795444
+        463.72076,
+        282.48575,
+        -7.7167954
       ],
       "vel": [
-        11.763219,
-        -0.33097437,
-        23.767511
+        91.76852,
+        58.724834,
+        15.093236
       ],
       "radius": 0.5,
-      "speed": 0.4248367,
+      "speed": 0.3900023,
       "value": 100,
-      "spin_yaw": 81.353386,
-      "weave_time": 47.03988,
-      "weave_phase_h": 2.9516616,
-      "weave_phase_v": 1.9645339,
-      "weave_freq_h": 0.38512114,
-      "weave_freq_v": 0.45175135,
-      "weave_amp_h": 0.60964096,
-      "weave_amp_v": 0.26841155,
+      "spin_yaw": 74.29665,
+      "weave_time": 37.240208,
+      "weave_phase_h": 1.21499,
+      "weave_phase_v": 4.653354,
+      "weave_freq_h": 0.35874003,
+      "weave_freq_v": 0.311743,
+      "weave_amp_h": 0.7184178,
+      "weave_amp_v": 0.35556993,
       "hp": 2,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spiral",
-      "approach_progress": 0.6408586,
-      "approach_duration": 8.790119,
-      "approach_start": [
-        351.42303,
-        701.1421,
-        -348.9302
-      ],
-      "approach_entry": [
-        23.300491,
-        23.201656,
-        -14.42096
-      ],
-      "approach_ctrl1": [
-        243.14258,
-        477.42172,
-        -238.54213
-      ],
-      "approach_ctrl2": [
-        131.58093,
-        246.92198,
-        -124.809006
-      ],
-      "approach_spiral_turns": 1.0053309,
-      "approach_spiral_radius": 56.09697,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 2.222966,
-      "recon_angle_accum": 12.78276,
-      "recon_start_radius": 120.05524,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5279,
-      "kind": "Scout",
-      "pos": [
-        19.374659,
-        32.537613,
-        -66.654655
-      ],
-      "vel": [
-        28.730986,
-        0.39893642,
-        9.781292
-      ],
-      "radius": 0.4,
-      "speed": 0.57971257,
-      "value": 150,
-      "spin_yaw": 5.686619,
-      "weave_time": 43.92082,
-      "weave_phase_h": 6.2075863,
-      "weave_phase_v": 0.8057354,
-      "weave_freq_h": 0.5975189,
-      "weave_freq_v": 0.45638403,
-      "weave_amp_h": 0.7464358,
-      "weave_amp_v": 0.311529,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spiral",
-      "approach_progress": 0.64033425,
-      "approach_duration": 7.895119,
-      "approach_start": [
-        -250.7368,
-        672.87866,
-        -197.54016
-      ],
-      "approach_entry": [
-        -36.77646,
-        16.592516,
-        -4.568042
-      ],
-      "approach_ctrl1": [
-        -180.12988,
-        456.3042,
-        -133.85934
-      ],
-      "approach_ctrl2": [
-        -107.38337,
-        233.16693,
-        -68.24883
-      ],
-      "approach_spiral_turns": -1.4892025,
-      "approach_spiral_radius": 57.17048,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 2.220488,
-      "recon_angle_accum": 13.967142,
-      "recon_start_radius": 118.977425,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5282,
-      "kind": "Scout",
-      "pos": [
-        278.9643,
-        158.30162,
-        194.31213
-      ],
-      "vel": [
-        88.98416,
-        49.84299,
-        40.14404
-      ],
-      "radius": 0.4,
-      "speed": 0.61606073,
-      "value": 150,
-      "spin_yaw": 2.183155,
-      "weave_time": 39.280663,
-      "weave_phase_h": 0.17830579,
-      "weave_phase_v": 4.1327243,
-      "weave_freq_h": 0.47608173,
-      "weave_freq_v": 0.5605133,
-      "weave_amp_h": 0.7543256,
-      "weave_amp_v": 0.3916039,
-      "hp": 1,
-      "flight_phase": "Retreating",
-      "approach_style": "Spline",
-      "approach_progress": 0.55149084,
-      "approach_duration": 7.42642,
-      "approach_start": [
-        81.71136,
-        604.4053,
-        363.38263
-      ],
-      "approach_entry": [
-        8.84668,
-        23.805334,
-        24.60587
-      ],
-      "approach_ctrl1": [
-        -8.202914,
-        435.19626,
-        213.8881
-      ],
-      "approach_ctrl2": [
-        -28.484539,
-        211.35103,
-        89.073586
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.8131656,
-        0.45414802,
-        0.36402115
-      ],
-      "retreat_time": 5.2400656,
-      "recon_turns_total": 1.8791378,
-      "recon_angle_accum": 11.818815,
-      "recon_start_radius": 121.69817,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5285,
-      "kind": "Scout",
-      "pos": [
-        -18.995918,
-        13.624962,
-        75.48774
-      ],
-      "vel": [
-        -8.00556,
-        2.6406295,
-        2.815817
-      ],
-      "radius": 0.4,
-      "speed": 0.6598119,
-      "value": 150,
-      "spin_yaw": 5.4737225,
-      "weave_time": 41.3201,
-      "weave_phase_h": 1.2001632,
-      "weave_phase_v": 5.3443966,
-      "weave_freq_h": 0.60496235,
-      "weave_freq_v": 0.60369545,
-      "weave_amp_h": 0.82036555,
-      "weave_amp_v": 0.31821012,
-      "hp": 1,
       "flight_phase": "Retreating",
       "approach_style": "Direct",
-      "approach_progress": 0.7233384,
-      "approach_duration": 6.9894495,
+      "approach_progress": 0.66303664,
+      "approach_duration": 10.135218,
       "approach_start": [
-        -28.326908,
-        370.52756,
-        728.836
+        -498.3788,
+        295.12112,
+        20.808878
       ],
       "approach_entry": [
-        -10.0578575,
-        7.5612288,
-        42.29091
+        -37.231865,
+        12.980778,
+        15.490967
       ],
       "approach_ctrl1": [
-        -5.5960197,
-        240.26819,
-        490.6829
+        -336.27826,
+        197.21527,
+        34.831776
       ],
       "approach_ctrl2": [
-        -11.285319,
-        110.86088,
-        233.74455
+        -161.20453,
+        100.24842,
+        24.757353
       ],
       "approach_spiral_turns": 0.0,
       "approach_spiral_radius": 0.0,
       "retreat_plan": "None",
       "retreat_dir": [
-        -0.76199037,
-        0.39499065,
-        0.5131793
+        0.83444166,
+        0.53342956,
+        0.13842034
       ],
-      "retreat_time": 0.8799781,
-      "recon_turns_total": 1.9967954,
-      "recon_angle_accum": 12.561524,
-      "recon_start_radius": 120.917336,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5292,
-      "kind": "Scout",
-      "pos": [
-        -67.84063,
-        14.334121,
-        -29.83326
-      ],
-      "vel": [
-        -11.470335,
-        0.06692093,
-        27.930656
-      ],
-      "radius": 0.4,
-      "speed": 0.6174016,
-      "value": 150,
-      "spin_yaw": 2.3797233,
-      "weave_time": 39.08077,
-      "weave_phase_h": 6.1884975,
-      "weave_phase_v": 5.1434216,
-      "weave_freq_h": 0.5429185,
-      "weave_freq_v": 0.5953445,
-      "weave_amp_h": 0.6463597,
-      "weave_amp_v": 0.30385533,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spline",
-      "approach_progress": 0.65949106,
-      "approach_duration": 6.405014,
-      "approach_start": [
-        -500.89746,
-        512.8743,
-        69.04129
-      ],
-      "approach_entry": [
-        -23.379112,
-        23.132725,
-        14.555195
-      ],
-      "approach_ctrl1": [
-        -348.91132,
-        344.1961,
-        -20.899042
-      ],
-      "approach_ctrl2": [
-        -159.02727,
-        166.99785,
-        -47.776478
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 2.210274,
-      "recon_angle_accum": 12.262658,
-      "recon_start_radius": 115.98436,
+      "retreat_time": 6.919953,
+      "recon_turns_total": 1.5468298,
+      "recon_angle_accum": 9.730827,
+      "recon_start_radius": 121.33911,
       "recon_dir_sign": -1.0
     },
     {
-      "id": 5294,
+      "id": 21138,
       "kind": "Scout",
       "pos": [
-        -238.59404,
-        203.09247,
-        261.99124
+        -32.270992,
+        17.309935,
+        -4.041709
       ],
       "vel": [
-        -57.937683,
-        59.340195,
-        71.94127
+        3.365514,
+        -1.3330526,
+        -0.1108456
       ],
       "radius": 0.4,
-      "speed": 0.564242,
+      "speed": 0.6565266,
       "value": 150,
-      "spin_yaw": 4.1883187,
-      "weave_time": 30.719982,
-      "weave_phase_h": 2.2115161,
-      "weave_phase_v": 4.3681564,
-      "weave_freq_h": 0.50755465,
-      "weave_freq_v": 0.64693874,
-      "weave_amp_h": 0.9146144,
-      "weave_amp_v": 0.44464412,
-      "hp": 1,
-      "flight_phase": "Retreating",
-      "approach_style": "Spiral",
-      "approach_progress": 0.75429195,
-      "approach_duration": 6.024947,
-      "approach_start": [
-        839.96,
-        217.75505,
-        265.8853
-      ],
-      "approach_entry": [
-        35.959312,
-        17.3623,
-        -4.293926
-      ],
-      "approach_ctrl1": [
-        574.6398,
-        151.62543,
-        176.72615
-      ],
-      "approach_ctrl2": [
-        301.27954,
-        83.491905,
-        84.86522
-      ],
-      "approach_spiral_turns": -1.0206817,
-      "approach_spiral_radius": 34.731804,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        -0.5282371,
-        0.540663,
-        0.654713
-      ],
-      "retreat_time": 5.5203934,
-      "recon_turns_total": 1.590425,
-      "recon_angle_accum": 9.993192,
-      "recon_start_radius": 116.020195,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5295,
-      "kind": "Striker",
-      "pos": [
-        -39.890167,
-        17.45017,
-        52.88027
-      ],
-      "vel": [
-        -20.457798,
-        1.1037943,
-        -16.381096
-      ],
-      "radius": 0.5,
-      "speed": 0.37730563,
-      "value": 100,
-      "spin_yaw": 61.000175,
-      "weave_time": 34.92076,
-      "weave_phase_h": 0.68191516,
-      "weave_phase_v": 0.17252678,
-      "weave_freq_h": 0.37907878,
-      "weave_freq_v": 0.3203161,
-      "weave_amp_h": 0.5791212,
-      "weave_amp_v": 0.23967658,
-      "hp": 2,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spline",
-      "approach_progress": 0.69061685,
-      "approach_duration": 9.637701,
-      "approach_start": [
-        -26.77934,
-        -813.06396,
-        -10.528895
-      ],
-      "approach_entry": [
-        -21.732765,
-        22.28643,
-        19.41909
-      ],
-      "approach_ctrl1": [
-        -9.363281,
-        -102.56983,
-        -5.5568967
-      ],
-      "approach_ctrl2": [
-        -101.420975,
-        7.2968655,
-        124.11894
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.985157,
-      "recon_angle_accum": 12.488528,
-      "recon_start_radius": 73.077705,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5297,
-      "kind": "Striker",
-      "pos": [
-        -56.668247,
-        25.745754,
-        19.214182
-      ],
-      "vel": [
-        8.525856,
-        -1.4379373,
-        -10.640171
-      ],
-      "radius": 0.5,
-      "speed": 0.41189182,
-      "value": 100,
-      "spin_yaw": 62.7507,
-      "weave_time": 35.720535,
-      "weave_phase_h": 3.2824452,
-      "weave_phase_v": 1.1164553,
-      "weave_freq_h": 0.45470774,
-      "weave_freq_v": 0.45047802,
-      "weave_amp_h": 0.61865705,
-      "weave_amp_v": 0.26564586,
-      "hp": 2,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spiral",
-      "approach_progress": 0.71004224,
-      "approach_duration": 7.571837,
-      "approach_start": [
-        305.99097,
-        182.25604,
-        -462.70944
-      ],
-      "approach_entry": [
-        26.228275,
-        11.053263,
-        -32.371387
-      ],
-      "approach_ctrl1": [
-        213.66927,
-        125.75912,
-        -320.69788
-      ],
-      "approach_ctrl2": [
-        118.54996,
-        67.55018,
-        -174.38293
-      ],
-      "approach_spiral_turns": -1.1241242,
-      "approach_spiral_radius": 46.356384,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.5688658,
-      "recon_angle_accum": 9.858932,
-      "recon_start_radius": 117.67658,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5303,
-      "kind": "Scout",
-      "pos": [
-        93.50557,
-        59.374847,
-        149.80522
-      ],
-      "vel": [
-        67.55565,
-        30.467943,
-        55.00149
-      ],
-      "radius": 0.4,
-      "speed": 0.6077419,
-      "value": 150,
-      "spin_yaw": 3.3400455,
-      "weave_time": 30.759693,
-      "weave_phase_h": 4.4925528,
-      "weave_phase_v": 4.5640163,
-      "weave_freq_h": 0.53260255,
-      "weave_freq_v": 0.5099035,
-      "weave_amp_h": 0.781227,
-      "weave_amp_v": 0.37700975,
-      "hp": 1,
-      "flight_phase": "Retreating",
-      "approach_style": "Spline",
-      "approach_progress": 0.73550826,
-      "approach_duration": 7.832428,
-      "approach_start": [
-        253.35057,
-        -295.99506,
-        440.33734
-      ],
-      "approach_entry": [
-        9.527695,
-        14.735219,
-        37.68705
-      ],
-      "approach_ctrl1": [
-        111.85238,
-        -79.02703,
-        199.49905
-      ],
-      "approach_ctrl2": [
-        5.5786457,
-        -6.749604,
-        100.70565
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.7520048,
-        0.32478467,
-        0.57358855
-      ],
-      "retreat_time": 3.4404106,
-      "recon_turns_total": 1.9701264,
-      "recon_angle_accum": 12.391998,
-      "recon_start_radius": 68.0,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5311,
-      "kind": "Scout",
-      "pos": [
-        13.748288,
-        21.088459,
-        22.825857
-      ],
-      "vel": [
-        -3.54679,
-        -2.0119362,
-        -0.25200117
-      ],
-      "radius": 0.4,
-      "speed": 0.6749326,
-      "value": 150,
-      "spin_yaw": 0.907565,
-      "weave_time": 2.160993,
-      "weave_phase_h": 1.363573,
-      "weave_phase_v": 1.4344803,
-      "weave_freq_h": 0.51596814,
-      "weave_freq_v": 0.4493981,
-      "weave_amp_h": 0.65835536,
-      "weave_amp_v": 0.3337436,
+      "spin_yaw": 5.7177606,
+      "weave_time": 1.8000286,
+      "weave_phase_h": 3.0563211,
+      "weave_phase_v": 4.04598,
+      "weave_freq_h": 0.5210439,
+      "weave_freq_v": 0.645553,
+      "weave_amp_h": 0.651676,
+      "weave_amp_v": 0.30906117,
       "hp": 1,
       "flight_phase": "InsideDome",
       "approach_style": "Direct",
-      "approach_progress": 0.7463319,
-      "approach_duration": 6.6015706,
+      "approach_progress": 0.697492,
+      "approach_duration": 7.4342484,
       "approach_start": [
-        413.12137,
-        -588.09534,
-        363.309
+        -405.9953,
+        170.123,
+        -532.5503
       ],
       "approach_entry": [
-        33.58274,
-        12.762067,
-        22.620956
+        -27.871008,
+        20.463892,
+        -16.032253
       ],
       "approach_ctrl1": [
-        203.2442,
-        -104.11295,
-        109.17357
+        -255.25516,
+        119.90941,
+        -364.60858
       ],
       "approach_ctrl2": [
-        99.6992,
-        -2.1801872,
-        56.8727
+        -120.76033,
+        75.76865,
+        -166.28082
       ],
       "approach_spiral_turns": 0.0,
       "approach_spiral_radius": 0.0,
@@ -733,64 +238,379 @@
         -0.866
       ],
       "retreat_time": 0.0,
-      "recon_turns_total": 2.0465648,
-      "recon_angle_accum": 12.863302,
-      "recon_start_radius": 68.0,
+      "recon_turns_total": 2.0930746,
+      "recon_angle_accum": 13.158403,
+      "recon_start_radius": 119.07733,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21141,
+      "kind": "Scout",
+      "pos": [
+        35.488903,
+        22.662254,
+        -39.059875
+      ],
+      "vel": [
+        -9.921415,
+        -0.47619936,
+        13.828309
+      ],
+      "radius": 0.4,
+      "speed": 0.65843946,
+      "value": 150,
+      "spin_yaw": 4.062595,
+      "weave_time": 43.479977,
+      "weave_phase_h": 2.8902183,
+      "weave_phase_v": 0.8460144,
+      "weave_freq_h": 0.4696658,
+      "weave_freq_v": 0.5312307,
+      "weave_amp_h": 0.78633994,
+      "weave_amp_v": 0.28859955,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Direct",
+      "approach_progress": 0.65027356,
+      "approach_duration": 7.679246,
+      "approach_start": [
+        -204.61716,
+        633.04596,
+        -454.268
+      ],
+      "approach_entry": [
+        -0.8546748,
+        18.92149,
+        -34.305664
+      ],
+      "approach_ctrl1": [
+        -152.47412,
+        422.13626,
+        -292.07935
+      ],
+      "approach_ctrl2": [
+        -62.42983,
+        199.05763,
+        -137.73744
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 2.1541734,
+      "recon_angle_accum": 13.543608,
+      "recon_start_radius": 119.64581,
       "recon_dir_sign": 1.0
     },
     {
-      "id": 5313,
-      "kind": "Striker",
+      "id": 21159,
+      "kind": "Scout",
       "pos": [
-        69.92939,
-        29.264864,
-        62.570877
+        -20.199512,
+        20.17136,
+        -13.255566
       ],
       "vel": [
-        17.05398,
-        0.4088134,
-        -19.757896
+        2.74902,
+        -1.607613,
+        -2.1712382
       ],
-      "radius": 0.5,
-      "speed": 0.33786857,
-      "value": 100,
-      "spin_yaw": 56.368805,
-      "weave_time": 32.52068,
-      "weave_phase_h": 1.9368938,
-      "weave_phase_v": 3.4140878,
-      "weave_freq_h": 0.3448434,
-      "weave_freq_v": 0.37754342,
-      "weave_amp_h": 0.60890144,
-      "weave_amp_v": 0.24125014,
-      "hp": 2,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spline",
-      "approach_progress": 0.65733343,
-      "approach_duration": 8.66381,
+      "radius": 0.4,
+      "speed": 0.6865939,
+      "value": 150,
+      "spin_yaw": 0.4559552,
+      "weave_time": 5.879959,
+      "weave_phase_h": 4.19243,
+      "weave_phase_v": 3.380841,
+      "weave_freq_h": 0.59156185,
+      "weave_freq_v": 0.5959539,
+      "weave_amp_h": 0.82164186,
+      "weave_amp_v": 0.37110704,
+      "hp": 1,
+      "flight_phase": "InsideDome",
+      "approach_style": "Direct",
+      "approach_progress": 0.6968752,
+      "approach_duration": 7.347092,
       "approach_start": [
-        -409.8885,
-        143.1234,
-        346.6328
+        -452.03818,
+        338.73825,
+        526.6698
       ],
       "approach_entry": [
-        -21.602026,
-        24.653616,
-        10.943972
+        -7.1398587,
+        23.69645,
+        25.396393
       ],
       "approach_ctrl1": [
-        -340.11752,
-        137.67438,
-        148.20676
+        -299.46997,
+        240.18596,
+        341.07074
       ],
       "approach_ctrl2": [
-        -97.457504,
-        79.260994,
-        135.38596
+        -134.21346,
+        117.054306,
+        160.29797
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.7655762,
+      "recon_angle_accum": 11.1001,
+      "recon_start_radius": 118.194954,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21161,
+      "kind": "Striker",
+      "pos": [
+        65.40267,
+        12.992493,
+        55.528652
+      ],
+      "vel": [
+        -18.019663,
+        -0.7350483,
+        19.13914
+      ],
+      "radius": 0.5,
+      "speed": 0.4013817,
+      "value": 100,
+      "spin_yaw": 62.86983,
+      "weave_time": 37.360107,
+      "weave_phase_h": 2.6690054,
+      "weave_phase_v": 5.440113,
+      "weave_freq_h": 0.35930717,
+      "weave_freq_v": 0.33466807,
+      "weave_amp_h": 0.6120666,
+      "weave_amp_v": 0.31667015,
+      "hp": 2,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Direct",
+      "approach_progress": 0.6044723,
+      "approach_duration": 7.199501,
+      "approach_start": [
+        -312.51358,
+        681.0588,
+        -191.61458
+      ],
+      "approach_entry": [
+        -27.187395,
+        17.084389,
+        -24.392906
+      ],
+      "approach_ctrl1": [
+        -199.73282,
+        453.67645,
+        -135.23853
+      ],
+      "approach_ctrl2": [
+        -95.232185,
+        206.36214,
+        -78.06754
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 2.139013,
+      "recon_angle_accum": 9.47817,
+      "recon_start_radius": 119.43401,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 21162,
+      "kind": "Scout",
+      "pos": [
+        301.46506,
+        668.43097,
+        -715.47504
+      ],
+      "vel": [
+        41.646748,
+        68.94066,
+        -74.91822
+      ],
+      "radius": 0.4,
+      "speed": 0.62289095,
+      "value": 150,
+      "spin_yaw": 1.0183274,
+      "weave_time": 25.880022,
+      "weave_phase_h": 1.0477931,
+      "weave_phase_v": 6.0893106,
+      "weave_freq_h": 0.45495892,
+      "weave_freq_v": 0.3644725,
+      "weave_amp_h": 0.90979934,
+      "weave_amp_v": 0.43914622,
+      "hp": 1,
+      "flight_phase": "Retreating",
+      "approach_style": "Spline",
+      "approach_progress": 0.71680856,
+      "approach_duration": 5.8928823,
+      "approach_start": [
+        655.2555,
+        392.08078,
+        -449.91788
+      ],
+      "approach_entry": [
+        20.537855,
+        20.043272,
+        -25.541138
+      ],
+      "approach_ctrl1": [
+        389.51242,
+        311.24915,
+        -340.29132
+      ],
+      "approach_ctrl2": [
+        214.62521,
+        136.5726,
+        -109.0536
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.37860712,
+        0.6267323,
+        -0.6810751
+      ],
+      "retreat_time": 11.559969,
+      "recon_turns_total": 1.2767999,
+      "recon_angle_accum": 8.023201,
+      "recon_start_radius": 120.86566,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21165,
+      "kind": "Scout",
+      "pos": [
+        81.67277,
+        143.62038,
+        311.3913
+      ],
+      "vel": [
+        33.892754,
+        50.971394,
+        90.68146
+      ],
+      "radius": 0.4,
+      "speed": 0.67166203,
+      "value": 150,
+      "spin_yaw": 5.736254,
+      "weave_time": 32.120113,
+      "weave_phase_h": 5.352733,
+      "weave_phase_v": 3.222172,
+      "weave_freq_h": 0.5874481,
+      "weave_freq_v": 0.68880403,
+      "weave_amp_h": 0.8453611,
+      "weave_amp_v": 0.43786538,
+      "hp": 1,
+      "flight_phase": "Retreating",
+      "approach_style": "Spiral",
+      "approach_progress": 0.6966686,
+      "approach_duration": 6.7060404,
+      "approach_start": [
+        462.28735,
+        348.63773,
+        -256.3808
+      ],
+      "approach_entry": [
+        20.45219,
+        9.482763,
+        -37.334606
+      ],
+      "approach_ctrl1": [
+        316.48175,
+        236.71658,
+        -184.09555
+      ],
+      "approach_ctrl2": [
+        166.2578,
+        121.4039,
+        -109.61984
+      ],
+      "approach_spiral_turns": 1.3327436,
+      "approach_spiral_radius": 49.155563,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.3085913,
+        0.4662816,
+        0.82906747
+      ],
+      "retreat_time": 5.039989,
+      "recon_turns_total": 1.5799786,
+      "recon_angle_accum": 9.930979,
+      "recon_start_radius": 120.8563,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21168,
+      "kind": "Scout",
+      "pos": [
+        -42.51067,
+        20.219698,
+        69.853134
+      ],
+      "vel": [
+        -25.310196,
+        1.0922798,
+        -16.47831
+      ],
+      "radius": 0.4,
+      "speed": 0.65423065,
+      "value": 150,
+      "spin_yaw": 6.108327,
+      "weave_time": 34.960052,
+      "weave_phase_h": 0.4750517,
+      "weave_phase_v": 6.119231,
+      "weave_freq_h": 0.5568729,
+      "weave_freq_v": 0.6513592,
+      "weave_amp_h": 0.6522823,
+      "weave_amp_v": 0.35726184,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spline",
+      "approach_progress": 0.65311337,
+      "approach_duration": 7.2511845,
+      "approach_start": [
+        -230.40625,
+        287.07864,
+        -434.07697
+      ],
+      "approach_entry": [
+        -26.275145,
+        10.95813,
+        -32.40991
+      ],
+      "approach_ctrl1": [
+        -193.06131,
+        247.0903,
+        -244.1694
+      ],
+      "approach_ctrl2": [
+        -41.143974,
+        122.2655,
+        -142.99931
       ],
       "approach_spiral_turns": 0.0,
       "approach_spiral_radius": 0.0,
       "retreat_plan": {
-        "NearDome": 0.89616764
+        "NearDome": 0.89686257
       },
       "retreat_dir": [
         0.0,
@@ -798,185 +618,59 @@
         -0.866
       ],
       "retreat_time": 0.0,
-      "recon_turns_total": 2.1124742,
-      "recon_angle_accum": 7.9750056,
-      "recon_start_radius": 118.877426,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5316,
-      "kind": "Scout",
-      "pos": [
-        52.287674,
-        12.482475,
-        -71.42223
-      ],
-      "vel": [
-        23.53137,
-        -0.69512606,
-        19.122204
-      ],
-      "radius": 0.4,
-      "speed": 0.67035675,
-      "value": 150,
-      "spin_yaw": 4.6365805,
-      "weave_time": 31.16096,
-      "weave_phase_h": 5.196399,
-      "weave_phase_v": 5.9868975,
-      "weave_freq_h": 0.58095855,
-      "weave_freq_v": 0.5411012,
-      "weave_amp_h": 0.87232184,
-      "weave_amp_v": 0.39321858,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Direct",
-      "approach_progress": 0.7297043,
-      "approach_duration": 8.50623,
-      "approach_start": [
-        -785.6834,
-        317.00436,
-        266.5139
-      ],
-      "approach_entry": [
-        -32.284683,
-        19.7902,
-        7.464068
-      ],
-      "approach_ctrl1": [
-        -515.17615,
-        221.65697,
-        185.71841
-      ],
-      "approach_ctrl2": [
-        -234.56183,
-        114.88285,
-        91.60429
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "AfterRecon",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 2.1528156,
-      "recon_angle_accum": 8.8265705,
-      "recon_start_radius": 117.47344,
+      "recon_turns_total": 1.8885808,
+      "recon_angle_accum": 10.43957,
+      "recon_start_radius": 117.45439,
       "recon_dir_sign": 1.0
     },
     {
-      "id": 5319,
-      "kind": "Striker",
-      "pos": [
-        90.468506,
-        29.855587,
-        33.833015
-      ],
-      "vel": [
-        8.1849785,
-        -0.7515441,
-        -24.887545
-      ],
-      "radius": 0.5,
-      "speed": 0.36714602,
-      "value": 100,
-      "spin_yaw": 53.108196,
-      "weave_time": 29.480062,
-      "weave_phase_h": 3.9542944,
-      "weave_phase_v": 5.4965343,
-      "weave_freq_h": 0.4056798,
-      "weave_freq_v": 0.48641375,
-      "weave_amp_h": 0.5450475,
-      "weave_amp_v": 0.2184766,
-      "hp": 2,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spline",
-      "approach_progress": 0.71310353,
-      "approach_duration": 7.449199,
-      "approach_start": [
-        -33.34478,
-        187.4998,
-        728.88696
-      ],
-      "approach_entry": [
-        11.11483,
-        21.853394,
-        27.768963
-      ],
-      "approach_ctrl1": [
-        59.38912,
-        134.79529,
-        494.5746
-      ],
-      "approach_ctrl2": [
-        43.09491,
-        78.810265,
-        224.40065
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 2.2392955,
-      "recon_angle_accum": 7.2939515,
-      "recon_start_radius": 118.14406,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5322,
+      "id": 21171,
       "kind": "Scout",
       "pos": [
-        -73.02785,
-        17.846838,
-        7.161688
+        -73.79013,
+        11.259447,
+        23.375519
       ],
       "vel": [
-        0.07702282,
-        1.51796,
-        -30.800606
+        11.21766,
+        -0.2707955,
+        28.369534
       ],
       "radius": 0.4,
-      "speed": 0.57794225,
+      "speed": 0.6355235,
       "value": 150,
-      "spin_yaw": 6.077666,
-      "weave_time": 27.400015,
-      "weave_phase_h": 3.122355,
-      "weave_phase_v": 0.07955578,
-      "weave_freq_h": 0.5421566,
-      "weave_freq_v": 0.47104874,
-      "weave_amp_h": 0.7321385,
-      "weave_amp_v": 0.2976183,
+      "spin_yaw": 3.994837,
+      "weave_time": 35.239956,
+      "weave_phase_h": 3.4540098,
+      "weave_phase_v": 5.4211807,
+      "weave_freq_h": 0.46095556,
+      "weave_freq_v": 0.525196,
+      "weave_amp_h": 0.6767113,
+      "weave_amp_v": 0.27366862,
       "hp": 1,
       "flight_phase": "ReconSpiral",
       "approach_style": "Spline",
-      "approach_progress": 0.6398192,
-      "approach_duration": 8.603095,
+      "approach_progress": 0.62687415,
+      "approach_duration": 6.84031,
       "approach_start": [
-        238.669,
-        780.0214,
-        418.4127
+        255.68945,
+        214.55647,
+        399.10342
       ],
       "approach_entry": [
-        -5.8941917,
-        6.3161554,
-        43.541187
+        9.422451,
+        24.819698,
+        21.867508
       ],
       "approach_ctrl1": [
-        206.04301,
-        518.41956,
-        254.98485
+        76.33406,
+        204.62326,
+        305.8183
       ],
       "approach_ctrl2": [
-        108.09706,
-        236.6688,
-        90.50545
+        115.46619,
+        111.61657,
+        86.34599
       ],
       "approach_spiral_turns": 0.0,
       "approach_spiral_radius": 0.0,
@@ -987,1004 +681,122 @@
         -0.866
       ],
       "retreat_time": 0.0,
-      "recon_turns_total": 1.5056999,
-      "recon_angle_accum": 8.396907,
-      "recon_start_radius": 119.617935,
+      "recon_turns_total": 2.1144547,
+      "recon_angle_accum": 10.683152,
+      "recon_start_radius": 119.24607,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21175,
+      "kind": "Scout",
+      "pos": [
+        56.646873,
+        10.222232,
+        -55.930313
+      ],
+      "vel": [
+        19.87436,
+        -0.12683013,
+        23.12495
+      ],
+      "radius": 0.4,
+      "speed": 0.6129674,
+      "value": 150,
+      "spin_yaw": 1.4789504,
+      "weave_time": 33.600327,
+      "weave_phase_h": 4.1130223,
+      "weave_phase_v": 5.4857407,
+      "weave_freq_h": 0.6355158,
+      "weave_freq_v": 0.72420913,
+      "weave_amp_h": 0.82883894,
+      "weave_amp_v": 0.4316672,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spiral",
+      "approach_progress": 0.7053438,
+      "approach_duration": 7.3504944,
+      "approach_start": [
+        -222.3944,
+        449.11246,
+        548.2402
+      ],
+      "approach_entry": [
+        -13.072084,
+        19.749798,
+        30.510891
+      ],
+      "approach_ctrl1": [
+        -153.31802,
+        307.42276,
+        377.3895
+      ],
+      "approach_ctrl2": [
+        -82.14844,
+        161.43947,
+        201.36154
+      ],
+      "approach_spiral_turns": -0.8836949,
+      "approach_spiral_radius": 49.36775,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 2.0697792,
+      "recon_angle_accum": 9.89469,
+      "recon_start_radius": 121.10161,
       "recon_dir_sign": 1.0
     },
     {
-      "id": 5323,
+      "id": 21179,
       "kind": "Striker",
       "pos": [
-        79.35819,
-        138.52936,
-        -221.31915
+        17.150604,
+        23.52159,
+        -30.72041
       ],
       "vel": [
-        54.113342,
-        58.681034,
-        -71.313126
+        -7.520387,
+        -5.035641,
+        13.094797
       ],
       "radius": 0.5,
-      "speed": 0.38247612,
+      "speed": 0.39751968,
       "value": 100,
-      "spin_yaw": 51.90329,
-      "weave_time": 21.679789,
-      "weave_phase_h": 0.06835765,
-      "weave_phase_v": 3.2348108,
-      "weave_freq_h": 0.3539768,
-      "weave_freq_v": 0.2927641,
-      "weave_amp_h": 0.4904983,
-      "weave_amp_v": 0.17310996,
-      "hp": 2,
-      "flight_phase": "Retreating",
-      "approach_style": "Spiral",
-      "approach_progress": 0.6890593,
-      "approach_duration": 11.238956,
-      "approach_start": [
-        10.177121,
-        -681.1722,
-        16.499443
-      ],
-      "approach_entry": [
-        23.430635,
-        24.184013,
-        -9.576321
-      ],
-      "approach_ctrl1": [
-        -2.4355035,
-        -68.35287,
-        12.928621
-      ],
-      "approach_ctrl2": [
-        155.63165,
-        6.0543566,
-        -46.92344
-      ],
-      "approach_spiral_turns": 0.949769,
-      "approach_spiral_radius": 15.170734,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.5253155,
-        0.5430105,
-        -0.6551208
-      ],
-      "retreat_time": 4.3202972,
-      "recon_turns_total": 1.1829927,
-      "recon_angle_accum": 7.4439564,
-      "recon_start_radius": 68.741196,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5325,
-      "kind": "Scout",
-      "pos": [
-        -154.6236,
-        135.00774,
-        -342.6509
-      ],
-      "vel": [
-        -46.424007,
-        41.192005,
-        -90.48508
-      ],
-      "radius": 0.4,
-      "speed": 0.652863,
-      "value": 150,
-      "spin_yaw": 1.2256061,
-      "weave_time": 20.160074,
-      "weave_phase_h": 5.332859,
-      "weave_phase_v": 3.1968029,
-      "weave_freq_h": 0.562399,
-      "weave_freq_v": 0.44416443,
-      "weave_amp_h": 0.83868873,
-      "weave_amp_v": 0.451029,
-      "hp": 1,
-      "flight_phase": "Retreating",
-      "approach_style": "Spline",
-      "approach_progress": 0.59908116,
-      "approach_duration": 8.0121765,
-      "approach_start": [
-        45.398502,
-        769.8099,
-        -388.6211
-      ],
-      "approach_entry": [
-        5.522247,
-        21.643345,
-        -29.762127
-      ],
-      "approach_ctrl1": [
-        -59.407104,
-        536.41205,
-        -233.01079
-      ],
-      "approach_ctrl2": [
-        -52.719013,
-        240.01181,
-        -119.43771
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        -0.42223868,
-        0.3756241,
-        -0.82499754
-      ],
-      "retreat_time": 5.399989,
-      "recon_turns_total": 0.9551727,
-      "recon_angle_accum": 6.016489,
-      "recon_start_radius": 121.44147,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5327,
-      "kind": "Scout",
-      "pos": [
-        -75.641556,
-        20.150303,
-        -4.1600513
-      ],
-      "vel": [
-        -1.6628327,
-        -1.2383424,
-        29.989573
-      ],
-      "radius": 0.4,
-      "speed": 0.62360245,
-      "value": 150,
-      "spin_yaw": 5.7858653,
-      "weave_time": 24.840197,
-      "weave_phase_h": 1.9030777,
-      "weave_phase_v": 5.1426435,
-      "weave_freq_h": 0.5773697,
-      "weave_freq_v": 0.4607156,
-      "weave_amp_h": 0.676297,
-      "weave_amp_v": 0.2529001,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spiral",
-      "approach_progress": 0.7064691,
-      "approach_duration": 8.424615,
-      "approach_start": [
-        634.8908,
-        -655.0489,
-        -62.55681
-      ],
-      "approach_entry": [
-        39.71596,
-        13.731346,
-        1.1705887
-      ],
-      "approach_ctrl1": [
-        237.30731,
-        -132.81897,
-        -23.333046
-      ],
-      "approach_ctrl2": [
-        115.577065,
-        -5.8259306,
-        -26.77095
-      ],
-      "approach_spiral_turns": -1.1951234,
-      "approach_spiral_radius": 41.1009,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 2.2225637,
-      "recon_angle_accum": 9.266691,
-      "recon_start_radius": 82.90543,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5328,
-      "kind": "Scout",
-      "pos": [
-        -17.529745,
-        17.998693,
-        -77.5247
-      ],
-      "vel": [
-        -29.161358,
-        0.32585314,
-        9.195297
-      ],
-      "radius": 0.4,
-      "speed": 0.6934438,
-      "value": 150,
-      "spin_yaw": 0.5591648,
-      "weave_time": 26.120623,
-      "weave_phase_h": 1.5389359,
-      "weave_phase_v": 5.0992374,
-      "weave_freq_h": 0.51192343,
-      "weave_freq_v": 0.4289356,
-      "weave_amp_h": 0.63290983,
-      "weave_amp_v": 0.3276743,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spline",
-      "approach_progress": 0.6657102,
-      "approach_duration": 5.8629756,
-      "approach_start": [
-        588.6932,
-        350.84143,
-        52.03914
-      ],
-      "approach_entry": [
-        21.778215,
-        23.941925,
-        13.927865
-      ],
-      "approach_ctrl1": [
-        371.7909,
-        269.02417,
-        146.7701
-      ],
-      "approach_ctrl2": [
-        164.95802,
-        148.79074,
-        -29.772371
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "AfterRecon",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.3894708,
-      "recon_angle_accum": 8.161165,
-      "recon_start_radius": 116.18745,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5329,
-      "kind": "Scout",
-      "pos": [
-        88.647064,
-        29.835018,
-        12.469284
-      ],
-      "vel": [
-        -5.0427613,
-        -3.1224706,
-        29.761751
-      ],
-      "radius": 0.4,
-      "speed": 0.63353395,
-      "value": 150,
-      "spin_yaw": 3.831587,
-      "weave_time": 26.60007,
-      "weave_phase_h": 0.60853386,
-      "weave_phase_v": 5.0330677,
-      "weave_freq_h": 0.510354,
-      "weave_freq_v": 0.6064977,
-      "weave_amp_h": 0.8854726,
-      "weave_amp_v": 0.45667705,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spline",
-      "approach_progress": 0.44444576,
-      "approach_duration": 7.0558157,
-      "approach_start": [
-        -0.32999083,
-        512.5978,
-        -232.12125
-      ],
-      "approach_entry": [
-        -6.30633,
-        24.775944,
-        -23.072424
-      ],
-      "approach_ctrl1": [
-        95.041504,
-        369.97192,
-        -104.043724
-      ],
-      "approach_ctrl2": [
-        70.672424,
-        170.4634,
-        -58.224308
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "AfterRecon",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.7427235,
-      "recon_angle_accum": 7.4572625,
-      "recon_start_radius": 121.64322,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5330,
-      "kind": "Scout",
-      "pos": [
-        -55.571426,
-        10.296252,
-        57.524853
-      ],
-      "vel": [
-        23.177692,
-        -0.16918646,
-        19.696962
-      ],
-      "radius": 0.4,
-      "speed": 0.7013689,
-      "value": 150,
-      "spin_yaw": 0.5462541,
-      "weave_time": 23.160036,
-      "weave_phase_h": 0.32401076,
-      "weave_phase_v": 4.938013,
-      "weave_freq_h": 0.4892029,
-      "weave_freq_v": 0.45285323,
-      "weave_amp_h": 0.6961627,
-      "weave_amp_v": 0.29675883,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spline",
-      "approach_progress": 0.6928776,
-      "approach_duration": 6.927639,
-      "approach_start": [
-        -693.3907,
-        147.37546,
-        -34.86835
-      ],
-      "approach_entry": [
-        -21.600435,
-        25.102987,
-        -8.180353
-      ],
-      "approach_ctrl1": [
-        -458.67126,
-        125.15193,
-        -95.998215
-      ],
-      "approach_ctrl2": [
-        -207.13362,
-        84.65465,
-        35.68756
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "AfterRecon",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.1810981,
-      "recon_angle_accum": 7.077589,
-      "recon_start_radius": 119.30685,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5331,
-      "kind": "Scout",
-      "pos": [
-        -63.859722,
-        14.785843,
-        -14.208873
-      ],
-      "vel": [
-        -6.8803453,
-        1.5202818,
-        29.202585
-      ],
-      "radius": 0.4,
-      "speed": 0.57738876,
-      "value": 150,
-      "spin_yaw": 3.41171,
-      "weave_time": 22.320908,
-      "weave_phase_h": 5.6005545,
-      "weave_phase_v": 0.47052765,
-      "weave_freq_h": 0.47908247,
-      "weave_freq_v": 0.5464007,
-      "weave_amp_h": 0.62825024,
-      "weave_amp_v": 0.33467177,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spiral",
-      "approach_progress": 0.70319694,
-      "approach_duration": 8.735276,
-      "approach_start": [
-        500.16904,
-        -567.8011,
-        450.78934
-      ],
-      "approach_entry": [
-        29.44527,
-        22.0543,
-        2.5984235
-      ],
-      "approach_ctrl1": [
-        232.04562,
-        -80.30498,
-        65.11043
-      ],
-      "approach_ctrl2": [
-        101.16995,
-        7.179903,
-        31.864655
-      ],
-      "approach_spiral_turns": 1.2352706,
-      "approach_spiral_radius": 38.430244,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.781529,
-      "recon_angle_accum": 9.351022,
-      "recon_start_radius": 69.52773,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5335,
-      "kind": "Scout",
-      "pos": [
-        77.010086,
-        10.300697,
-        -67.655266
-      ],
-      "vel": [
-        18.523909,
-        -0.17126696,
-        24.047638
-      ],
-      "radius": 0.4,
-      "speed": 0.6523147,
-      "value": 150,
-      "spin_yaw": 6.046553,
-      "weave_time": 19.88006,
-      "weave_phase_h": 5.8992124,
-      "weave_phase_v": 1.2934964,
-      "weave_freq_h": 0.6380088,
-      "weave_freq_v": 0.79123545,
-      "weave_amp_h": 0.80506146,
-      "weave_amp_v": 0.4143502,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spiral",
-      "approach_progress": 0.6535956,
-      "approach_duration": 7.345373,
-      "approach_start": [
-        371.60788,
-        690.0774,
-        110.473145
-      ],
-      "approach_entry": [
-        36.537815,
-        7.4857335,
-        23.608425
-      ],
-      "approach_ctrl1": [
-        261.03473,
-        464.82214,
-        81.80778
-      ],
-      "approach_ctrl2": [
-        147.11093,
-        232.74097,
-        52.27378
-      ],
-      "approach_spiral_turns": -1.3219373,
-      "approach_spiral_radius": 30.770908,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.9180436,
-      "recon_angle_accum": 5.2647505,
-      "recon_start_radius": 121.821655,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5336,
-      "kind": "Scout",
-      "pos": [
-        60.647938,
-        23.093117,
-        75.00884
-      ],
-      "vel": [
-        22.624523,
-        0.10531644,
-        -20.081465
-      ],
-      "radius": 0.4,
-      "speed": 0.66481817,
-      "value": 150,
-      "spin_yaw": 1.1569031,
-      "weave_time": 20.480062,
-      "weave_phase_h": 2.7605903,
-      "weave_phase_v": 3.7619607,
-      "weave_freq_h": 0.57656306,
-      "weave_freq_v": 0.45696896,
-      "weave_amp_h": 0.84311324,
-      "weave_amp_v": 0.40848157,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spiral",
-      "approach_progress": 0.6445998,
-      "approach_duration": 5.9585867,
-      "approach_start": [
-        389.35693,
-        462.3647,
-        4.785409
-      ],
-      "approach_entry": [
-        35.94695,
-        14.994103,
-        14.166546
-      ],
-      "approach_ctrl1": [
-        272.73163,
-        314.7324,
-        7.8811836
-      ],
-      "approach_ctrl2": [
-        152.57224,
-        162.62639,
-        11.07077
-      ],
-      "approach_spiral_turns": 1.3590529,
-      "approach_spiral_radius": 51.534504,
-      "retreat_plan": "AfterRecon",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.4196857,
-      "recon_angle_accum": 5.654658,
-      "recon_start_radius": 120.2784,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5337,
-      "kind": "Striker",
-      "pos": [
-        70.20142,
-        26.257753,
-        -72.26966
-      ],
-      "vel": [
-        -19.932474,
-        -0.36425197,
-        -17.164412
-      ],
-      "radius": 0.5,
-      "speed": 0.36325034,
-      "value": 100,
-      "spin_yaw": 36.40734,
-      "weave_time": 19.68008,
-      "weave_phase_h": 0.7205201,
-      "weave_phase_v": 5.5920773,
-      "weave_freq_h": 0.3612386,
-      "weave_freq_v": 0.34806463,
-      "weave_amp_h": 0.683374,
-      "weave_amp_v": 0.35055855,
-      "hp": 2,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spiral",
-      "approach_progress": 0.69266003,
-      "approach_duration": 7.3930464,
-      "approach_start": [
-        -319.91287,
-        124.90418,
-        -419.0929
-      ],
-      "approach_entry": [
-        -32.13753,
-        17.931744,
-        -15.202634
-      ],
-      "approach_ctrl1": [
-        -224.947,
-        89.60327,
-        -285.8091
-      ],
-      "approach_ctrl2": [
-        -127.10339,
-        53.23265,
-        -148.4864
-      ],
-      "approach_spiral_turns": 1.075448,
-      "approach_spiral_radius": 64.410416,
-      "retreat_plan": "AfterRecon",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.7611978,
-      "recon_angle_accum": 4.6085095,
-      "recon_start_radius": 117.717285,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5338,
-      "kind": "Striker",
-      "pos": [
-        -67.05582,
-        29.437326,
-        -69.66332
-      ],
-      "vel": [
-        -18.154863,
-        0.34462702,
-        18.903341
-      ],
-      "radius": 0.5,
-      "speed": 0.36399496,
-      "value": 100,
-      "spin_yaw": 37.804585,
-      "weave_time": 19.440228,
-      "weave_phase_h": 2.1504502,
-      "weave_phase_v": 4.597835,
-      "weave_freq_h": 0.3203377,
-      "weave_freq_v": 0.3882736,
-      "weave_amp_h": 0.61053574,
-      "weave_amp_v": 0.22231801,
-      "hp": 2,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Direct",
-      "approach_progress": 0.5990953,
-      "approach_duration": 9.188247,
-      "approach_start": [
-        -282.2639,
-        686.331,
-        215.13107
-      ],
-      "approach_entry": [
-        -14.265357,
-        15.028369,
-        35.87393
-      ],
-      "approach_ctrl1": [
-        -161.61996,
-        459.59055,
-        161.75856
-      ],
-      "approach_ctrl2": [
-        -81.125694,
-        204.14813,
-        93.9687
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.6205719,
-      "recon_angle_accum": 4.624624,
-      "recon_start_radius": 119.65676,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5342,
-      "kind": "Striker",
-      "pos": [
-        44.88779,
-        25.466026,
-        86.38048
-      ],
-      "vel": [
-        22.51207,
-        0.7886738,
-        -13.763419
-      ],
-      "radius": 0.5,
-      "speed": 0.380085,
-      "value": 100,
-      "spin_yaw": 33.252483,
-      "weave_time": 15.960136,
-      "weave_phase_h": 1.1271172,
-      "weave_phase_v": 4.1360946,
-      "weave_freq_h": 0.4390675,
-      "weave_freq_v": 0.465916,
-      "weave_amp_h": 0.60993963,
-      "weave_amp_v": 0.28064075,
+      "spin_yaw": 55.71658,
+      "weave_time": 28.19998,
+      "weave_phase_h": 3.5528243,
+      "weave_phase_v": 1.0276016,
+      "weave_freq_h": 0.47196525,
+      "weave_freq_v": 0.60368264,
+      "weave_amp_h": 0.50521386,
+      "weave_amp_v": 0.18277058,
       "hp": 2,
       "flight_phase": "ReconSpiral",
       "approach_style": "Spline",
-      "approach_progress": 0.68998027,
-      "approach_duration": 10.111491,
+      "approach_progress": 0.7233088,
+      "approach_duration": 10.529535,
       "approach_start": [
-        143.66629,
-        499.24222,
-        -625.3352
+        -316.31967,
+        -218.76015,
+        367.08603
       ],
       "approach_entry": [
-        9.657728,
-        11.592427,
-        -40.170372
+        -28.848076,
+        21.50571,
+        9.905778
       ],
       "approach_ctrl1": [
-        149.60127,
-        356.51773,
-        -395.35477
+        -256.3566,
+        -138.4156,
+        -11.186913
       ],
       "approach_ctrl2": [
-        -18.185158,
-        182.0592,
-        -190.71439
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "AfterRecon",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.126584,
-      "recon_angle_accum": 3.7065156,
-      "recon_start_radius": 121.95365,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5346,
-      "kind": "Heavy",
-      "pos": [
-        -109.6046,
-        23.370186,
-        24.819294
-      ],
-      "vel": [
-        6.3747196,
-        0.29076654,
-        19.448513
-      ],
-      "radius": 0.62,
-      "speed": 0.24305004,
-      "value": 200,
-      "spin_yaw": 16.703863,
-      "weave_time": 12.880104,
-      "weave_phase_h": 0.9379761,
-      "weave_phase_v": 5.958244,
-      "weave_freq_h": 0.07534373,
-      "weave_freq_v": 0.080577046,
-      "weave_amp_h": 0.10196535,
-      "weave_amp_v": 0.023371013,
-      "hp": 4,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spiral",
-      "approach_progress": 0.72880936,
-      "approach_duration": 12.470257,
-      "approach_start": [
-        300.53186,
-        170.83914,
-        -611.46783
-      ],
-      "approach_entry": [
-        5.779704,
-        11.951244,
-        -40.663624
-      ],
-      "approach_ctrl1": [
-        203.26364,
-        118.40613,
-        -423.10242
-      ],
-      "approach_ctrl2": [
-        103.047905,
-        64.38425,
-        -229.029
-      ],
-      "approach_spiral_turns": -0.4662613,
-      "approach_spiral_radius": 41.238068,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.2454832,
-      "recon_angle_accum": 2.1610656,
-      "recon_start_radius": 120.74762,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5350,
-      "kind": "Scout",
-      "pos": [
-        -35.052074,
-        10.14865,
-        96.88621
-      ],
-      "vel": [
-        29.008585,
-        -0.08496044,
-        8.707483
-      ],
-      "radius": 0.4,
-      "speed": 0.59143615,
-      "value": 150,
-      "spin_yaw": 3.9643123,
-      "weave_time": 14.440172,
-      "weave_phase_h": 3.7326884,
-      "weave_phase_v": 1.517371,
-      "weave_freq_h": 0.5915825,
-      "weave_freq_v": 0.7147246,
-      "weave_amp_h": 0.6226149,
-      "weave_amp_v": 0.23803356,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spline",
-      "approach_progress": 0.6600848,
-      "approach_duration": 6.206749,
-      "approach_start": [
-        550.6522,
-        179.82436,
-        57.008087
-      ],
-      "approach_entry": [
-        19.990295,
-        25.656595,
-        -8.208168
-      ],
-      "approach_ctrl1": [
-        361.41183,
-        186.66301,
-        -33.512768
-      ],
-      "approach_ctrl2": [
-        165.99492,
-        106.47828,
-        -57.96232
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "AfterRecon",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.228582,
-      "recon_angle_accum": 4.115219,
-      "recon_start_radius": 121.38089,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5352,
-      "kind": "Scout",
-      "pos": [
-        68.32424,
-        21.936419,
-        -36.433495
-      ],
-      "vel": [
-        13.956013,
-        1.2989175,
-        26.633448
-      ],
-      "radius": 0.4,
-      "speed": 0.5759515,
-      "value": 150,
-      "spin_yaw": 1.9264758,
-      "weave_time": 11.800227,
-      "weave_phase_h": 5.0291204,
-      "weave_phase_v": 4.2553997,
-      "weave_freq_h": 0.47219294,
-      "weave_freq_v": 0.38861775,
-      "weave_amp_h": 0.8598726,
-      "weave_amp_v": 0.46353343,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spiral",
-      "approach_progress": 0.6880172,
-      "approach_duration": 7.3482614,
-      "approach_start": [
-        -26.818382,
-        -866.8225,
-        -25.717888
-      ],
-      "approach_entry": [
-        9.166342,
-        24.099901,
-        23.796871
-      ],
-      "approach_ctrl1": [
-        2.9253178,
-        -74.6669,
-        -26.07565
-      ],
-      "approach_ctrl2": [
-        83.220184,
-        9.270358,
-        153.94647
-      ],
-      "approach_spiral_turns": -1.083986,
-      "approach_spiral_radius": 29.101894,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.9644616,
-      "recon_angle_accum": 4.788012,
-      "recon_start_radius": 70.77664,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5354,
-      "kind": "Scout",
-      "pos": [
-        2.34449,
-        21.271387,
-        -72.1334
-      ],
-      "vel": [
-        29.978512,
-        -0.5097823,
-        0.58660096
-      ],
-      "radius": 0.4,
-      "speed": 0.6106617,
-      "value": 150,
-      "spin_yaw": 5.9753833,
-      "weave_time": 9.000122,
-      "weave_phase_h": 3.565531,
-      "weave_phase_v": 2.6566813,
-      "weave_freq_h": 0.5971676,
-      "weave_freq_v": 0.69120467,
-      "weave_amp_h": 0.750226,
-      "weave_amp_v": 0.339139,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spline",
-      "approach_progress": 0.7506491,
-      "approach_duration": 8.016532,
-      "approach_start": [
-        228.91133,
-        -590.11884,
-        597.55536
-      ],
-      "approach_entry": [
-        21.945393,
-        9.995253,
-        36.1516
-      ],
-      "approach_ctrl1": [
-        50.57273,
-        -85.68381,
-        211.90579
-      ],
-      "approach_ctrl2": [
-        88.66839,
-        1.2669468,
-        73.41477
+        -86.1262,
+        -9.074575,
+        60.94803
       ],
       "approach_spiral_turns": 0.0,
       "approach_spiral_radius": 0.0,
@@ -1995,185 +807,185 @@
         -0.866
       ],
       "retreat_time": 0.0,
-      "recon_turns_total": 2.0809805,
-      "recon_angle_accum": 3.8515751,
+      "recon_turns_total": 1.5749391,
+      "recon_angle_accum": 9.903527,
       "recon_start_radius": 68.0,
-      "recon_dir_sign": 1.0
+      "recon_dir_sign": -1.0
     },
     {
-      "id": 5355,
-      "kind": "Scout",
+      "id": 21180,
+      "kind": "Striker",
       "pos": [
-        207.5303,
-        201.49722,
-        690.69147
+        -64.094604,
+        11.245028,
+        -27.481163
       ],
       "vel": [
-        33.584663,
-        28.2369,
-        100.869934
+        -8.877088,
+        -0.75969905,
+        24.89406
+      ],
+      "radius": 0.5,
+      "speed": 0.3754303,
+      "value": 100,
+      "spin_yaw": 50.77566,
+      "weave_time": 29.199984,
+      "weave_phase_h": 5.686014,
+      "weave_phase_v": 3.7041612,
+      "weave_freq_h": 0.34845552,
+      "weave_freq_v": 0.42509708,
+      "weave_amp_h": 0.6392911,
+      "weave_amp_v": 0.3140178,
+      "hp": 2,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spline",
+      "approach_progress": 0.66622925,
+      "approach_duration": 9.030051,
+      "approach_start": [
+        124.80978,
+        170.80197,
+        -488.36597
+      ],
+      "approach_entry": [
+        0.7384392,
+        9.128895,
+        -42.745853
+      ],
+      "approach_ctrl1": [
+        154.67635,
+        140.26465,
+        -307.93057
+      ],
+      "approach_ctrl2": [
+        104.43831,
+        96.99065,
+        -132.86633
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.27675,
+      "recon_angle_accum": 7.930317,
+      "recon_start_radius": 120.78679,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21182,
+      "kind": "Scout",
+      "pos": [
+        -373.08636,
+        382.0873,
+        -199.83447
+      ],
+      "vel": [
+        -79.150055,
+        72.50631,
+        -24.019876
       ],
       "radius": 0.4,
-      "speed": 0.60437936,
+      "speed": 0.64652115,
       "value": 150,
-      "spin_yaw": 1.2278703,
-      "weave_time": 0.0,
-      "weave_phase_h": 3.9439583,
-      "weave_phase_v": 6.2167926,
-      "weave_freq_h": 0.5330241,
-      "weave_freq_v": 0.38643155,
-      "weave_amp_h": 0.74201035,
-      "weave_amp_v": 0.36689296,
+      "spin_yaw": 2.1975641,
+      "weave_time": 22.439993,
+      "weave_phase_h": 4.581419,
+      "weave_phase_v": 1.2613236,
+      "weave_freq_h": 0.5685662,
+      "weave_freq_v": 0.58214027,
+      "weave_amp_h": 0.7895941,
+      "weave_amp_v": 0.2794969,
       "hp": 1,
       "flight_phase": "Retreating",
       "approach_style": "Spiral",
-      "approach_progress": 0.87294954,
-      "approach_duration": 6.67277,
+      "approach_progress": 0.6497549,
+      "approach_duration": 8.175513,
       "approach_start": [
-        547.9831,
-        158.3878,
-        402.37357
+        -347.0667,
+        742.23193,
+        -276.74786
       ],
       "approach_entry": [
-        33.615883,
-        16.088154,
-        16.80358
+        -26.825434,
+        17.910559,
+        -23.369514
       ],
       "approach_ctrl1": [
-        378.24188,
-        111.42891,
-        275.13544
+        -241.38707,
+        503.20584,
+        -193.133
       ],
       "approach_ctrl2": [
-        203.35706,
-        63.047035,
-        144.04166
+        -132.50505,
+        256.93658,
+        -106.98437
       ],
-      "approach_spiral_turns": -1.1732407,
-      "approach_spiral_radius": 39.076275,
+      "approach_spiral_turns": 0.88860095,
+      "approach_spiral_radius": 44.84288,
       "retreat_plan": "None",
       "retreat_dir": [
-        0.30534503,
-        0.2566987,
-        0.91698974
+        -0.71973497,
+        0.659052,
+        -0.21824753
       ],
-      "retreat_time": 9.120506,
-      "recon_turns_total": 0.0,
-      "recon_angle_accum": 0.0,
-      "recon_start_radius": 105.0,
+      "retreat_time": 7.199984,
+      "recon_turns_total": 1.0667964,
+      "recon_angle_accum": 6.712703,
+      "recon_start_radius": 120.877396,
       "recon_dir_sign": 1.0
     },
     {
-      "id": 5358,
-      "kind": "Striker",
+      "id": 21185,
+      "kind": "Scout",
       "pos": [
-        -27.522549,
-        15.046222,
-        -16.372913
+        -55.35485,
+        10.047598,
+        -58.85657
       ],
       "vel": [
-        0.39413244,
-        -0.29136968,
-        1.419873
+        23.199753,
+        0.13913107,
+        -19.608847
       ],
-      "radius": 0.5,
-      "speed": 0.39425656,
-      "value": 100,
-      "spin_yaw": 20.813541,
-      "weave_time": 14.040133,
-      "weave_phase_h": 5.9298177,
-      "weave_phase_v": 0.19806853,
-      "weave_freq_h": 0.47300038,
-      "weave_freq_v": 0.47862387,
-      "weave_amp_h": 0.6142561,
-      "weave_amp_v": 0.27916715,
-      "hp": 2,
-      "flight_phase": "InsideDome",
-      "approach_style": "Spline",
-      "approach_progress": 1.0,
-      "approach_duration": 9.387832,
-      "approach_start": [
-        -536.95557,
-        -320.00702,
-        -398.55347
-      ],
-      "approach_entry": [
-        -30.585777,
-        16.32236,
-        -21.422691
-      ],
-      "approach_ctrl1": [
-        -146.37741,
-        -100.25102,
-        -205.20135
-      ],
-      "approach_ctrl2": [
-        -115.218,
-        -3.294613,
-        -40.655697
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 0.0,
-      "recon_angle_accum": 0.0,
-      "recon_start_radius": 105.0,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5359,
-      "kind": "Heavy",
-      "pos": [
-        -47.32293,
-        29.781843,
-        -60.88147
-      ],
-      "vel": [
-        12.90087,
-        1.8651536,
-        -13.492966
-      ],
-      "radius": 0.62,
-      "speed": 0.20701867,
-      "value": 200,
-      "spin_yaw": 14.008026,
-      "weave_time": 4.600095,
-      "weave_phase_h": 0.5321277,
-      "weave_phase_v": 5.791641,
-      "weave_freq_h": 0.05955741,
-      "weave_freq_v": 0.05166911,
-      "weave_amp_h": 0.08753576,
-      "weave_amp_v": 0.033194024,
-      "hp": 4,
+      "radius": 0.4,
+      "speed": 0.61095446,
+      "value": 150,
+      "spin_yaw": 4.8803344,
+      "weave_time": 27.720076,
+      "weave_phase_h": 5.560651,
+      "weave_phase_v": 0.7874913,
+      "weave_freq_h": 0.5080362,
+      "weave_freq_v": 0.5645296,
+      "weave_amp_h": 0.8183458,
+      "weave_amp_v": 0.34019256,
+      "hp": 1,
       "flight_phase": "ReconSpiral",
-      "approach_style": "Direct",
-      "approach_progress": 0.73279536,
-      "approach_duration": 13.0131235,
+      "approach_style": "Spline",
+      "approach_progress": 0.7237191,
+      "approach_duration": 7.1631317,
       "approach_start": [
-        -568.52203,
-        -458.68494,
-        -56.031418
+        -229.95605,
+        291.3547,
+        818.5747
       ],
       "approach_entry": [
-        -34.850307,
-        17.279041,
-        10.187859
+        -19.848204,
+        23.727375,
+        17.27807
       ],
       "approach_ctrl1": [
-        -185.71835,
-        -109.05684,
-        75.84386
+        -215.8014,
+        204.00012,
+        529.8986
       ],
       "approach_ctrl2": [
-        -101.979904,
-        -7.784619,
-        44.34928
+        -26.932728,
+        111.20694,
+        251.01976
       ],
       "approach_spiral_turns": 0.0,
       "approach_spiral_radius": 0.0,
@@ -2184,62 +996,62 @@
         -0.866
       ],
       "retreat_time": 0.0,
-      "recon_turns_total": 0.9360644,
-      "recon_angle_accum": 1.2722509,
-      "recon_start_radius": 68.0,
+      "recon_turns_total": 1.9379377,
+      "recon_angle_accum": 8.392697,
+      "recon_start_radius": 115.073715,
       "recon_dir_sign": 1.0
     },
     {
-      "id": 5360,
-      "kind": "Striker",
+      "id": 21188,
+      "kind": "Scout",
       "pos": [
-        -107.04242,
-        179.64285,
-        -45.28734
+        -84.79604,
+        26.485273,
+        23.901405
       ],
       "vel": [
-        -9.691848,
-        -8.000074,
-        24.208979
+        -6.5896535,
+        0.9731906,
+        -29.636322
       ],
-      "radius": 0.5,
-      "speed": 0.3540217,
-      "value": 100,
-      "spin_yaw": 20.487562,
-      "weave_time": 7.9204597,
-      "weave_phase_h": 5.4928613,
-      "weave_phase_v": 4.3109865,
-      "weave_freq_h": 0.3515234,
-      "weave_freq_v": 0.3077925,
-      "weave_amp_h": 0.6490462,
-      "weave_amp_v": 0.32327682,
-      "hp": 2,
+      "radius": 0.4,
+      "speed": 0.6253569,
+      "value": 150,
+      "spin_yaw": 3.582642,
+      "weave_time": 27.319971,
+      "weave_phase_h": 5.899654,
+      "weave_phase_v": 2.9213924,
+      "weave_freq_h": 0.62904364,
+      "weave_freq_v": 0.64112574,
+      "weave_amp_h": 0.64126724,
+      "weave_amp_v": 0.32004717,
+      "hp": 1,
       "flight_phase": "ReconSpiral",
       "approach_style": "Spiral",
-      "approach_progress": 0.5258722,
-      "approach_duration": 8.031171,
+      "approach_progress": 0.7197131,
+      "approach_duration": 8.092464,
       "approach_start": [
-        247.0568,
-        699.00244,
-        -199.36064
+        216.27512,
+        132.51549,
+        627.49786
       ],
       "approach_entry": [
-        19.265665,
-        20.957632,
-        -24.784159
+        -6.482711,
+        16.02315,
+        37.08507
       ],
       "approach_ctrl1": [
-        171.88571,
-        475.24762,
-        -141.7504
+        142.76501,
+        94.07301,
+        432.66162
       ],
       "approach_ctrl2": [
-        94.43674,
-        244.7124,
-        -82.394394
+        67.02737,
+        54.465622,
+        231.92128
       ],
-      "approach_spiral_turns": -1.2033925,
-      "approach_spiral_radius": 62.66491,
+      "approach_spiral_turns": -1.2681388,
+      "approach_spiral_radius": 47.338333,
       "retreat_plan": "None",
       "retreat_dir": [
         0.0,
@@ -2247,64 +1059,127 @@
         -0.866
       ],
       "retreat_time": 0.0,
-      "recon_turns_total": 2.0988562,
-      "recon_angle_accum": 2.1814926,
-      "recon_start_radius": 118.22448,
-      "recon_dir_sign": -1.0
+      "recon_turns_total": 2.1055398,
+      "recon_angle_accum": 7.814492,
+      "recon_start_radius": 119.06538,
+      "recon_dir_sign": 1.0
     },
     {
-      "id": 5361,
-      "kind": "Heavy",
+      "id": 21196,
+      "kind": "Scout",
       "pos": [
-        76.313446,
-        12.130963,
-        -97.54269
+        -89.101166,
+        21.646467,
+        -41.788414
       ],
       "vel": [
-        -15.521254,
-        0.54028934,
-        -11.996301
+        -11.263136,
+        0.73308134,
+        28.155476
       ],
-      "radius": 0.62,
-      "speed": 0.21653914,
-      "value": 200,
-      "spin_yaw": 15.1738,
-      "weave_time": 6.1600904,
-      "weave_phase_h": 6.275471,
-      "weave_phase_v": 5.0155377,
-      "weave_freq_h": 0.04778477,
-      "weave_freq_v": 0.051668454,
-      "weave_amp_h": 0.09672188,
-      "weave_amp_v": 0.028057177,
-      "hp": 4,
+      "radius": 0.4,
+      "speed": 0.61527926,
+      "value": 150,
+      "spin_yaw": 0.8215928,
+      "weave_time": 23.43999,
+      "weave_phase_h": 4.6525083,
+      "weave_phase_v": 3.7160034,
+      "weave_freq_h": 0.618846,
+      "weave_freq_v": 0.47137532,
+      "weave_amp_h": 0.86836255,
+      "weave_amp_v": 0.43557295,
+      "hp": 1,
       "flight_phase": "ReconSpiral",
-      "approach_style": "Direct",
-      "approach_progress": 0.66239953,
-      "approach_duration": 10.627964,
+      "approach_style": "Spline",
+      "approach_progress": 0.6969761,
+      "approach_duration": 6.8868723,
       "approach_start": [
-        524.4312,
-        93.5214,
-        55.076096
+        -405.06775,
+        141.65053,
+        -534.22375
       ],
       "approach_entry": [
-        28.886234,
-        22.418581,
-        -1.0083295
+        -24.101772,
+        21.217072,
+        -19.458347
       ],
       "approach_ctrl1": [
-        347.65225,
-        87.432526,
-        41.11137
+        -219.23273,
+        132.44809,
+        -393.44772
       ],
       "approach_ctrl2": [
-        164.73712,
-        54.798775,
-        24.52292
+        -187.2727,
+        101.31968,
+        -110.9267
       ],
       "approach_spiral_turns": 0.0,
       "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.9934552,
+      "recon_angle_accum": 6.5293403,
+      "recon_start_radius": 121.68481,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21197,
+      "kind": "Scout",
+      "pos": [
+        -90.879196,
+        15.729952,
+        -49.69259
+      ],
+      "vel": [
+        -13.258714,
+        0.60976374,
+        27.193003
+      ],
+      "radius": 0.4,
+      "speed": 0.68343866,
+      "value": 150,
+      "spin_yaw": 1.1375906,
+      "weave_time": 22.680025,
+      "weave_phase_h": 0.6967063,
+      "weave_phase_v": 2.7897637,
+      "weave_freq_h": 0.655562,
+      "weave_freq_v": 0.8068956,
+      "weave_amp_h": 0.80089664,
+      "weave_amp_v": 0.32805365,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spiral",
+      "approach_progress": 0.68396443,
+      "approach_duration": 8.795697,
+      "approach_start": [
+        -505.8392,
+        315.06073,
+        -86.250015
+      ],
+      "approach_entry": [
+        -36.204098,
+        17.344992,
+        -1.4815826
+      ],
+      "approach_ctrl1": [
+        -350.8596,
+        216.81453,
+        -58.27643
+      ],
+      "approach_ctrl2": [
+        -191.18367,
+        115.59119,
+        -29.455164
+      ],
+      "approach_spiral_turns": 1.0554823,
+      "approach_spiral_radius": 40.62068,
       "retreat_plan": {
-        "NearDome": 0.8645275
+        "NearDome": 0.80195534
       },
       "retreat_dir": [
         0.0,
@@ -2312,122 +1187,59 @@
         -0.866
       ],
       "retreat_time": 0.0,
-      "recon_turns_total": 1.295769,
-      "recon_angle_accum": 1.0256355,
-      "recon_start_radius": 119.23568,
+      "recon_turns_total": 2.2408414,
+      "recon_angle_accum": 5.8389044,
+      "recon_start_radius": 121.952705,
       "recon_dir_sign": -1.0
     },
     {
-      "id": 5362,
+      "id": 21198,
       "kind": "Striker",
       "pos": [
-        4.4195633,
-        14.595151,
-        -80.397644
+        27.372326,
+        28.60433,
+        -84.478
       ],
       "vel": [
-        -26.162008,
-        -0.22578077,
-        -0.5086435
+        -25.527607,
+        -0.7637724,
+        -6.5762296
       ],
       "radius": 0.5,
-      "speed": 0.35710892,
+      "speed": 0.35855535,
       "value": 100,
-      "spin_yaw": 19.50354,
-      "weave_time": 6.4800615,
-      "weave_phase_h": 1.4377422,
-      "weave_phase_v": 3.725402,
-      "weave_freq_h": 0.39246154,
-      "weave_freq_v": 0.48528853,
-      "weave_amp_h": 0.50349396,
-      "weave_amp_v": 0.26665583,
+      "spin_yaw": 40.867573,
+      "weave_time": 22.800001,
+      "weave_phase_h": 0.56920654,
+      "weave_phase_v": 4.701977,
+      "weave_freq_h": 0.4667765,
+      "weave_freq_v": 0.4922517,
+      "weave_amp_h": 0.52632666,
+      "weave_amp_v": 0.25294635,
       "hp": 2,
       "flight_phase": "ReconSpiral",
-      "approach_style": "Direct",
-      "approach_progress": 0.68146276,
-      "approach_duration": 9.579399,
-      "approach_start": [
-        19.539461,
-        -834.9603,
-        26.545853
-      ],
-      "approach_entry": [
-        28.944862,
-        19.95754,
-        15.63537
-      ],
-      "approach_ctrl1": [
-        -18.940416,
-        -66.89136,
-        1.0552244
-      ],
-      "approach_ctrl2": [
-        132.53186,
-        10.434572,
-        82.223404
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.6444428,
-      "recon_angle_accum": 2.077503,
-      "recon_start_radius": 73.79663,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5363,
-      "kind": "Striker",
-      "pos": [
-        -33.127296,
-        12.308217,
-        10.511263
-      ],
-      "vel": [
-        0.6051116,
-        -0.29185608,
-        -1.4378021
-      ],
-      "radius": 0.5,
-      "speed": 0.3785596,
-      "value": 100,
-      "spin_yaw": 18.458946,
-      "weave_time": 13.080104,
-      "weave_phase_h": 5.9159636,
-      "weave_phase_v": 1.6549661,
-      "weave_freq_h": 0.35493776,
-      "weave_freq_v": 0.3029789,
-      "weave_amp_h": 0.5452046,
-      "weave_amp_v": 0.26871276,
-      "hp": 2,
-      "flight_phase": "InsideDome",
       "approach_style": "Spline",
-      "approach_progress": 1.0,
-      "approach_duration": 7.1782956,
+      "approach_progress": 0.6938298,
+      "approach_duration": 8.393957,
       "approach_start": [
-        -374.90082,
-        479.66168,
-        266.13666
+        -192.95465,
+        507.6934,
+        -652.70264
       ],
       "approach_entry": [
-        -36.04049,
-        14.8886795,
-        14.192031
+        -2.3664527,
+        22.960913,
+        -27.777342
       ],
       "approach_ctrl1": [
-        -210.35764,
-        313.1942,
-        262.40237
+        -25.040792,
+        334.55255,
+        -478.13812
       ],
       "approach_ctrl2": [
-        -125.42189,
-        174.84752,
-        37.118534
+        -131.13365,
+        167.53778,
+        -172.89432
       ],
       "approach_spiral_turns": 0.0,
       "approach_spiral_radius": 0.0,
@@ -2438,188 +1250,62 @@
         -0.866
       ],
       "retreat_time": 0.0,
-      "recon_turns_total": 0.0,
-      "recon_angle_accum": 0.0,
-      "recon_start_radius": 105.0,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5364,
-      "kind": "Scout",
-      "pos": [
-        -94.07473,
-        20.146889,
-        -62.06423
-      ],
-      "vel": [
-        17.891588,
-        0.890996,
-        -24.27624
-      ],
-      "radius": 0.4,
-      "speed": 0.6613815,
-      "value": 150,
-      "spin_yaw": 3.7686617,
-      "weave_time": 5.2005234,
-      "weave_phase_h": 2.8245778,
-      "weave_phase_v": 3.9435666,
-      "weave_freq_h": 0.6411598,
-      "weave_freq_v": 0.5455278,
-      "weave_amp_h": 0.8497592,
-      "weave_amp_v": 0.37246057,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spiral",
-      "approach_progress": 0.73837286,
-      "approach_duration": 7.9733524,
-      "approach_start": [
-        -452.6705,
-        251.23917,
-        593.87915
-      ],
-      "approach_entry": [
-        -29.250628,
-        8.86888,
-        31.356506
-      ],
-      "approach_ctrl1": [
-        -312.94193,
-        171.25696,
-        408.24667
-      ],
-      "approach_ctrl2": [
-        -168.97917,
-        88.851074,
-        216.98897
-      ],
-      "approach_spiral_turns": 0.99684364,
-      "approach_spiral_radius": 52.41339,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.0298278,
-      "recon_angle_accum": 1.4385172,
-      "recon_start_radius": 120.765686,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5365,
-      "kind": "Scout",
-      "pos": [
-        -27.967808,
-        34.96107,
-        0.8442193
-      ],
-      "vel": [
-        -13.630063,
-        16.834396,
-        -15.409465
-      ],
-      "radius": 0.4,
-      "speed": 0.6853658,
-      "value": 150,
-      "spin_yaw": 3.14745,
-      "weave_time": 0.0,
-      "weave_phase_h": 5.1959305,
-      "weave_phase_v": 4.0737667,
-      "weave_freq_h": 0.49433437,
-      "weave_freq_v": 0.43288413,
-      "weave_amp_h": 0.7428034,
-      "weave_amp_v": 0.3464405,
-      "hp": 1,
-      "flight_phase": "Retreating",
-      "approach_style": "Spiral",
-      "approach_progress": 0.92071676,
-      "approach_duration": 8.480259,
-      "approach_start": [
-        2.2000117,
-        -531.3255,
-        0.5985704
-      ],
-      "approach_entry": [
-        -22.950985,
-        23.628414,
-        13.297649
-      ],
-      "approach_ctrl1": [
-        7.819865,
-        -81.894714,
-        7.7200484
-      ],
-      "approach_ctrl2": [
-        -131.70654,
-        6.4693823,
-        88.82741
-      ],
-      "approach_spiral_turns": -0.91126794,
-      "approach_spiral_radius": 26.522276,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        -0.660138,
-        0.5961835,
-        -0.45692798
-      ],
-      "retreat_time": 1.8001093,
-      "recon_turns_total": 0.0,
-      "recon_angle_accum": 0.0,
-      "recon_start_radius": 105.0,
+      "recon_turns_total": 1.495095,
+      "recon_angle_accum": 5.5510592,
+      "recon_start_radius": 121.8851,
       "recon_dir_sign": -1.0
     },
     {
-      "id": 5366,
+      "id": 21200,
       "kind": "Scout",
       "pos": [
-        71.00591,
-        14.854815,
-        -29.557718
+        30.27908,
+        11.8290615,
+        -67.35072
       ],
       "vel": [
-        -8.474702,
-        -2.1356783,
-        -28.222383
+        27.080738,
+        1.3071777,
+        13.643252
       ],
       "radius": 0.4,
-      "speed": 0.6722571,
+      "speed": 0.5632237,
       "value": 150,
-      "spin_yaw": 0.25736162,
-      "weave_time": 3.6800468,
-      "weave_phase_h": 5.0380793,
-      "weave_phase_v": 3.1482537,
-      "weave_freq_h": 0.48190132,
-      "weave_freq_v": 0.59073246,
-      "weave_amp_h": 0.78394604,
-      "weave_amp_v": 0.372725,
+      "spin_yaw": 6.189111,
+      "weave_time": 22.080515,
+      "weave_phase_h": 2.4304068,
+      "weave_phase_v": 0.015384374,
+      "weave_freq_h": 0.63610005,
+      "weave_freq_v": 0.5035073,
+      "weave_amp_h": 0.8559107,
+      "weave_amp_v": 0.33310598,
       "hp": 1,
       "flight_phase": "ReconSpiral",
-      "approach_style": "Spiral",
-      "approach_progress": 0.6980166,
-      "approach_duration": 6.87665,
+      "approach_style": "Spline",
+      "approach_progress": 0.7285355,
+      "approach_duration": 9.574225,
       "approach_start": [
-        -22.318638,
-        -833.58527,
-        0.9113744
+        19.432104,
+        -687.57477,
+        -20.344028
       ],
       "approach_entry": [
-        16.181843,
-        21.98451,
-        24.883694
+        -41.135334,
+        11.856745,
+        0.3806955
       ],
       "approach_ctrl1": [
-        -16.242785,
-        -84.75014,
-        -12.509815
+        12.556694,
+        -103.180626,
+        9.047766
       ],
       "approach_ctrl2": [
-        74.52813,
-        10.096149,
-        146.8294
+        -172.777,
+        8.381809,
+        19.585657
       ],
-      "approach_spiral_turns": 0.96965384,
-      "approach_spiral_radius": 19.931343,
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
       "retreat_plan": "AfterRecon",
       "retreat_dir": [
         0.0,
@@ -2627,437 +1313,1195 @@
         -0.866
       ],
       "retreat_time": 0.0,
-      "recon_turns_total": 1.0624471,
-      "recon_angle_accum": 1.5259584,
-      "recon_start_radius": 69.39152,
+      "recon_turns_total": 1.4841926,
+      "recon_angle_accum": 8.363798,
+      "recon_start_radius": 76.85329,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 21202,
+      "kind": "Scout",
+      "pos": [
+        -224.22708,
+        177.97855,
+        30.334005
+      ],
+      "vel": [
+        -79.06587,
+        72.389725,
+        -11.284861
+      ],
+      "radius": 0.4,
+      "speed": 0.6890348,
+      "value": 150,
+      "spin_yaw": 4.9784203,
+      "weave_time": 16.720072,
+      "weave_phase_h": 6.033064,
+      "weave_phase_v": 1.5131893,
+      "weave_freq_h": 0.46210843,
+      "weave_freq_v": 0.4155898,
+      "weave_amp_h": 0.738832,
+      "weave_amp_v": 0.27569875,
+      "hp": 1,
+      "flight_phase": "Retreating",
+      "approach_style": "Spiral",
+      "approach_progress": 0.763956,
+      "approach_duration": 7.539649,
+      "approach_start": [
+        -470.96994,
+        -474.2676,
+        241.49059
+      ],
+      "approach_entry": [
+        -37.552486,
+        16.088495,
+        -1.473882
+      ],
+      "approach_ctrl1": [
+        -202.71678,
+        -124.69534,
+        -47.781666
+      ],
+      "approach_ctrl2": [
+        -99.48569,
+        -5.9800496,
+        -19.623024
+      ],
+      "approach_spiral_turns": 0.80498666,
+      "approach_spiral_radius": 27.865417,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        -0.73426735,
+        0.66963434,
+        -0.11154055
+      ],
+      "retreat_time": 4.439998,
+      "recon_turns_total": 1.0835475,
+      "recon_angle_accum": 6.812433,
+      "recon_start_radius": 68.0,
       "recon_dir_sign": -1.0
     },
     {
-      "id": 5368,
-      "kind": "Striker",
+      "id": 21205,
+      "kind": "Scout",
       "pos": [
-        144.87006,
-        78.30279,
-        83.07657
+        -5.1169524,
+        19.56233,
+        -71.69978
       ],
       "vel": [
-        55.424206,
-        14.96705,
-        70.79942
+        -30.080381,
+        -0.09258864,
+        3.2313173
       ],
-      "radius": 0.5,
-      "speed": 0.42281783,
-      "value": 100,
-      "spin_yaw": 12.083927,
-      "weave_time": 0.0,
-      "weave_phase_h": 5.048004,
-      "weave_phase_v": 5.439077,
-      "weave_freq_h": 0.35213882,
-      "weave_freq_v": 0.282362,
-      "weave_amp_h": 0.6713965,
-      "weave_amp_v": 0.35956857,
-      "hp": 2,
-      "flight_phase": "Retreating",
+      "radius": 0.4,
+      "speed": 0.633052,
+      "value": 150,
+      "spin_yaw": 5.347363,
+      "weave_time": 17.840014,
+      "weave_phase_h": 2.5428495,
+      "weave_phase_v": 2.9756079,
+      "weave_freq_h": 0.5123713,
+      "weave_freq_v": 0.61943096,
+      "weave_amp_h": 0.644888,
+      "weave_amp_v": 0.3121327,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
       "approach_style": "Spline",
-      "approach_progress": 0.6115452,
-      "approach_duration": 8.58146,
+      "approach_progress": 0.70088637,
+      "approach_duration": 9.405315,
       "approach_start": [
-        230.37924,
-        442.91812,
-        112.46295
+        439.8999,
+        -569.6332,
+        -218.25603
       ],
       "approach_entry": [
-        37.383793,
-        15.718878,
-        -6.529932
+        26.757742,
+        18.624834,
+        -22.090601
       ],
       "approach_ctrl1": [
-        115.616104,
-        298.9964,
-        146.95291
+        248.01364,
+        -82.67624,
+        -82.508316
       ],
       "approach_ctrl2": [
-        96.4813,
-        158.14407,
-        -63.305466
+        66.77731,
+        0.4474907,
+        -91.48436
       ],
       "approach_spiral_turns": 0.0,
       "approach_spiral_radius": 0.0,
       "retreat_plan": "None",
       "retreat_dir": [
-        0.5993454,
-        0.24697019,
-        0.7614399
+        0.0,
+        0.5,
+        -0.866
       ],
-      "retreat_time": 3.4000874,
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.466189,
+      "recon_angle_accum": 7.194008,
+      "recon_start_radius": 74.62975,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21207,
+      "kind": "Striker",
+      "pos": [
+        90.22738,
+        21.940344,
+        -61.14358
+      ],
+      "vel": [
+        -15.314049,
+        0.8557135,
+        -21.177217
+      ],
+      "radius": 0.5,
+      "speed": 0.42443576,
+      "value": 100,
+      "spin_yaw": 31.716015,
+      "weave_time": 16.63999,
+      "weave_phase_h": 4.7611055,
+      "weave_phase_v": 4.5263114,
+      "weave_freq_h": 0.49599043,
+      "weave_freq_v": 0.56500614,
+      "weave_amp_h": 0.6129422,
+      "weave_amp_v": 0.22282328,
+      "hp": 2,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spline",
+      "approach_progress": 0.6361136,
+      "approach_duration": 9.759234,
+      "approach_start": [
+        -433.44806,
+        536.805,
+        -66.9129
+      ],
+      "approach_entry": [
+        -34.90184,
+        10.031539,
+        -23.847004
+      ],
+      "approach_ctrl1": [
+        -282.97253,
+        362.84973,
+        -127.840744
+      ],
+      "approach_ctrl2": [
+        -143.30684,
+        166.68645,
+        46.61555
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.8752556,
+      "recon_angle_accum": 3.812447,
+      "recon_start_radius": 119.656975,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21210,
+      "kind": "Scout",
+      "pos": [
+        -3.9362588,
+        19.46783,
+        72.69032
+      ],
+      "vel": [
+        29.906555,
+        -0.2867711,
+        1.9533383
+      ],
+      "radius": 0.4,
+      "speed": 0.6497844,
+      "value": 150,
+      "spin_yaw": 4.8457313,
+      "weave_time": 13.519974,
+      "weave_phase_h": 2.5706372,
+      "weave_phase_v": 4.3366337,
+      "weave_freq_h": 0.6062658,
+      "weave_freq_v": 0.6067293,
+      "weave_amp_h": 0.8338088,
+      "weave_amp_v": 0.44484013,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Direct",
+      "approach_progress": 0.69084436,
+      "approach_duration": 9.819824,
+      "approach_start": [
+        377.25598,
+        -206.81122,
+        297.89203
+      ],
+      "approach_entry": [
+        18.869337,
+        22.851149,
+        20.809399
+      ],
+      "approach_ctrl1": [
+        137.99617,
+        -91.82961,
+        196.00943
+      ],
+      "approach_ctrl2": [
+        53.520283,
+        -3.0104628,
+        85.148224
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.4697545,
+      "recon_angle_accum": 5.6191335,
+      "recon_start_radius": 70.45057,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21211,
+      "kind": "Striker",
+      "pos": [
+        -8.818683,
+        14.494053,
+        -67.95278
+      ],
+      "vel": [
+        -25.81182,
+        1.5442961,
+        2.8937643
+      ],
+      "radius": 0.5,
+      "speed": 0.36660573,
+      "value": 100,
+      "spin_yaw": 27.158123,
+      "weave_time": 13.439991,
+      "weave_phase_h": 1.7455578,
+      "weave_phase_v": 2.41367,
+      "weave_freq_h": 0.3478601,
+      "weave_freq_v": 0.37632194,
+      "weave_amp_h": 0.4868287,
+      "weave_amp_v": 0.1886924,
+      "hp": 2,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Direct",
+      "approach_progress": 0.76429373,
+      "approach_duration": 9.043571,
+      "approach_start": [
+        -422.29355,
+        -554.753,
+        -153.43109
+      ],
+      "approach_entry": [
+        -39.944897,
+        13.069444,
+        -5.0120077
+      ],
+      "approach_ctrl1": [
+        -202.94753,
+        -140.58032,
+        -46.224735
+      ],
+      "approach_ctrl2": [
+        -104.70314,
+        -9.573919,
+        -28.239643
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.4218881,
+      "recon_angle_accum": 5.036155,
+      "recon_start_radius": 68.0,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21215,
+      "kind": "Striker",
+      "pos": [
+        -60.49919,
+        11.172016,
+        24.020903
+      ],
+      "vel": [
+        -10.092276,
+        -0.7319729,
+        -23.941366
+      ],
+      "radius": 0.5,
+      "speed": 0.37677157,
+      "value": 100,
+      "spin_yaw": 31.361767,
+      "weave_time": 14.12005,
+      "weave_phase_h": 5.861459,
+      "weave_phase_v": 5.1211014,
+      "weave_freq_h": 0.47191107,
+      "weave_freq_v": 0.48912495,
+      "weave_amp_h": 0.5635332,
+      "weave_amp_v": 0.25590497,
+      "hp": 2,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spline",
+      "approach_progress": 0.763913,
+      "approach_duration": 7.6237106,
+      "approach_start": [
+        -320.17224,
+        -188.39795,
+        -352.08582
+      ],
+      "approach_entry": [
+        -34.11314,
+        9.043743,
+        -25.84007
+      ],
+      "approach_ctrl1": [
+        -206.51125,
+        -111.864235,
+        -41.86207
+      ],
+      "approach_ctrl2": [
+        -99.47374,
+        1.0817089,
+        -47.896664
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 0.97394496,
+      "recon_angle_accum": 5.368897,
+      "recon_start_radius": 68.0,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 21216,
+      "kind": "Scout",
+      "pos": [
+        -73.52961,
+        20.56125,
+        -6.6561494
+      ],
+      "vel": [
+        2.4876175,
+        1.3223029,
+        -29.925808
+      ],
+      "radius": 0.4,
+      "speed": 0.63239455,
+      "value": 150,
+      "spin_yaw": 3.7573764,
+      "weave_time": 12.600007,
+      "weave_phase_h": 1.5154217,
+      "weave_phase_v": 3.8549395,
+      "weave_freq_h": 0.49430043,
+      "weave_freq_v": 0.38596663,
+      "weave_amp_h": 0.83906,
+      "weave_amp_v": 0.43956506,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spiral",
+      "approach_progress": 0.70939636,
+      "approach_duration": 6.766327,
+      "approach_start": [
+        -347.90698,
+        -303.60593,
+        -424.24094
+      ],
+      "approach_entry": [
+        -9.170456,
+        23.753294,
+        -24.606361
+      ],
+      "approach_ctrl1": [
+        -40.680897,
+        -115.355354,
+        -193.076
+      ],
+      "approach_ctrl2": [
+        -22.351387,
+        0.2113328,
+        -99.22642
+      ],
+      "approach_spiral_turns": 0.8103075,
+      "approach_spiral_radius": 36.674854,
+      "retreat_plan": "AfterRecon",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.6137092,
+      "recon_angle_accum": 5.190721,
+      "recon_start_radius": 68.0,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 21218,
+      "kind": "Scout",
+      "pos": [
+        -31.445238,
+        19.039968,
+        -108.56868
+      ],
+      "vel": [
+        -28.606827,
+        -0.6152997,
+        9.784518
+      ],
+      "radius": 0.4,
+      "speed": 0.6894016,
+      "value": 150,
+      "spin_yaw": 3.3613172,
+      "weave_time": 11.880021,
+      "weave_phase_h": 1.365144,
+      "weave_phase_v": 2.5850048,
+      "weave_freq_h": 0.45163244,
+      "weave_freq_v": 0.32749537,
+      "weave_amp_h": 0.6694203,
+      "weave_amp_v": 0.23695388,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Direct",
+      "approach_progress": 0.7172849,
+      "approach_duration": 8.297934,
+      "approach_start": [
+        199.76268,
+        540.0758,
+        642.1323
+      ],
+      "approach_entry": [
+        20.179338,
+        8.6235075,
+        37.970814
+      ],
+      "approach_ctrl1": [
+        120.214195,
+        362.7213,
+        428.0257
+      ],
+      "approach_ctrl2": [
+        61.89215,
+        158.03128,
+        209.15474
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": {
+        "NearDome": 0.7635422
+      },
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 2.0857763,
+      "recon_angle_accum": 3.0920088,
+      "recon_start_radius": 117.51795,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21219,
+      "kind": "Heavy",
+      "pos": [
+        112.55172,
+        35.442707,
+        -5.4110556
+      ],
+      "vel": [
+        -2.7662942,
+        -3.493538,
+        -20.225473
+      ],
+      "radius": 0.62,
+      "speed": 0.2468434,
+      "value": 200,
+      "spin_yaw": 16.455256,
+      "weave_time": 11.880021,
+      "weave_phase_h": 5.9101396,
+      "weave_phase_v": 5.211166,
+      "weave_freq_h": 0.077295974,
+      "weave_freq_v": 0.08741377,
+      "weave_amp_h": 0.08034617,
+      "weave_amp_v": 0.020119697,
+      "hp": 4,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spiral",
+      "approach_progress": 0.5582438,
+      "approach_duration": 10.661981,
+      "approach_start": [
+        -97.327774,
+        463.96426,
+        231.0638
+      ],
+      "approach_entry": [
+        8.116538,
+        7.06404,
+        42.907036
+      ],
+      "approach_ctrl1": [
+        -62.531143,
+        313.1872,
+        168.97205
+      ],
+      "approach_ctrl2": [
+        -26.680084,
+        157.84111,
+        104.998764
+      ],
+      "approach_spiral_turns": -0.56691635,
+      "approach_spiral_radius": 28.194044,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.032109,
+      "recon_angle_accum": 2.0159059,
+      "recon_start_radius": 120.344666,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21221,
+      "kind": "Scout",
+      "pos": [
+        -10.791717,
+        23.739859,
+        -94.07977
+      ],
+      "vel": [
+        30.53979,
+        -0.14592451,
+        -0.8617226
+      ],
+      "radius": 0.4,
+      "speed": 0.69656056,
+      "value": 150,
+      "spin_yaw": 5.250028,
+      "weave_time": 13.319994,
+      "weave_phase_h": 0.22631872,
+      "weave_phase_v": 4.119895,
+      "weave_freq_h": 0.6520047,
+      "weave_freq_v": 0.53453934,
+      "weave_amp_h": 0.9040363,
+      "weave_amp_v": 0.4847187,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spline",
+      "approach_progress": 0.6150151,
+      "approach_duration": 5.9316015,
+      "approach_start": [
+        437.03372,
+        597.8072,
+        186.40189
+      ],
+      "approach_entry": [
+        19.754791,
+        23.771976,
+        17.239983
+      ],
+      "approach_ctrl1": [
+        285.72195,
+        440.54745,
+        23.513546
+      ],
+      "approach_ctrl2": [
+        74.251976,
+        211.30542,
+        127.42883
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "AfterRecon",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.1090446,
+      "recon_angle_accum": 3.9642055,
+      "recon_start_radius": 118.4029,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 21224,
+      "kind": "Scout",
+      "pos": [
+        -30.324394,
+        28.749903,
+        -103.177765
+      ],
+      "vel": [
+        29.368938,
+        1.0573097,
+        -7.203052
+      ],
+      "radius": 0.4,
+      "speed": 0.5914441,
+      "value": 150,
+      "spin_yaw": 3.760891,
+      "weave_time": 9.840006,
+      "weave_phase_h": 2.9764354,
+      "weave_phase_v": 5.110252,
+      "weave_freq_h": 0.5234496,
+      "weave_freq_v": 0.6667693,
+      "weave_amp_h": 0.85800695,
+      "weave_amp_v": 0.33352542,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spiral",
+      "approach_progress": 0.72520083,
+      "approach_duration": 6.618841,
+      "approach_start": [
+        27.42353,
+        142.09901,
+        727.10626
+      ],
+      "approach_entry": [
+        -2.4595213,
+        22.820406,
+        28.042051
+      ],
+      "approach_ctrl1": [
+        17.562122,
+        102.73707,
+        496.41504
+      ],
+      "approach_ctrl2": [
+        7.401885,
+        62.182346,
+        258.73322
+      ],
+      "approach_spiral_turns": -0.93670213,
+      "approach_spiral_radius": 45.813274,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.6941504,
+      "recon_angle_accum": 2.8295774,
+      "recon_start_radius": 118.71853,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 21225,
+      "kind": "Striker",
+      "pos": [
+        -51.487362,
+        19.57715,
+        56.34567
+      ],
+      "vel": [
+        20.37759,
+        -0.092215076,
+        16.683155
+      ],
+      "radius": 0.5,
+      "speed": 0.41539103,
+      "value": 100,
+      "spin_yaw": 24.077772,
+      "weave_time": 7.720018,
+      "weave_phase_h": 0.7693146,
+      "weave_phase_v": 5.7379823,
+      "weave_freq_h": 0.43181345,
+      "weave_freq_v": 0.33903554,
+      "weave_amp_h": 0.57443196,
+      "weave_amp_v": 0.3086672,
+      "hp": 2,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spiral",
+      "approach_progress": 0.74321836,
+      "approach_duration": 11.022292,
+      "approach_start": [
+        -111.70873,
+        -321.49185,
+        -696.7086
+      ],
+      "approach_entry": [
+        6.2992034,
+        16.780684,
+        -36.31572
+      ],
+      "approach_ctrl1": [
+        88.13129,
+        -143.96706,
+        -188.35892
+      ],
+      "approach_ctrl2": [
+        51.156864,
+        -1.5953684,
+        -103.72965
+      ],
+      "approach_spiral_turns": 0.9141042,
+      "approach_spiral_radius": 32.27769,
+      "retreat_plan": "AfterRecon",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.046849,
+      "recon_angle_accum": 2.6740673,
+      "recon_start_radius": 68.0,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21228,
+      "kind": "Striker",
+      "pos": [
+        84.95987,
+        24.01589,
+        85.78842
+      ],
+      "vel": [
+        17.898085,
+        0.5983757,
+        -18.989857
+      ],
+      "radius": 0.5,
+      "speed": 0.3862954,
+      "value": 100,
+      "spin_yaw": 20.609205,
+      "weave_time": 6.7200036,
+      "weave_phase_h": 1.5639964,
+      "weave_phase_v": 5.7940245,
+      "weave_freq_h": 0.44851318,
+      "weave_freq_v": 0.3565213,
+      "weave_amp_h": 0.45672852,
+      "weave_amp_v": 0.1868814,
+      "hp": 2,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Direct",
+      "approach_progress": 0.7167381,
+      "approach_duration": 9.822129,
+      "approach_start": [
+        -536.4046,
+        358.22382,
+        456.23132
+      ],
+      "approach_entry": [
+        -20.158398,
+        14.81253,
+        33.15604
+      ],
+      "approach_ctrl1": [
+        -340.02884,
+        239.81001,
+        325.8548
+      ],
+      "approach_ctrl2": [
+        -154.59723,
+        115.305214,
+        160.43289
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 2.189232,
+      "recon_angle_accum": 1.5114388,
+      "recon_start_radius": 117.8917,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21229,
+      "kind": "Striker",
+      "pos": [
+        -115.4776,
+        23.192316,
+        -14.929477
+      ],
+      "vel": [
+        -1.7396895,
+        -0.8319775,
+        26.182896
+      ],
+      "radius": 0.5,
+      "speed": 0.35701594,
+      "value": 100,
+      "spin_yaw": 20.730602,
+      "weave_time": 7.0799956,
+      "weave_phase_h": 2.0095305,
+      "weave_phase_v": 2.9919636,
+      "weave_freq_h": 0.4964452,
+      "weave_freq_v": 0.42841226,
+      "weave_amp_h": 0.58109915,
+      "weave_amp_v": 0.20502529,
+      "hp": 2,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spline",
+      "approach_progress": 0.71115506,
+      "approach_duration": 9.089303,
+      "approach_start": [
+        230.81935,
+        349.45526,
+        -669.3914
+      ],
+      "approach_entry": [
+        10.352766,
+        19.022064,
+        -32.57908
+      ],
+      "approach_ctrl1": [
+        231.00555,
+        249.56801,
+        -420.3944
+      ],
+      "approach_ctrl2": [
+        7.4272437,
+        129.67151,
+        -223.86426
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.6485283,
+      "recon_angle_accum": 1.6294501,
+      "recon_start_radius": 117.974686,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21232,
+      "kind": "Scout",
+      "pos": [
+        -289.95593,
+        -262.07324,
+        -567.76495
+      ],
+      "vel": [
+        -49.659805,
+        -49.313255,
+        -84.98621
+      ],
+      "radius": 0.4,
+      "speed": 0.69804966,
+      "value": 150,
+      "spin_yaw": 3.0298562,
+      "weave_time": 0.0,
+      "weave_phase_h": 2.7146335,
+      "weave_phase_v": 3.9398851,
+      "weave_freq_h": 0.6415793,
+      "weave_freq_v": 0.74440867,
+      "weave_amp_h": 0.8245769,
+      "weave_amp_v": 0.4388584,
+      "hp": 1,
+      "flight_phase": "Retreating",
+      "approach_style": "Spline",
+      "approach_progress": 0.5422056,
+      "approach_duration": 9.088734,
+      "approach_start": [
+        -52.485966,
+        -320.86252,
+        -395.06766
+      ],
+      "approach_entry": [
+        12.853947,
+        9.263938,
+        -40.701973
+      ],
+      "approach_ctrl1": [
+        9.276436,
+        -136.84464,
+        -232.82085
+      ],
+      "approach_ctrl2": [
+        52.602806,
+        -8.894542,
+        -99.82958
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        -0.45093477,
+        -0.44802973,
+        -0.77196324
+      ],
+      "retreat_time": 8.039961,
       "recon_turns_total": 0.0,
       "recon_angle_accum": 0.0,
       "recon_start_radius": 105.0,
       "recon_dir_sign": 1.0
     },
     {
-      "id": 5369,
+      "id": 21233,
       "kind": "Scout",
       "pos": [
-        20.283016,
-        11.819072,
-        -31.510178
+        -72.83468,
+        27.711855,
+        -47.98529
       ],
       "vel": [
-        1.8656616,
-        -1.5934436,
-        2.6081617
+        -16.489027,
+        0.823511,
+        25.114403
       ],
       "radius": 0.4,
-      "speed": 0.5705297,
+      "speed": 0.63345104,
       "value": 150,
-      "spin_yaw": 0.6311092,
-      "weave_time": 5.640146,
-      "weave_phase_h": 4.8677473,
-      "weave_phase_v": 0.4237506,
-      "weave_freq_h": 0.608565,
-      "weave_freq_v": 0.7515554,
-      "weave_amp_h": 0.86894625,
-      "weave_amp_v": 0.43284738,
+      "spin_yaw": 3.7846262,
+      "weave_time": 8.280013,
+      "weave_phase_h": 4.2144766,
+      "weave_phase_v": 5.76878,
+      "weave_freq_h": 0.66225564,
+      "weave_freq_v": 0.59934545,
+      "weave_amp_h": 0.65712327,
+      "weave_amp_v": 0.33745864,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spiral",
+      "approach_progress": 0.6829298,
+      "approach_duration": 6.653509,
+      "approach_start": [
+        8.098292,
+        -827.93115,
+        2.3366394
+      ],
+      "approach_entry": [
+        35.910847,
+        17.124285,
+        6.4303226
+      ],
+      "approach_ctrl1": [
+        -7.6238227,
+        -99.52746,
+        13.57314
+      ],
+      "approach_ctrl2": [
+        168.06348,
+        13.8117285,
+        42.96182
+      ],
+      "approach_spiral_turns": 0.7707137,
+      "approach_spiral_radius": 22.32933,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.9463917,
+      "recon_angle_accum": 2.841345,
+      "recon_start_radius": 86.95544,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21235,
+      "kind": "Scout",
+      "pos": [
+        -109.284134,
+        19.453253,
+        41.268627
+      ],
+      "vel": [
+        -9.451487,
+        -2.2037082,
+        -28.663872
+      ],
+      "radius": 0.4,
+      "speed": 0.61909115,
+      "value": 150,
+      "spin_yaw": 1.8583242,
+      "weave_time": 7.3599477,
+      "weave_phase_h": 1.7952242,
+      "weave_phase_v": 1.8662951,
+      "weave_freq_h": 0.5245273,
+      "weave_freq_v": 0.5365108,
+      "weave_amp_h": 0.78240764,
+      "weave_amp_v": 0.32119805,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Direct",
+      "approach_progress": 0.6446664,
+      "approach_duration": 6.5530105,
+      "approach_start": [
+        383.48627,
+        431.59857,
+        326.13193
+      ],
+      "approach_entry": [
+        6.8836584,
+        23.17171,
+        26.58532
+      ],
+      "approach_ctrl1": [
+        256.1806,
+        302.66614,
+        196.51453
+      ],
+      "approach_ctrl2": [
+        115.06864,
+        146.34114,
+        95.006035
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 2.1014254,
+      "recon_angle_accum": 2.039214,
+      "recon_start_radius": 117.34672,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 21238,
+      "kind": "Striker",
+      "pos": [
+        -109.50203,
+        22.384666,
+        -23.931883
+      ],
+      "vel": [
+        8.215285,
+        0.8797042,
+        -25.100622
+      ],
+      "radius": 0.5,
+      "speed": 0.38165134,
+      "value": 100,
+      "spin_yaw": 17.396612,
+      "weave_time": 6.119964,
+      "weave_phase_h": 1.442337,
+      "weave_phase_v": 4.724134,
+      "weave_freq_h": 0.45355105,
+      "weave_freq_v": 0.4469991,
+      "weave_amp_h": 0.50061184,
+      "weave_amp_v": 0.23416516,
+      "hp": 2,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spiral",
+      "approach_progress": 0.719567,
+      "approach_duration": 8.6280775,
+      "approach_start": [
+        -237.38083,
+        284.23,
+        653.1653
+      ],
+      "approach_entry": [
+        -10.619778,
+        20.249472,
+        30.687275
+      ],
+      "approach_ctrl1": [
+        -162.54968,
+        197.11642,
+        447.7475
+      ],
+      "approach_ctrl2": [
+        -85.45092,
+        107.363045,
+        236.105
+      ],
+      "approach_spiral_turns": 1.0605953,
+      "approach_spiral_radius": 66.513565,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 0.95318675,
+      "recon_angle_accum": 1.5047687,
+      "recon_start_radius": 117.79346,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 21239,
+      "kind": "Scout",
+      "pos": [
+        20.3058,
+        13.199346,
+        26.634981
+      ],
+      "vel": [
+        -1.5243553,
+        -0.121473365,
+        -0.9441458
+      ],
+      "radius": 0.4,
+      "speed": 0.5828854,
+      "value": 150,
+      "spin_yaw": 3.9510548,
+      "weave_time": 9.35998,
+      "weave_phase_h": 3.4036043,
+      "weave_phase_v": 3.71439,
+      "weave_freq_h": 0.6337833,
+      "weave_freq_v": 0.54600686,
+      "weave_amp_h": 0.66919416,
+      "weave_amp_v": 0.3173073,
       "hp": 1,
       "flight_phase": "InsideDome",
       "approach_style": "Direct",
       "approach_progress": 1.0,
-      "approach_duration": 7.6479125,
+      "approach_duration": 7.046433,
       "approach_start": [
-        -7.5479984,
-        -795.22266,
-        4.2261386
+        61.655006,
+        580.55255,
+        316.24823
       ],
       "approach_entry": [
-        20.819921,
-        13.016295,
-        -34.50402
+        24.914074,
+        16.163626,
+        28.034178
       ],
       "approach_ctrl1": [
-        -9.2458,
-        -92.92699,
-        -7.603384
+        32.251823,
+        383.1663,
+        217.1887
       ],
       "approach_ctrl2": [
-        74.88675,
-        6.23724,
-        -132.60768
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 0.0,
-      "recon_angle_accum": 0.0,
-      "recon_start_radius": 105.0,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5370,
-      "kind": "Scout",
-      "pos": [
-        103.42993,
-        36.079563,
-        -43.692814
-      ],
-      "vel": [
-        14.98663,
-        -8.022524,
-        25.420704
-      ],
-      "radius": 0.4,
-      "speed": 0.5568465,
-      "value": 150,
-      "spin_yaw": 2.2116857,
-      "weave_time": 3.4404106,
-      "weave_phase_h": 4.0898542,
-      "weave_phase_v": 4.2901163,
-      "weave_freq_h": 0.46225336,
-      "weave_freq_v": 0.5106963,
-      "weave_amp_h": 0.7933405,
-      "weave_amp_v": 0.35894623,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spline",
-      "approach_progress": 0.63468295,
-      "approach_duration": 8.166964,
-      "approach_start": [
-        178.01616,
-        231.01982,
-        -457.81888
-      ],
-      "approach_entry": [
-        14.80739,
-        25.238531,
-        -17.265217
-      ],
-      "approach_ctrl1": [
-        27.900433,
-        218.12595,
-        -316.42752
-      ],
-      "approach_ctrl2": [
-        26.76764,
-        102.43657,
-        -143.97356
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.3732061,
-      "recon_angle_accum": 0.9700868,
-      "recon_start_radius": 120.14284,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5371,
-      "kind": "Scout",
-      "pos": [
-        -59.210945,
-        23.52464,
-        41.329506
-      ],
-      "vel": [
-        -19.01736,
-        -1.1060147,
-        -22.225988
-      ],
-      "radius": 0.4,
-      "speed": 0.6303509,
-      "value": 150,
-      "spin_yaw": 3.5070374,
-      "weave_time": 3.5204575,
-      "weave_phase_h": 2.1569853,
-      "weave_phase_v": 1.4428798,
-      "weave_freq_h": 0.58106095,
-      "weave_freq_v": 0.69646984,
-      "weave_amp_h": 0.68505526,
-      "weave_amp_v": 0.2539899,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spline",
-      "approach_progress": 0.71280557,
-      "approach_duration": 7.092199,
-      "approach_start": [
-        371.35797,
-        -703.30115,
-        446.58932
-      ],
-      "approach_entry": [
-        18.893728,
-        22.76035,
-        21.021706
-      ],
-      "approach_ctrl1": [
-        175.94577,
-        -121.432785,
-        126.933334
-      ],
-      "approach_ctrl2": [
-        56.584045,
-        -3.0703797,
-        97.8969
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.6169736,
-      "recon_angle_accum": 1.6226016,
-      "recon_start_radius": 68.0,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5373,
-      "kind": "Scout",
-      "pos": [
-        -10.516968,
-        19.430382,
-        66.81603
-      ],
-      "vel": [
-        -28.902344,
-        -0.06886522,
-        4.1289124
-      ],
-      "radius": 0.4,
-      "speed": 0.640346,
-      "value": 150,
-      "spin_yaw": 2.8246257,
-      "weave_time": 2.400111,
-      "weave_phase_h": 0.9123699,
-      "weave_phase_v": 4.3569536,
-      "weave_freq_h": 0.5374121,
-      "weave_freq_v": 0.6869005,
-      "weave_amp_h": 0.7444827,
-      "weave_amp_v": 0.27513343,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spline",
-      "approach_progress": 0.7254528,
-      "approach_duration": 6.616291,
-      "approach_start": [
-        566.77936,
-        -451.82504,
-        184.68382
-      ],
-      "approach_entry": [
-        25.409563,
-        19.085852,
-        22.741533
-      ],
-      "approach_ctrl1": [
-        209.97888,
-        -101.18521,
-        128.969
-      ],
-      "approach_ctrl2": [
-        103.39497,
-        -8.479283,
-        45.760857
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.0604033,
-      "recon_angle_accum": 1.1852062,
-      "recon_start_radius": 68.0,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5374,
-      "kind": "Scout",
-      "pos": [
-        -58.984802,
-        23.230877,
-        21.325407
-      ],
-      "vel": [
-        -17.177885,
-        2.6269352,
-        -23.774422
-      ],
-      "radius": 0.4,
-      "speed": 0.6734646,
-      "value": 150,
-      "spin_yaw": 4.713039,
-      "weave_time": 2.2800786,
-      "weave_phase_h": 3.6580882,
-      "weave_phase_v": 5.327561,
-      "weave_freq_h": 0.48018524,
-      "weave_freq_v": 0.45240164,
-      "weave_amp_h": 0.8762096,
-      "weave_amp_v": 0.44701564,
-      "hp": 1,
-      "flight_phase": "ReconSpiral",
-      "approach_style": "Spiral",
-      "approach_progress": 0.7611138,
-      "approach_duration": 6.558623,
-      "approach_start": [
-        20.346292,
-        -615.919,
-        556.72455
-      ],
-      "approach_entry": [
-        0.40625522,
-        15.149738,
-        38.491623
-      ],
-      "approach_ctrl1": [
-        59.593063,
-        -115.53583,
-        231.78021
-      ],
-      "approach_ctrl2": [
-        24.893066,
-        1.3045654,
-        101.19226
-      ],
-      "approach_spiral_turns": -0.93562245,
-      "approach_spiral_radius": 37.233562,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.1508871,
-      "recon_angle_accum": 1.322268,
-      "recon_start_radius": 68.0,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5375,
-      "kind": "Scout",
-      "pos": [
-        77.21874,
-        51.034092,
-        62.010963
-      ],
-      "vel": [
-        -81.121025,
-        -54.65585,
-        -118.66152
-      ],
-      "radius": 0.4,
-      "speed": 0.68270713,
-      "value": 150,
-      "spin_yaw": 2.9833128,
-      "weave_time": 0.0,
-      "weave_phase_h": 2.50415,
-      "weave_phase_v": 5.116062,
-      "weave_freq_h": 0.6269077,
-      "weave_freq_v": 0.54734135,
-      "weave_amp_h": 0.72015405,
-      "weave_amp_v": 0.2639699,
-      "hp": 1,
-      "flight_phase": "DeepApproach",
-      "approach_style": "Spline",
-      "approach_progress": 0.70272636,
-      "approach_duration": 6.37775,
-      "approach_start": [
-        306.16882,
-        104.96135,
-        456.1994
-      ],
-      "approach_entry": [
-        24.928444,
-        22.644503,
-        13.780697
-      ],
-      "approach_ctrl1": [
-        108.20985,
-        147.16763,
-        357.7712
-      ],
-      "approach_ctrl2": [
-        164.5094,
-        84.73149,
-        91.723175
+        26.30277,
+        178.06874,
+        102.27796
       ],
       "approach_spiral_turns": 0.0,
       "approach_spiral_radius": 0.0,
@@ -3074,53 +2518,116 @@
       "recon_dir_sign": -1.0
     },
     {
-      "id": 5376,
+      "id": 21240,
       "kind": "Striker",
       "pos": [
-        42.260105,
-        -262.73642,
-        22.419355
+        65.92299,
+        12.170202,
+        -103.113235
       ],
       "vel": [
-        34.2525,
-        245.83366,
-        7.349006
+        -19.940287,
+        -0.4357844,
+        -15.917725
       ],
       "radius": 0.5,
-      "speed": 0.41729352,
+      "speed": 0.3421732,
       "value": 100,
-      "spin_yaw": 10.389866,
+      "spin_yaw": 15.026784,
+      "weave_time": 4.359997,
+      "weave_phase_h": 1.5750988,
+      "weave_phase_v": 5.4303412,
+      "weave_freq_h": 0.4339015,
+      "weave_freq_v": 0.5275081,
+      "weave_amp_h": 0.5477715,
+      "weave_amp_v": 0.21555449,
+      "hp": 2,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spline",
+      "approach_progress": 0.70410645,
+      "approach_duration": 7.2715592,
+      "approach_start": [
+        631.16943,
+        141.1964,
+        -127.28213
+      ],
+      "approach_entry": [
+        38.79493,
+        13.368214,
+        -9.847487
+      ],
+      "approach_ctrl1": [
+        438.17163,
+        116.61002,
+        -24.388275
+      ],
+      "approach_ctrl2": [
+        209.47588,
+        92.76119,
+        29.024715
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 2.0531478,
+      "recon_angle_accum": 1.0180861,
+      "recon_start_radius": 120.72419,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21241,
+      "kind": "Striker",
+      "pos": [
+        30.851543,
+        25.756657,
+        -2.5638995
+      ],
+      "vel": [
+        -4.6420946,
+        -17.187256,
+        -5.7635303
+      ],
+      "radius": 0.5,
+      "speed": 0.35721597,
+      "value": 100,
+      "spin_yaw": 14.173839,
       "weave_time": 0.0,
-      "weave_phase_h": 4.249426,
-      "weave_phase_v": 0.60224324,
-      "weave_freq_h": 0.48020792,
-      "weave_freq_v": 0.56040573,
-      "weave_amp_h": 0.6702051,
-      "weave_amp_v": 0.3008766,
+      "weave_phase_h": 5.4221272,
+      "weave_phase_v": 0.7479172,
+      "weave_freq_h": 0.38771614,
+      "weave_freq_v": 0.43585134,
+      "weave_amp_h": 0.5638928,
+      "weave_amp_v": 0.24437869,
       "hp": 2,
       "flight_phase": "DeepApproach",
       "approach_style": "Spline",
-      "approach_progress": 0.39581597,
-      "approach_duration": 11.322973,
+      "approach_progress": 0.91581875,
+      "approach_duration": 9.783557,
       "approach_start": [
-        14.188809,
-        -837.0209,
-        32.281513
+        295.51825,
+        556.10474,
+        87.08237
       ],
       "approach_entry": [
-        33.541336,
-        18.350306,
-        10.147706
+        29.79877,
+        21.76828,
+        -3.933919
       ],
       "approach_ctrl1": [
-        -3.4843855,
-        -103.15598,
-        -7.758752
+        225.06413,
+        377.09207,
+        -17.559471
       ],
       "approach_ctrl2": [
-        155.58319,
-        11.4626045,
-        68.15434
+        71.366165,
+        182.45657,
+        52.395042
       ],
       "approach_spiral_turns": 0.0,
       "approach_spiral_radius": 0.0,
@@ -3134,56 +2641,119 @@
       "recon_turns_total": 0.0,
       "recon_angle_accum": 0.0,
       "recon_start_radius": 105.0,
-      "recon_dir_sign": 1.0
+      "recon_dir_sign": -1.0
     },
     {
-      "id": 5377,
-      "kind": "Scout",
+      "id": 21242,
+      "kind": "Heavy",
       "pos": [
-        141.23024,
-        63.174973,
-        -27.265083
+        -23.528404,
+        169.61906,
+        -264.29477
       ],
       "vel": [
-        -169.5966,
-        -62.39465,
-        3.4768562
+        -45.027042,
+        9.318745,
+        9.051139
       ],
-      "radius": 0.4,
-      "speed": 0.6981419,
-      "value": 150,
-      "spin_yaw": 1.5429627,
+      "radius": 0.62,
+      "speed": 0.19799376,
+      "value": 200,
+      "spin_yaw": 5.4532175,
       "weave_time": 0.0,
-      "weave_phase_h": 5.0592675,
-      "weave_phase_v": 1.2327787,
-      "weave_freq_h": 0.6571735,
-      "weave_freq_v": 0.73622215,
-      "weave_amp_h": 0.6443455,
-      "weave_amp_v": 0.2319899,
-      "hp": 1,
-      "flight_phase": "DeepApproach",
-      "approach_style": "Spline",
-      "approach_progress": 0.6436373,
-      "approach_duration": 6.9632597,
+      "weave_phase_h": 5.24309,
+      "weave_phase_v": 3.8869662,
+      "weave_freq_h": 0.044794634,
+      "weave_freq_v": 0.038951915,
+      "weave_amp_h": 0.075645514,
+      "weave_amp_v": 0.023861423,
+      "hp": 4,
+      "flight_phase": "Retreating",
+      "approach_style": "Spiral",
+      "approach_progress": 0.47238737,
+      "approach_duration": 11.24276,
       "approach_start": [
-        561.5563,
-        208.4094,
-        -51.158997
+        -18.29208,
+        423.28412,
+        -605.10565
       ],
       "approach_entry": [
-        32.456112,
-        19.005066,
-        -10.803094
+        15.0708475,
+        12.514863,
+        -37.777863
       ],
       "approach_ctrl1": [
-        386.85913,
-        141.50359,
-        18.925596
+        -7.2823124,
+        287.73026,
+        -417.88745
       ],
       "approach_ctrl2": [
-        173.6735,
-        83.613884,
-        -58.64137
+        4.0610824,
+        148.06871,
+        -224.99603
+      ],
+      "approach_spiral_turns": -0.3521037,
+      "approach_spiral_radius": 35.642845,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        -0.5235212,
+        0.556415,
+        -0.6452349
+      ],
+      "retreat_time": 2.2806418,
+      "recon_turns_total": 0.0,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21243,
+      "kind": "Striker",
+      "pos": [
+        -55.931046,
+        53.01378,
+        -73.736465
+      ],
+      "vel": [
+        -23.106113,
+        -15.012329,
+        12.153154
+      ],
+      "radius": 0.5,
+      "speed": 0.39339715,
+      "value": 100,
+      "spin_yaw": 8.750237,
+      "weave_time": 0.8800178,
+      "weave_phase_h": 1.6053338,
+      "weave_phase_v": 3.8012168,
+      "weave_freq_h": 0.36951956,
+      "weave_freq_v": 0.3102211,
+      "weave_amp_h": 0.60591173,
+      "weave_amp_v": 0.25220013,
+      "hp": 2,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spline",
+      "approach_progress": 0.6469105,
+      "approach_duration": 8.310202,
+      "approach_start": [
+        -193.54529,
+        284.47324,
+        -461.2932
+      ],
+      "approach_entry": [
+        5.566664,
+        18.089163,
+        -34.9218
+      ],
+      "approach_ctrl1": [
+        -26.357862,
+        207.14291,
+        -354.5155
+      ],
+      "approach_ctrl2": [
+        -119.94088,
+        109.084076,
+        -111.479355
       ],
       "approach_spiral_turns": 0.0,
       "approach_spiral_radius": 0.0,
@@ -3194,639 +2764,125 @@
         -0.866
       ],
       "retreat_time": 0.0,
-      "recon_turns_total": 1.994736,
-      "recon_angle_accum": 0.0,
-      "recon_start_radius": 105.0,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5378,
-      "kind": "Scout",
-      "pos": [
-        187.84653,
-        244.7745,
-        -60.066315
-      ],
-      "vel": [
-        -0.20669918,
-        -9.933876,
-        -57.82366
-      ],
-      "radius": 0.4,
-      "speed": 0.6288314,
-      "value": 150,
-      "spin_yaw": 1.5022956,
-      "weave_time": 0.0,
-      "weave_phase_h": 0.52210474,
-      "weave_phase_v": 1.145489,
-      "weave_freq_h": 0.45318338,
-      "weave_freq_v": 0.41140643,
-      "weave_amp_h": 0.7933043,
-      "weave_amp_v": 0.27978835,
-      "hp": 1,
-      "flight_phase": "Retreating",
-      "approach_style": "Spiral",
-      "approach_progress": 0.46732584,
-      "approach_duration": 6.9879026,
-      "approach_start": [
-        299.25827,
-        616.71375,
-        -1.0086122
-      ],
-      "approach_entry": [
-        34.350315,
-        7.8569145,
-        26.437595
-      ],
-      "approach_ctrl1": [
-        211.83862,
-        415.79095,
-        8.048637
-      ],
-      "approach_ctrl2": [
-        121.769936,
-        208.77965,
-        17.380348
-      ],
-      "approach_spiral_turns": 1.3377254,
-      "approach_spiral_radius": 55.180702,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.29705155,
-        0.5910189,
-        -0.7499714
-      ],
-      "retreat_time": 0.76011616,
-      "recon_turns_total": 0.0,
-      "recon_angle_accum": 0.0,
-      "recon_start_radius": 105.0,
+      "recon_turns_total": 1.7307466,
+      "recon_angle_accum": 0.20557754,
+      "recon_start_radius": 121.19361,
       "recon_dir_sign": -1.0
     },
     {
-      "id": 5379,
+      "id": 21244,
       "kind": "Striker",
       "pos": [
-        -3.9514637,
-        -48.222286,
-        116.43854
+        -52.79704,
+        -26.338097,
+        87.62262
       ],
       "vel": [
-        -16.499338,
-        134.0728,
-        -75.98672
+        21.621962,
+        53.227978,
+        -52.832993
       ],
       "radius": 0.5,
-      "speed": 0.39778566,
+      "speed": 0.3368739,
       "value": 100,
-      "spin_yaw": 9.268332,
+      "spin_yaw": 11.06959,
       "weave_time": 0.0,
-      "weave_phase_h": 2.164852,
-      "weave_phase_v": 0.39409375,
-      "weave_freq_h": 0.35391644,
-      "weave_freq_v": 0.27714998,
-      "weave_amp_h": 0.5350622,
-      "weave_amp_v": 0.25613704,
-      "hp": 2,
-      "flight_phase": "DeepApproach",
-      "approach_style": "Spiral",
-      "approach_progress": 0.58146805,
-      "approach_duration": 7.7077546,
-      "approach_start": [
-        -109.65197,
-        -381.82983,
-        488.36395
-      ],
-      "approach_entry": [
-        0.5684125,
-        16.205053,
-        37.45837
-      ],
-      "approach_ctrl1": [
-        42.212482,
-        -140.45634,
-        225.04102
-      ],
-      "approach_ctrl2": [
-        14.971292,
-        -1.7619948,
-        103.44904
-      ],
-      "approach_spiral_turns": -1.1122475,
-      "approach_spiral_radius": 36.772987,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 0.0,
-      "recon_angle_accum": 0.0,
-      "recon_start_radius": 105.0,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5380,
-      "kind": "Heavy",
-      "pos": [
-        -7.5998015,
-        -174.6828,
-        -46.573116
-      ],
-      "vel": [
-        2.1776192,
-        227.66354,
-        -44.759064
-      ],
-      "radius": 0.62,
-      "speed": 0.2147651,
-      "value": 200,
-      "spin_yaw": 7.404912,
-      "weave_time": 0.0,
-      "weave_phase_h": 5.435519,
-      "weave_phase_v": 0.6284479,
-      "weave_freq_h": 0.049779195,
-      "weave_freq_v": 0.061708305,
-      "weave_amp_h": 0.0950329,
-      "weave_amp_v": 0.027691524,
-      "hp": 4,
-      "flight_phase": "DeepApproach",
-      "approach_style": "Direct",
-      "approach_progress": 0.4404257,
-      "approach_duration": 10.176093,
-      "approach_start": [
-        -7.2716703,
-        -812.4724,
-        -8.565698
-      ],
-      "approach_entry": [
-        1.0817256,
-        19.073841,
-        -34.09894
-      ],
-      "approach_ctrl1": [
-        -11.1238575,
-        -75.37362,
-        21.350512
-      ],
-      "approach_ctrl2": [
-        -5.3771825,
-        11.043724,
-        -160.52573
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": {
-        "InsideDome": 18.989965
-      },
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 0.0,
-      "recon_angle_accum": 0.0,
-      "recon_start_radius": 105.0,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5381,
-      "kind": "Scout",
-      "pos": [
-        -20.49797,
-        135.52452,
-        -133.65315
-      ],
-      "vel": [
-        -3.9202406,
-        -172.12102,
-        133.57057
-      ],
-      "radius": 0.4,
-      "speed": 0.6785153,
-      "value": 150,
-      "spin_yaw": 0.46155635,
-      "weave_time": 0.0,
-      "weave_phase_h": 4.4777355,
-      "weave_phase_v": 1.4150813,
-      "weave_freq_h": 0.6611564,
-      "weave_freq_v": 0.5077901,
-      "weave_amp_h": 0.8084721,
-      "weave_amp_v": 0.32578704,
-      "hp": 1,
-      "flight_phase": "DeepApproach",
-      "approach_style": "Direct",
-      "approach_progress": 0.62153053,
-      "approach_duration": 7.210931,
-      "approach_start": [
-        -34.391003,
-        530.89246,
-        -453.63318
-      ],
-      "approach_entry": [
-        -24.822271,
-        9.2835865,
-        -34.711193
-      ],
-      "approach_ctrl1": [
-        -13.254458,
-        355.37122,
-        -298.64877
-      ],
-      "approach_ctrl2": [
-        -18.511879,
-        155.74675,
-        -151.70082
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": {
-        "InsideDome": 23.744574
-      },
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 0.0,
-      "recon_angle_accum": 0.0,
-      "recon_start_radius": 105.0,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5382,
-      "kind": "Scout",
-      "pos": [
-        -48.32186,
-        -36.595097,
-        -55.99385
-      ],
-      "vel": [
-        -19.5054,
-        127.745544,
-        -23.707552
-      ],
-      "radius": 0.4,
-      "speed": 0.61814034,
-      "value": 150,
-      "spin_yaw": 0.82136285,
-      "weave_time": 0.0,
-      "weave_phase_h": 5.6996775,
-      "weave_phase_v": 5.6088634,
-      "weave_freq_h": 0.46379346,
-      "weave_freq_v": 0.4939469,
-      "weave_amp_h": 0.8786962,
-      "weave_amp_v": 0.42118615,
-      "hp": 1,
-      "flight_phase": "DeepApproach",
-      "approach_style": "Direct",
-      "approach_progress": 0.5706219,
-      "approach_duration": 7.8542614,
-      "approach_start": [
-        23.594084,
-        -766.5481,
-        17.025902
-      ],
-      "approach_entry": [
-        -20.294168,
-        20.16135,
-        -25.515947
-      ],
-      "approach_ctrl1": [
-        12.223708,
-        -68.362595,
-        18.77159
-      ],
-      "approach_ctrl2": [
-        -104.66605,
-        12.172411,
-        -121.49531
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": {
-        "NearDome": 0.8181092
-      },
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.836513,
-      "recon_angle_accum": 0.0,
-      "recon_start_radius": 105.0,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5383,
-      "kind": "Scout",
-      "pos": [
-        203.42793,
-        397.05734,
-        256.65475
-      ],
-      "vel": [
-        -66.50745,
-        -148.09999,
-        -89.09076
-      ],
-      "radius": 0.4,
-      "speed": 0.6420725,
-      "value": 150,
-      "spin_yaw": 3.2542632,
-      "weave_time": 0.0,
-      "weave_phase_h": 3.6685748,
-      "weave_phase_v": 2.1670535,
-      "weave_freq_h": 0.49981165,
-      "weave_freq_v": 0.4713464,
-      "weave_amp_h": 0.88509256,
-      "weave_amp_v": 0.33713242,
-      "hp": 1,
-      "flight_phase": "DeepApproach",
-      "approach_style": "Direct",
-      "approach_progress": 0.29903984,
-      "approach_duration": 7.491119,
-      "approach_start": [
-        251.23491,
-        512.00494,
-        327.21198
-      ],
-      "approach_entry": [
-        12.266912,
-        6.6581974,
-        42.06657
-      ],
-      "approach_ctrl1": [
-        184.29237,
-        333.90665,
-        215.59305
-      ],
-      "approach_ctrl2": [
-        78.690414,
-        153.33018,
-        113.14466
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": {
-        "FarApproach": 0.54196405
-      },
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 2.1092405,
-      "recon_angle_accum": 0.0,
-      "recon_start_radius": 105.0,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5384,
-      "kind": "Scout",
-      "pos": [
-        -317.70593,
-        234.97588,
-        -257.02914
-      ],
-      "vel": [
-        83.31416,
-        -67.35536,
-        115.312874
-      ],
-      "radius": 0.4,
-      "speed": 0.5979971,
-      "value": 150,
-      "spin_yaw": 1.1483858,
-      "weave_time": 0.0,
-      "weave_phase_h": 4.457403,
-      "weave_phase_v": 5.9175267,
-      "weave_freq_h": 0.66008604,
-      "weave_freq_v": 0.4990795,
-      "weave_amp_h": 0.67338276,
-      "weave_amp_v": 0.26927704,
-      "hp": 1,
-      "flight_phase": "DeepApproach",
-      "approach_style": "Spline",
-      "approach_progress": 0.29304242,
-      "approach_duration": 7.644432,
-      "approach_start": [
-        -363.7652,
-        284.99893,
-        -363.26773
-      ],
-      "approach_entry": [
-        -27.589499,
-        22.47118,
-        -8.286269
-      ],
-      "approach_ctrl1": [
-        -326.33237,
-        208.70445,
-        -160.19101
-      ],
-      "approach_ctrl2": [
-        -85.61531,
-        110.22535,
-        -131.33582
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.645709,
-      "recon_angle_accum": 0.0,
-      "recon_start_radius": 105.0,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5385,
-      "kind": "Scout",
-      "pos": [
-        720.93884,
-        -351.6882,
-        -282.48187
-      ],
-      "vel": [
-        -89.45236,
-        47.728954,
-        57.843307
-      ],
-      "radius": 0.4,
-      "speed": 0.6618105,
-      "value": 150,
-      "spin_yaw": 3.1210485,
-      "weave_time": 0.0,
-      "weave_phase_h": 0.095113926,
-      "weave_phase_v": 4.305703,
-      "weave_freq_h": 0.5930921,
-      "weave_freq_v": 0.48937252,
-      "weave_amp_h": 0.881377,
-      "weave_amp_v": 0.35303944,
-      "hp": 1,
-      "flight_phase": "DeepApproach",
-      "approach_style": "Spline",
-      "approach_progress": 0.05402989,
-      "approach_duration": 9.487506,
-      "approach_start": [
-        747.6266,
-        -365.90323,
-        -299.81033
-      ],
-      "approach_entry": [
-        36.622692,
-        16.81085,
-        -3.8589318
-      ],
-      "approach_ctrl1": [
-        241.38002,
-        -96.79634,
-        30.418324
-      ],
-      "approach_ctrl2": [
-        114.683754,
-        1.1077652,
-        28.359943
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 0.0,
-      "recon_angle_accum": 0.0,
-      "recon_start_radius": 105.0,
-      "recon_dir_sign": -1.0
-    },
-    {
-      "id": 5386,
-      "kind": "Striker",
-      "pos": [
-        -723.3906,
-        460.61243,
-        -0.11988741
-      ],
-      "vel": [
-        56.941185,
-        -35.32443,
-        0.86571014
-      ],
-      "radius": 0.5,
-      "speed": 0.42011142,
-      "value": 100,
-      "spin_yaw": 2.6638105,
-      "weave_time": 0.0,
-      "weave_phase_h": 4.330187,
-      "weave_phase_v": 5.7854486,
-      "weave_freq_h": 0.41324288,
-      "weave_freq_v": 0.41529745,
-      "weave_amp_h": 0.53225374,
-      "weave_amp_v": 0.20350541,
+      "weave_phase_h": 0.37370822,
+      "weave_phase_v": 5.118165,
+      "weave_freq_h": 0.47680855,
+      "weave_freq_v": 0.5219171,
+      "weave_amp_h": 0.7168386,
+      "weave_amp_v": 0.35576835,
       "hp": 2,
       "flight_phase": "DeepApproach",
       "approach_style": "Direct",
-      "approach_progress": 0.06403597,
-      "approach_duration": 8.005014,
+      "approach_progress": 0.6072476,
+      "approach_duration": 11.171694,
       "approach_start": [
-        -739.6618,
-        470.71307,
-        -0.3787656
+        1.8141792,
+        -430.41794,
+        473.3442
       ],
       "approach_entry": [
-        -24.869946,
-        21.329573,
-        -18.15707
+        -19.750656,
+        12.471518,
+        35.591747
       ],
       "approach_ctrl1": [
-        -488.4554,
-        314.65347,
-        3.824722
+        -112.99516,
+        -110.6965,
+        148.94273
       ],
       "approach_ctrl2": [
-        -220.50285,
-        153.85814,
-        -1.2857318
+        -58.88983,
+        -2.7171087,
+        85.21517
       ],
       "approach_spiral_turns": 0.0,
       "approach_spiral_radius": 0.0,
-      "retreat_plan": {
-        "NearDome": 0.8747337
-      },
+      "retreat_plan": "AfterRecon",
       "retreat_dir": [
         0.0,
         0.5,
         -0.866
       ],
       "retreat_time": 0.0,
-      "recon_turns_total": 0.0,
+      "recon_turns_total": 1.0042257,
       "recon_angle_accum": 0.0,
       "recon_start_radius": 105.0,
       "recon_dir_sign": 1.0
     },
     {
-      "id": 5387,
+      "id": 21245,
       "kind": "Scout",
       "pos": [
-        -751.1165,
-        356.4407,
-        32.48389
+        48.060314,
+        14.9934845,
+        -1.3307316
       ],
       "vel": [
-        77.11379,
-        -32.91903,
-        9.039865
+        -41.213066,
+        17.733223,
+        2.929093
       ],
       "radius": 0.4,
-      "speed": 0.57484597,
+      "speed": 0.6683958,
       "value": 150,
-      "spin_yaw": 1.9756238,
+      "spin_yaw": 0.0119273,
       "weave_time": 0.0,
-      "weave_phase_h": 6.049826,
-      "weave_phase_v": 3.8478088,
-      "weave_freq_h": 0.5218744,
-      "weave_freq_v": 0.39884147,
-      "weave_amp_h": 0.8753736,
-      "weave_amp_v": 0.45125672,
+      "weave_phase_h": 0.7604493,
+      "weave_phase_v": 4.8848596,
+      "weave_freq_h": 0.6716527,
+      "weave_freq_v": 0.8330882,
+      "weave_amp_h": 0.78462136,
+      "weave_amp_v": 0.36750054,
       "hp": 1,
       "flight_phase": "DeepApproach",
-      "approach_style": "Spiral",
-      "approach_progress": 0.0797376,
-      "approach_duration": 6.4286966,
+      "approach_style": "Spline",
+      "approach_progress": 0.7855601,
+      "approach_duration": 8.635857,
       "approach_start": [
-        -771.82837,
-        365.90265,
-        30.359453
+        549.21893,
+        -178.36266,
+        -293.5566
       ],
       "approach_entry": [
-        -26.882166,
-        23.05679,
-        6.6398273
+        29.374329,
+        22.14459,
+        1.2161505
       ],
       "approach_ctrl1": [
-        -525.9961,
-        252.76349,
-        22.531975
+        236.80165,
+        -113.36301,
+        62.000168
       ],
       "approach_ctrl2": [
-        -272.71442,
-        136.19592,
-        14.467302
+        113.60831,
+        -5.7749057,
+        -16.668638
       ],
-      "approach_spiral_turns": 1.3849015,
-      "approach_spiral_radius": 46.472534,
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
       "retreat_plan": "None",
       "retreat_dir": [
         0.0,
@@ -3840,119 +2896,56 @@
       "recon_dir_sign": -1.0
     },
     {
-      "id": 5388,
+      "id": 21246,
       "kind": "Scout",
       "pos": [
-        3.0426097,
-        -638.2453,
-        10.621729
+        -18.651508,
+        12.097496,
+        37.439377
       ],
       "vel": [
-        -0.2406442,
-        158.74728,
-        -8.669374
+        4.122194,
+        -9.017752,
+        -2.5710766
       ],
       "radius": 0.4,
-      "speed": 0.57699686,
+      "speed": 0.6170221,
       "value": 150,
-      "spin_yaw": 1.409095,
+      "spin_yaw": 2.9322445,
       "weave_time": 0.0,
-      "weave_phase_h": 3.0643263,
-      "weave_phase_v": 4.330883,
-      "weave_freq_h": 0.4880074,
-      "weave_freq_v": 0.5089823,
-      "weave_amp_h": 0.6874446,
-      "weave_amp_v": 0.36064655,
-      "hp": 1,
-      "flight_phase": "DeepApproach",
-      "approach_style": "Spline",
-      "approach_progress": 0.0738177,
-      "approach_duration": 6.9442544,
-      "approach_start": [
-        2.8696463,
-        -683.0925,
-        12.982078
-      ],
-      "approach_entry": [
-        -28.663115,
-        21.686375,
-        -9.502223
-      ],
-      "approach_ctrl1": [
-        8.881478,
-        -82.98415,
-        -17.234379
-      ],
-      "approach_ctrl2": [
-        -135.72366,
-        12.474302,
-        -76.12447
-      ],
-      "approach_spiral_turns": 0.0,
-      "approach_spiral_radius": 0.0,
-      "retreat_plan": "None",
-      "retreat_dir": [
-        0.0,
-        0.5,
-        -0.866
-      ],
-      "retreat_time": 0.0,
-      "recon_turns_total": 1.0947149,
-      "recon_angle_accum": 0.0,
-      "recon_start_radius": 105.0,
-      "recon_dir_sign": 1.0
-    },
-    {
-      "id": 5389,
-      "kind": "Scout",
-      "pos": [
-        357.41812,
-        -353.5617,
-        79.07601
-      ],
-      "vel": [
-        -28.051373,
-        44.81033,
-        -9.9320345
-      ],
-      "radius": 0.4,
-      "speed": 0.6810944,
-      "value": 150,
-      "spin_yaw": 4.721287,
-      "weave_time": 0.0,
-      "weave_phase_h": 3.5361092,
-      "weave_phase_v": 5.849486,
-      "weave_freq_h": 0.6642441,
-      "weave_freq_v": 0.5744788,
-      "weave_amp_h": 0.72276056,
-      "weave_amp_v": 0.3965666,
+      "weave_phase_h": 6.1652994,
+      "weave_phase_v": 1.8920392,
+      "weave_freq_h": 0.57508963,
+      "weave_freq_v": 0.66851264,
+      "weave_amp_h": 0.8992161,
+      "weave_amp_v": 0.38722026,
       "hp": 1,
       "flight_phase": "DeepApproach",
       "approach_style": "Spiral",
-      "approach_progress": 0.054115485,
-      "approach_duration": 9.472499,
+      "approach_progress": 0.96964955,
+      "approach_duration": 6.9963274,
       "approach_start": [
-        365.49078,
-        -367.01392,
-        82.056885
+        -283.34622,
+        555.3517,
+        164.06445
       ],
       "approach_entry": [
-        38.519165,
-        14.20894,
-        -7.9635534
+        -18.299526,
+        11.33637,
+        37.2284
       ],
       "approach_ctrl1": [
-        236.40968,
-        -106.14929,
-        9.714573
+        -195.8808,
+        375.8266,
+        122.20855
       ],
       "approach_ctrl2": [
-        114.837296,
-        -0.7922058,
-        -4.214525
+        -105.76493,
+        190.86142,
+        79.0843
       ],
-      "approach_spiral_turns": 1.0339267,
-      "approach_spiral_radius": 41.212784,
+      "approach_spiral_turns": -0.97340643,
+      "approach_spiral_radius": 43.351887,
       "retreat_plan": "None",
       "retreat_dir": [
         0.0,
@@ -3966,53 +2959,689 @@
       "recon_dir_sign": 1.0
     },
     {
-      "id": 5390,
-      "kind": "Striker",
+      "id": 21247,
+      "kind": "Scout",
       "pos": [
-        322.34167,
-        653.41,
-        37.072155
+        -48.268013,
+        16.036537,
+        66.727486
       ],
       "vel": [
-        -28.54337,
-        -56.412045,
-        -8.76648
+        11.271379,
+        -4.1138215,
+        34.191345
+      ],
+      "radius": 0.4,
+      "speed": 0.5815301,
+      "value": 150,
+      "spin_yaw": 3.074326,
+      "weave_time": 1.4000839,
+      "weave_phase_h": 1.4259738,
+      "weave_phase_v": 4.910216,
+      "weave_freq_h": 0.66616815,
+      "weave_freq_v": 0.71701926,
+      "weave_amp_h": 0.86995584,
+      "weave_amp_v": 0.32565957,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spline",
+      "approach_progress": 0.73581064,
+      "approach_duration": 6.175298,
+      "approach_start": [
+        -821.7498,
+        251.02414,
+        21.057568
+      ],
+      "approach_entry": [
+        -33.712444,
+        14.486421,
+        19.79317
+      ],
+      "approach_ctrl1": [
+        -543.97046,
+        203.6735,
+        -29.430859
+      ],
+      "approach_ctrl2": [
+        -247.73991,
+        102.43317,
+        85.353424
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "AfterRecon",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.5249552,
+      "recon_angle_accum": 0.6279163,
+      "recon_start_radius": 117.83464,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21248,
+      "kind": "Scout",
+      "pos": [
+        87.99148,
+        28.245602,
+        17.182005
+      ],
+      "vel": [
+        24.650063,
+        -9.201685,
+        -24.59613
+      ],
+      "radius": 0.4,
+      "speed": 0.5823769,
+      "value": 150,
+      "spin_yaw": 0.7232154,
+      "weave_time": 1.5608505,
+      "weave_phase_h": 2.2435672,
+      "weave_phase_v": 5.2590756,
+      "weave_freq_h": 0.48009717,
+      "weave_freq_v": 0.5066159,
+      "weave_amp_h": 0.7953477,
+      "weave_amp_v": 0.3065103,
+      "hp": 1,
+      "flight_phase": "ReconSpiral",
+      "approach_style": "Spiral",
+      "approach_progress": 0.70378065,
+      "approach_duration": 6.090852,
+      "approach_start": [
+        413.80798,
+        554.3764,
+        515.0599
+      ],
+      "approach_entry": [
+        23.790922,
+        24.548845,
+        5.7106457
+      ],
+      "approach_ctrl1": [
+        285.10236,
+        379.53326,
+        346.9746
+      ],
+      "approach_ctrl2": [
+        152.49655,
+        199.39192,
+        173.79588
+      ],
+      "approach_spiral_turns": 1.4137261,
+      "approach_spiral_radius": 64.70262,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.2710412,
+      "recon_angle_accum": 0.70133376,
+      "recon_start_radius": 119.690704,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21249,
+      "kind": "Scout",
+      "pos": [
+        30.601524,
+        56.64187,
+        -60.67332
+      ],
+      "vel": [
+        -37.822266,
+        -65.88136,
+        69.9363
+      ],
+      "radius": 0.4,
+      "speed": 0.57792777,
+      "value": 150,
+      "spin_yaw": 1.7993764,
+      "weave_time": 0.0,
+      "weave_phase_h": 5.7614098,
+      "weave_phase_v": 2.1636863,
+      "weave_freq_h": 0.5198494,
+      "weave_freq_v": 0.46167532,
+      "weave_amp_h": 0.6800592,
+      "weave_amp_v": 0.27927917,
+      "hp": 1,
+      "flight_phase": "DeepApproach",
+      "approach_style": "Spiral",
+      "approach_progress": 0.77407336,
+      "approach_duration": 8.764007,
+      "approach_start": [
+        207.27728,
+        485.33194,
+        -433.58133
+      ],
+      "approach_entry": [
+        13.786019,
+        22.619062,
+        -24.980108
+      ],
+      "approach_ctrl1": [
+        143.42516,
+        332.6367,
+        -298.74292
+      ],
+      "approach_ctrl2": [
+        77.63813,
+        175.3143,
+        -159.81851
+      ],
+      "approach_spiral_turns": 0.90939134,
+      "approach_spiral_radius": 44.000645,
+      "retreat_plan": {
+        "NearDome": 0.77557176
+      },
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 0.0,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21250,
+      "kind": "Scout",
+      "pos": [
+        -135.1769,
+        254.69736,
+        186.44586
+      ],
+      "vel": [
+        119.79737,
+        -224.24231,
+        -163.23514
+      ],
+      "radius": 0.4,
+      "speed": 0.6957018,
+      "value": 150,
+      "spin_yaw": 4.0943384,
+      "weave_time": 0.0,
+      "weave_phase_h": 3.1436667,
+      "weave_phase_v": 6.0928893,
+      "weave_freq_h": 0.5250975,
+      "weave_freq_v": 0.52547383,
+      "weave_amp_h": 0.74381405,
+      "weave_amp_v": 0.40803126,
+      "hp": 1,
+      "flight_phase": "DeepApproach",
+      "approach_style": "Direct",
+      "approach_progress": 0.4953852,
+      "approach_duration": 6.4628544,
+      "approach_start": [
+        -298.5901,
+        542.0136,
+        380.69562
+      ],
+      "approach_entry": [
+        -18.904224,
+        24.04849,
+        17.285894
+      ],
+      "approach_ctrl1": [
+        -186.40973,
+        357.0709,
+        269.70956
+      ],
+      "approach_ctrl2": [
+        -88.53243,
+        171.39154,
+        122.42735
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 0.0,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 21251,
+      "kind": "Scout",
+      "pos": [
+        -200.805,
+        354.1944,
+        -20.163084
+      ],
+      "vel": [
+        153.9975,
+        -241.16608,
+        22.106281
+      ],
+      "radius": 0.4,
+      "speed": 0.5831336,
+      "value": 150,
+      "spin_yaw": 0.43070632,
+      "weave_time": 0.0,
+      "weave_phase_h": 1.2264409,
+      "weave_phase_v": 5.2210436,
+      "weave_freq_h": 0.6764541,
+      "weave_freq_v": 0.55260134,
+      "weave_amp_h": 0.66150725,
+      "weave_amp_v": 0.33713496,
+      "hp": 1,
+      "flight_phase": "DeepApproach",
+      "approach_style": "Spline",
+      "approach_progress": 0.4514606,
+      "approach_duration": 7.0916543,
+      "approach_start": [
+        -412.2517,
+        618.0505,
+        -3.7114055
+      ],
+      "approach_entry": [
+        -30.697802,
+        16.688381,
+        -20.578346
+      ],
+      "approach_ctrl1": [
+        -233.43138,
+        446.4123,
+        -69.23364
+      ],
+      "approach_ctrl2": [
+        -103.89721,
+        205.08392,
+        31.459593
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 0.0,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21252,
+      "kind": "Scout",
+      "pos": [
+        95.1823,
+        460.09305,
+        -301.26782
+      ],
+      "vel": [
+        -41.924614,
+        -195.92154,
+        143.96428
+      ],
+      "radius": 0.4,
+      "speed": 0.63130784,
+      "value": 150,
+      "spin_yaw": 0.13763471,
+      "weave_time": 0.0,
+      "weave_phase_h": 4.2073936,
+      "weave_phase_v": 3.36523,
+      "weave_freq_h": 0.63904846,
+      "weave_freq_v": 0.74232465,
+      "weave_amp_h": 0.8859143,
+      "weave_amp_v": 0.3527509,
+      "hp": 1,
+      "flight_phase": "DeepApproach",
+      "approach_style": "Spline",
+      "approach_progress": 0.37597352,
+      "approach_duration": 8.515497,
+      "approach_start": [
+        178.68156,
+        672.3248,
+        -450.78418
+      ],
+      "approach_entry": [
+        1.2657535,
+        19.296879,
+        -33.794228
+      ],
+      "approach_ctrl1": [
+        42.57314,
+        465.03076,
+        -318.1761
+      ],
+      "approach_ctrl2": [
+        100.78147,
+        221.70631,
+        -98.71187
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "AfterRecon",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.8566947,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 21253,
+      "kind": "Scout",
+      "pos": [
+        55.39538,
+        405.331,
+        353.90555
+      ],
+      "vel": [
+        39.910454,
+        -203.80115,
+        -217.82721
+      ],
+      "radius": 0.4,
+      "speed": 0.5958344,
+      "value": 150,
+      "spin_yaw": 5.099986,
+      "weave_time": 0.0,
+      "weave_phase_h": 4.4642553,
+      "weave_phase_v": 4.888113,
+      "weave_freq_h": 0.55768317,
+      "weave_freq_v": 0.5343074,
+      "weave_amp_h": 0.82404596,
+      "weave_amp_v": 0.37342498,
+      "hp": 1,
+      "flight_phase": "DeepApproach",
+      "approach_style": "Spiral",
+      "approach_progress": 0.4147836,
+      "approach_duration": 7.718729,
+      "approach_start": [
+        110.154755,
+        621.1188,
+        594.68286
+      ],
+      "approach_entry": [
+        -17.765581,
+        6.335476,
+        40.17938
+      ],
+      "approach_ctrl1": [
+        67.94104,
+        418.24026,
+        411.6967
+      ],
+      "approach_ctrl2": [
+        24.448128,
+        209.21396,
+        223.16551
+      ],
+      "approach_spiral_turns": -1.1904856,
+      "approach_spiral_radius": 47.299145,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 2.2207448,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21254,
+      "kind": "Scout",
+      "pos": [
+        96.57443,
+        346.45792,
+        307.95676
+      ],
+      "vel": [
+        55.08698,
+        -156.39305,
+        -281.5432
+      ],
+      "radius": 0.4,
+      "speed": 0.6801651,
+      "value": 150,
+      "spin_yaw": 3.4985938,
+      "weave_time": 0.0,
+      "weave_phase_h": 1.5651263,
+      "weave_phase_v": 2.152349,
+      "weave_freq_h": 0.4952113,
+      "weave_freq_v": 0.4263985,
+      "weave_amp_h": 0.73153806,
+      "weave_amp_v": 0.35315657,
+      "hp": 1,
+      "flight_phase": "DeepApproach",
+      "approach_style": "Spiral",
+      "approach_progress": 0.44261938,
+      "approach_duration": 7.233309,
+      "approach_start": [
+        91.75119,
+        624.8482,
+        504.896
+      ],
+      "approach_entry": [
+        19.384535,
+        22.510815,
+        21.209965
+      ],
+      "approach_ctrl1": [
+        67.87019,
+        426.07684,
+        345.2796
+      ],
+      "approach_ctrl2": [
+        43.26553,
+        221.28214,
+        180.82635
+      ],
+      "approach_spiral_turns": 1.4898019,
+      "approach_spiral_radius": 56.595,
+      "retreat_plan": {
+        "InsideDome": 27.054081
+      },
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.8556737,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21255,
+      "kind": "Striker",
+      "pos": [
+        -188.9272,
+        325.31937,
+        -223.35448
+      ],
+      "vel": [
+        121.69801,
+        -202.3313,
+        130.60864
       ],
       "radius": 0.5,
-      "speed": 0.33608863,
+      "speed": 0.37500086,
       "value": 100,
-      "spin_yaw": 3.9163196,
+      "spin_yaw": 7.0174613,
       "weave_time": 0.0,
-      "weave_phase_h": 5.033009,
-      "weave_phase_v": 4.9329925,
-      "weave_freq_h": 0.48205972,
-      "weave_freq_v": 0.56998754,
-      "weave_amp_h": 0.61988837,
-      "weave_amp_v": 0.31794703,
+      "weave_phase_h": 0.19949353,
+      "weave_phase_v": 1.1799409,
+      "weave_freq_h": 0.36355668,
+      "weave_freq_v": 0.3790255,
+      "weave_amp_h": 0.6050202,
+      "weave_amp_v": 0.2867094,
       "hp": 2,
       "flight_phase": "DeepApproach",
       "approach_style": "Direct",
-      "approach_progress": 0.06956184,
-      "approach_duration": 7.3691106,
+      "approach_progress": 0.43041408,
+      "approach_duration": 7.438424,
       "approach_start": [
-        330.3809,
-        669.2384,
-        39.571835
+        -335.98883,
+        562.8649,
+        -369.01868
       ],
       "approach_entry": [
-        30.084366,
-        20.77034,
-        -9.942292
+        -16.611938,
+        23.77326,
+        -20.282207
       ],
       "approach_ctrl1": [
-        217.21297,
-        447.411,
-        3.8794632
+        -214.35481,
+        371.91003,
+        -259.49698
       ],
       "approach_ctrl2": [
-        114.14967,
-        203.20435,
-        -7.272808
+        -97.40983,
+        175.25143,
+        -125.006485
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 0.0,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 21256,
+      "kind": "Scout",
+      "pos": [
+        -326.7566,
+        255.94104,
+        527.96906
+      ],
+      "vel": [
+        103.99925,
+        -62.262947,
+        -131.26762
+      ],
+      "radius": 0.4,
+      "speed": 0.6827607,
+      "value": 150,
+      "spin_yaw": 1.8472549,
+      "weave_time": 0.0,
+      "weave_phase_h": 2.9372582,
+      "weave_phase_v": 0.23031697,
+      "weave_freq_h": 0.6206705,
+      "weave_freq_v": 0.73698217,
+      "weave_amp_h": 0.86461496,
+      "weave_amp_v": 0.41193855,
+      "hp": 1,
+      "flight_phase": "DeepApproach",
+      "approach_style": "Spline",
+      "approach_progress": 0.21781439,
+      "approach_duration": 6.46435,
+      "approach_start": [
+        -385.2931,
+        288.13058,
+        591.8167
+      ],
+      "approach_entry": [
+        -17.426535,
+        21.059198,
+        25.915936
+      ],
+      "approach_ctrl1": [
+        -210.10936,
+        200.19601,
+        430.62976
+      ],
+      "approach_ctrl2": [
+        -167.68504,
+        110.89335,
+        146.54454
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": {
+        "InsideDome": 34.046204
+      },
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 0.0,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 21257,
+      "kind": "Striker",
+      "pos": [
+        15.429601,
+        -657.6235,
+        -1.758165
+      ],
+      "vel": [
+        -2.8107796,
+        332.04514,
+        -14.167522
+      ],
+      "radius": 0.5,
+      "speed": 0.36738622,
+      "value": 100,
+      "spin_yaw": 3.30679,
+      "weave_time": 0.0,
+      "weave_phase_h": 5.0606318,
+      "weave_phase_v": 1.1172508,
+      "weave_freq_h": 0.46277583,
+      "weave_freq_v": 0.5409758,
+      "weave_amp_h": 0.4513717,
+      "weave_amp_v": 0.1769523,
+      "hp": 2,
+      "flight_phase": "DeepApproach",
+      "approach_style": "Direct",
+      "approach_progress": 0.1835647,
+      "approach_duration": 7.670475,
+      "approach_start": [
+        17.794195,
+        -853.8064,
+        2.8514497
+      ],
+      "approach_entry": [
+        6.6375995,
+        12.379265,
+        -40.22722
+      ],
+      "approach_ctrl1": [
+        5.6015005,
+        -74.780106,
+        -0.5573241
+      ],
+      "approach_ctrl2": [
+        35.33224,
+        12.930441,
+        -165.33891
       ],
       "approach_spiral_turns": 0.0,
       "approach_spiral_radius": 0.0,
@@ -4029,56 +3658,182 @@
       "recon_dir_sign": -1.0
     },
     {
-      "id": 5391,
-      "kind": "Scout",
+      "id": 21258,
+      "kind": "Striker",
       "pos": [
-        25.757893,
-        -614.9758,
-        22.12597
+        496.97183,
+        317.74945,
+        -432.814
       ],
       "vel": [
-        -6.700702,
-        98.43111,
-        -4.2077913
+        -76.150116,
+        -43.81286,
+        53.667507
       ],
-      "radius": 0.4,
-      "speed": 0.6924255,
-      "value": 150,
-      "spin_yaw": 5.407102,
+      "radius": 0.5,
+      "speed": 0.37946758,
+      "value": 100,
+      "spin_yaw": 3.3926585,
       "weave_time": 0.0,
-      "weave_phase_h": 3.580077,
-      "weave_phase_v": 4.075526,
-      "weave_freq_h": 0.52135926,
-      "weave_freq_v": 0.4821112,
-      "weave_amp_h": 0.71582353,
-      "weave_amp_v": 0.29823282,
-      "hp": 1,
+      "weave_phase_h": 2.9969196,
+      "weave_phase_v": 1.8142623,
+      "weave_freq_h": 0.3658153,
+      "weave_freq_v": 0.3546579,
+      "weave_amp_h": 0.64043903,
+      "weave_amp_v": 0.23688288,
+      "hp": 2,
       "flight_phase": "DeepApproach",
-      "approach_style": "Spiral",
-      "approach_progress": 0.053842396,
-      "approach_duration": 9.520543,
+      "approach_style": "Direct",
+      "approach_progress": 0.16124389,
+      "approach_duration": 8.732291,
       "approach_start": [
-        27.561876,
-        -644.39844,
-        23.524704
+        540.6733,
+        342.7031,
+        -462.85965
       ],
       "approach_entry": [
-        -21.331085,
-        20.435612,
-        24.115316
+        20.35974,
+        12.991637,
+        -34.79936
       ],
       "approach_ctrl1": [
-        8.010645,
-        -82.695755,
-        -1.0663459
+        342.3927,
+        230.40707,
+        -330.30435
       ],
       "approach_ctrl2": [
-        -91.98121,
-        15.60761,
-        136.15169
+        159.57605,
+        114.39981,
+        -155.52165
       ],
-      "approach_spiral_turns": -0.92314464,
-      "approach_spiral_radius": 20.424057,
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.6718414,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 21259,
+      "kind": "Striker",
+      "pos": [
+        455.1397,
+        -533.5552,
+        -206.43611
+      ],
+      "vel": [
+        -99.60347,
+        136.7883,
+        16.27967
+      ],
+      "radius": 0.5,
+      "speed": 0.34919712,
+      "value": 100,
+      "spin_yaw": 6.0493364,
+      "weave_time": 0.0,
+      "weave_phase_h": 0.8309731,
+      "weave_phase_v": 3.5646586,
+      "weave_freq_h": 0.44157755,
+      "weave_freq_v": 0.3816409,
+      "weave_amp_h": 0.5130527,
+      "weave_amp_v": 0.19880569,
+      "hp": 2,
+      "flight_phase": "DeepApproach",
+      "approach_style": "Spiral",
+      "approach_progress": 0.14063111,
+      "approach_duration": 10.012212,
+      "approach_start": [
+        516.9819,
+        -619.8326,
+        -216.91255
+      ],
+      "approach_entry": [
+        34.70212,
+        13.901832,
+        -19.061485
+      ],
+      "approach_ctrl1": [
+        152.61427,
+        -122.34888,
+        -141.45543
+      ],
+      "approach_ctrl2": [
+        85.643936,
+        -0.8546753,
+        -73.40134
+      ],
+      "approach_spiral_turns": -0.9558269,
+      "approach_spiral_radius": 22.487047,
+      "retreat_plan": "AfterRecon",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.1765422,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 21260,
+      "kind": "Scout",
+      "pos": [
+        287.7845,
+        111.15942,
+        445.79724
+      ],
+      "vel": [
+        -54.80995,
+        -0.421072,
+        -50.662193
+      ],
+      "radius": 0.4,
+      "speed": 0.68561447,
+      "value": 150,
+      "spin_yaw": 0.18582664,
+      "weave_time": 0.0,
+      "weave_phase_h": 5.0216603,
+      "weave_phase_v": 6.1618414,
+      "weave_freq_h": 0.5230738,
+      "weave_freq_v": 0.40620115,
+      "weave_amp_h": 0.7170391,
+      "weave_amp_v": 0.37621087,
+      "hp": 1,
+      "flight_phase": "DeepApproach",
+      "approach_style": "Spline",
+      "approach_progress": 0.1604533,
+      "approach_duration": 8.775316,
+      "approach_start": [
+        320.7379,
+        110.55148,
+        473.44797
+      ],
+      "approach_entry": [
+        11.649772,
+        10.381925,
+        40.424892
+      ],
+      "approach_ctrl1": [
+        162.70549,
+        117.55409,
+        354.5117
+      ],
+      "approach_ctrl2": [
+        121.89819,
+        65.372765,
+        138.5191
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
       "retreat_plan": "None",
       "retreat_dir": [
         0.0,
@@ -4092,59 +3847,185 @@
       "recon_dir_sign": 1.0
     },
     {
-      "id": 5392,
+      "id": 21261,
       "kind": "Scout",
       "pos": [
-        11.67392,
-        -587.2282,
-        -12.233892
+        281.76956,
+        536.6513,
+        -218.697
       ],
       "vel": [
-        -2.4604318,
-        87.494995,
-        -0.22522195
+        -35.64555,
+        -128.82857,
+        79.15734
       ],
       "radius": 0.4,
-      "speed": 0.6445118,
+      "speed": 0.6895171,
       "value": 150,
-      "spin_yaw": 0.79574805,
+      "spin_yaw": 1.6264867,
       "weave_time": 0.0,
-      "weave_phase_h": 3.251695,
-      "weave_phase_v": 0.6608753,
-      "weave_freq_h": 0.5496157,
-      "weave_freq_v": 0.6601447,
-      "weave_amp_h": 0.6654129,
-      "weave_amp_v": 0.2555729,
+      "weave_phase_h": 5.069803,
+      "weave_phase_v": 4.402224,
+      "weave_freq_h": 0.5812643,
+      "weave_freq_v": 0.6969963,
+      "weave_amp_h": 0.75493175,
+      "weave_amp_v": 0.37551045,
       "hp": 1,
       "flight_phase": "DeepApproach",
       "approach_style": "Spline",
-      "approach_progress": 0.052107155,
-      "approach_duration": 9.837591,
+      "approach_progress": 0.2065295,
+      "approach_duration": 6.817567,
       "approach_start": [
-        12.291724,
-        -613.48425,
-        -12.131546
+        294.12564,
+        603.9447,
+        -265.77496
       ],
       "approach_entry": [
-        -34.497444,
-        18.677347,
-        3.0432975
+        37.578575,
+        13.952347,
+        -12.332808
       ],
       "approach_ctrl1": [
-        2.8140676,
-        -94.99379,
-        -14.937075
+        279.4407,
+        403.62402,
+        -105.53065
       ],
       "approach_ctrl2": [
-        -158.60405,
-        11.411544,
-        30.390486
+        46.960815,
+        186.99219,
+        -128.25708
       ],
       "approach_spiral_turns": 0.0,
       "approach_spiral_radius": 0.0,
       "retreat_plan": {
-        "FarApproach": 0.47225505
+        "InsideDome": 26.951948
       },
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 0.0,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": 1.0
+    },
+    {
+      "id": 21262,
+      "kind": "Striker",
+      "pos": [
+        -195.70389,
+        534.0614,
+        -329.4193
+      ],
+      "vel": [
+        48.428814,
+        -125.47984,
+        76.94762
+      ],
+      "radius": 0.5,
+      "speed": 0.38857222,
+      "value": 100,
+      "spin_yaw": 4.1118283,
+      "weave_time": 0.0,
+      "weave_phase_h": 3.9266033,
+      "weave_phase_v": 1.7804855,
+      "weave_freq_h": 0.4606812,
+      "weave_freq_v": 0.44646335,
+      "weave_amp_h": 0.684572,
+      "weave_amp_v": 0.3533461,
+      "hp": 2,
+      "flight_phase": "DeepApproach",
+      "approach_style": "Direct",
+      "approach_progress": 0.20427158,
+      "approach_duration": 6.892924,
+      "approach_start": [
+        -221.60889,
+        599.7869,
+        -369.93323
+      ],
+      "approach_entry": [
+        -32.064575,
+        13.640311,
+        -23.590015
+      ],
+      "approach_ctrl1": [
+        -141.27023,
+        400.5287,
+        -246.4005
+      ],
+      "approach_ctrl2": [
+        -70.6257,
+        183.62653,
+        -118.58159
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "AfterRecon",
+      "retreat_dir": [
+        0.0,
+        0.5,
+        -0.866
+      ],
+      "retreat_time": 0.0,
+      "recon_turns_total": 1.2628019,
+      "recon_angle_accum": 0.0,
+      "recon_start_radius": 105.0,
+      "recon_dir_sign": -1.0
+    },
+    {
+      "id": 21263,
+      "kind": "Scout",
+      "pos": [
+        -13.025534,
+        -528.55414,
+        16.989382
+      ],
+      "vel": [
+        -1.3570606,
+        320.2116,
+        3.468025
+      ],
+      "radius": 0.4,
+      "speed": 0.5794654,
+      "value": 150,
+      "spin_yaw": 2.184178,
+      "weave_time": 0.0,
+      "weave_phase_h": 0.9512921,
+      "weave_phase_v": 0.25165975,
+      "weave_freq_h": 0.6031929,
+      "weave_freq_v": 0.47561517,
+      "weave_amp_h": 0.63629544,
+      "weave_amp_v": 0.3070693,
+      "hp": 1,
+      "flight_phase": "DeepApproach",
+      "approach_style": "Direct",
+      "approach_progress": 0.2025261,
+      "approach_duration": 6.9523306,
+      "approach_start": [
+        -13.750286,
+        -714.2177,
+        20.382406
+      ],
+      "approach_entry": [
+        -11.093518,
+        10.981991,
+        40.205475
+      ],
+      "approach_ctrl1": [
+        -6.1468096,
+        -81.56194,
+        -9.389039
+      ],
+      "approach_ctrl2": [
+        -53.57209,
+        6.9210415,
+        157.13208
+      ],
+      "approach_spiral_turns": 0.0,
+      "approach_spiral_radius": 0.0,
+      "retreat_plan": "None",
       "retreat_dir": [
         0.0,
         0.5,
@@ -4157,7 +4038,7 @@
       "recon_dir_sign": -1.0
     }
   ],
-  "enemies_spawned_total": 10,
+  "enemies_spawned_total": 64,
   "paused": false,
   "enemy_options": {
     "show_turret_lines": false,
@@ -4264,9 +4145,9 @@
     },
     {
       "dir": [
-        -0.15990458,
-        -0.024975065,
-        -0.9868166
+        -0.15990457,
+        -0.024975061,
+        -0.98681647
       ],
       "color": [
         0.9333711,
@@ -4336,9 +4217,9 @@
     },
     {
       "dir": [
-        0.79422265,
-        -0.54579026,
-        -0.26706478
+        0.79422253,
+        -0.5457902,
+        -0.26706475
       ],
       "color": [
         1.0,
@@ -4408,9 +4289,9 @@
     },
     {
       "dir": [
-        -0.5400395,
-        -0.35846892,
-        0.7614838
+        -0.5400394,
+        -0.3584689,
+        0.76148367
       ],
       "color": [
         0.9620163,
@@ -4624,9 +4505,9 @@
     },
     {
       "dir": [
-        -0.27691934,
-        0.5596929,
-        0.7810632
+        -0.2769193,
+        0.55969286,
+        0.7810631
       ],
       "color": [
         0.04508365,
@@ -4768,9 +4649,9 @@
     },
     {
       "dir": [
-        0.7704166,
-        0.20671216,
-        0.6030991
+        0.7704165,
+        0.20671213,
+        0.60309905
       ],
       "color": [
         0.97985864,
@@ -5074,9 +4955,9 @@
     },
     {
       "dir": [
-        -0.12790091,
-        -0.753665,
-        -0.64469427
+        -0.1279009,
+        -0.75366485,
+        -0.6446942
       ],
       "color": [
         0.95035046,
@@ -5200,9 +5081,9 @@
     },
     {
       "dir": [
-        0.29533008,
-        -0.1928679,
-        0.93572557
+        0.29533005,
+        -0.19286788,
+        0.93572545
       ],
       "color": [
         0.9932223,
@@ -5308,9 +5189,9 @@
     },
     {
       "dir": [
-        0.76589453,
-        -0.07303763,
-        0.63880455
+        0.7658944,
+        -0.073037624,
+        0.6388045
       ],
       "color": [
         1.0,
@@ -5524,9 +5405,9 @@
     },
     {
       "dir": [
-        -0.59588677,
-        0.79919386,
-        -0.07879331
+        -0.5958867,
+        0.79919374,
+        -0.0787933
       ],
       "color": [
         0.04368518,
@@ -5578,9 +5459,9 @@
     },
     {
       "dir": [
-        0.99605197,
-        0.08335269,
-        -0.030544225
+        0.99605185,
+        0.083352685,
+        -0.030544221
       ],
       "color": [
         0.903327,
@@ -5650,9 +5531,9 @@
     },
     {
       "dir": [
-        -0.17227206,
-        0.51305944,
-        -0.84088796
+        -0.17227204,
+        0.5130594,
+        -0.84088784
       ],
       "color": [
         0.96641684,
@@ -5758,9 +5639,9 @@
     },
     {
       "dir": [
-        0.13828051,
-        0.89679396,
-        -0.4202848
+        0.1382805,
+        0.89679384,
+        -0.42028475
       ],
       "color": [
         0.89730203,
@@ -5812,9 +5693,9 @@
     },
     {
       "dir": [
-        0.33928737,
-        0.40983623,
-        0.84671044
+        0.33928734,
+        0.40983617,
+        0.8467103
       ],
       "color": [
         0.9772227,
@@ -5938,9 +5819,9 @@
     },
     {
       "dir": [
-        0.6293979,
-        -0.5366474,
-        0.5620214
+        0.62939787,
+        -0.5366473,
+        0.5620213
       ],
       "color": [
         0.9238305,
@@ -6172,9 +6053,9 @@
     },
     {
       "dir": [
-        0.43868062,
-        -0.1953372,
-        0.87715614
+        0.43868056,
+        -0.19533718,
+        0.877156
       ],
       "color": [
         0.9988799,
@@ -6244,9 +6125,9 @@
     },
     {
       "dir": [
-        0.7849628,
-        0.09349597,
-        0.6124477
+        0.78496265,
+        0.093495965,
+        0.6124476
       ],
       "color": [
         0.046064332,
@@ -6280,9 +6161,9 @@
     },
     {
       "dir": [
-        0.63684106,
-        0.41480142,
-        -0.64990264
+        0.636841,
+        0.41480136,
+        -0.6499026
       ],
       "color": [
         0.9952106,
@@ -6460,9 +6341,9 @@
     },
     {
       "dir": [
-        0.86388844,
-        0.01241398,
-        -0.50353044
+        0.8638883,
+        0.012413979,
+        -0.5035304
       ],
       "color": [
         0.9666853,
@@ -6532,9 +6413,9 @@
     },
     {
       "dir": [
-        0.5521101,
-        -0.2556676,
-        0.7936049
+        0.55211,
+        -0.25566757,
+        0.7936048
       ],
       "color": [
         1.0,
@@ -6730,9 +6611,9 @@
     },
     {
       "dir": [
-        0.4574883,
-        0.79062784,
-        0.4069549
+        0.45748824,
+        0.7906277,
+        0.40695485
       ],
       "color": [
         0.9555796,
@@ -6838,9 +6719,9 @@
     },
     {
       "dir": [
-        0.39935863,
-        -0.5822806,
-        -0.70813996
+        0.39935857,
+        -0.5822805,
+        -0.7081399
       ],
       "color": [
         1.0,
@@ -6874,9 +6755,9 @@
     },
     {
       "dir": [
-        -0.12888451,
-        0.5513707,
-        0.82424474
+        -0.1288845,
+        0.5513706,
+        0.8242446
       ],
       "color": [
         0.92830765,
@@ -6964,9 +6845,9 @@
     },
     {
       "dir": [
-        -0.5923196,
-        0.7647388,
-        -0.25363818
+        -0.59231955,
+        0.7647387,
+        -0.25363815
       ],
       "color": [
         0.9451022,
@@ -7090,9 +6971,9 @@
     },
     {
       "dir": [
-        0.4408367,
-        0.7867646,
-        0.43204704
+        0.44083664,
+        0.7867645,
+        0.43204698
       ],
       "color": [
         0.8944291,
@@ -7234,9 +7115,9 @@
     },
     {
       "dir": [
-        0.86063087,
-        0.26797965,
-        -0.43301457
+        0.86063075,
+        0.26797962,
+        -0.4330145
       ],
       "color": [
         0.99705243,
@@ -7378,9 +7259,9 @@
     },
     {
       "dir": [
-        -0.82642215,
-        -0.56275064,
-        -0.018395483
+        -0.82642204,
+        -0.5627506,
+        -0.018395482
       ],
       "color": [
         0.9681146,
@@ -7666,9 +7547,9 @@
     },
     {
       "dir": [
-        -0.25681394,
-        0.2100642,
-        -0.9433556
+        -0.2568139,
+        0.21006417,
+        -0.9433555
       ],
       "color": [
         0.062340163,
@@ -7882,9 +7763,9 @@
     },
     {
       "dir": [
-        -0.41607347,
-        0.33917907,
-        0.8437065
+        -0.4160734,
+        0.33917904,
+        0.84370637
       ],
       "color": [
         1.0,
@@ -7900,9 +7781,9 @@
     },
     {
       "dir": [
-        -0.7774216,
-        0.6070952,
-        -0.16447292
+        -0.7774215,
+        0.6070951,
+        -0.16447291
       ],
       "color": [
         0.9384745,
@@ -7936,9 +7817,9 @@
     },
     {
       "dir": [
-        -0.16715567,
-        -0.9130386,
-        -0.37204802
+        -0.16715565,
+        -0.9130385,
+        -0.372048
       ],
       "color": [
         0.0585858,
@@ -8098,9 +7979,9 @@
     },
     {
       "dir": [
-        -0.5406965,
-        0.363349,
-        0.75869954
+        -0.54069644,
+        0.36334896,
+        0.7586994
       ],
       "color": [
         0.86414117,
@@ -8440,9 +8321,9 @@
     },
     {
       "dir": [
-        -0.82173216,
-        -0.1937814,
-        -0.5359153
+        -0.82173204,
+        -0.19378138,
+        -0.53591526
       ],
       "color": [
         0.9633592,
@@ -8530,9 +8411,9 @@
     },
     {
       "dir": [
-        -0.39930707,
-        -0.73016256,
-        0.5544517
+        -0.399307,
+        -0.7301625,
+        0.55445164
       ],
       "color": [
         1.0,
@@ -8548,9 +8429,9 @@
     },
     {
       "dir": [
-        0.5713122,
-        -0.52597684,
-        0.6300404
+        0.5713121,
+        -0.5259768,
+        0.63004035
       ],
       "color": [
         0.9643962,
@@ -8800,9 +8681,9 @@
     },
     {
       "dir": [
-        -0.24701889,
-        -0.96695423,
-        0.0630986
+        -0.24701886,
+        -0.9669541,
+        0.063098595
       ],
       "color": [
         0.96064276,
@@ -8890,9 +8771,9 @@
     },
     {
       "dir": [
-        -0.57200426,
-        0.76477027,
-        -0.29654306
+        -0.5720042,
+        0.76477015,
+        -0.29654303
       ],
       "color": [
         0.9395551,
@@ -8962,9 +8843,9 @@
     },
     {
       "dir": [
-        0.9238815,
-        -0.20230404,
-        0.32483268
+        0.92388135,
+        -0.202304,
+        0.32483265
       ],
       "color": [
         0.04660751,
@@ -8998,9 +8879,9 @@
     },
     {
       "dir": [
-        0.5993421,
-        0.09409882,
-        0.79494315
+        0.59934205,
+        0.09409881,
+        0.79494303
       ],
       "color": [
         1.0,
@@ -9196,9 +9077,9 @@
     },
     {
       "dir": [
-        0.33665568,
-        -0.54669887,
-        0.7666704
+        0.33665565,
+        -0.5466988,
+        0.7666703
       ],
       "color": [
         0.050107382,
@@ -9276,9 +9157,9 @@
     {
       "kind": "Nebula",
       "dir": [
-        -0.10757963,
-        0.370971,
-        0.9223922
+        -0.10757962,
+        0.37097096,
+        0.9223921
       ],
       "color_core": [
         0.86,
@@ -9345,9 +9226,9 @@
     {
       "kind": "Nebula",
       "dir": [
-        0.039477542,
-        0.17082977,
-        -0.98450947
+        0.03947754,
+        0.17082976,
+        -0.98450935
       ],
       "color_core": [
         0.22,

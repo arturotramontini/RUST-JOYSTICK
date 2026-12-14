@@ -18,6 +18,127 @@ pub mod macos_window {
     const NS_WINDOW_COLLECTION_BEHAVIOR_FULL_SCREEN_AUXILIARY: usize = 1 << 8;
     const NS_WINDOW_BELOW: isize = -1;
 
+    #[repr(C)]
+    #[derive(Copy, Clone)]
+    struct NSRect {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+    }
+
+    /// Ripristina lo sfondo nativo (non trasparente) della sola barra del titolo macOS
+    /// inserendo una `NSVisualEffectView` con materiale Titlebar dentro `NSTitlebarContainerView`.
+    unsafe fn ensure_normal_titlebar(ns_win: *mut c_void) {
+        let get_obj: unsafe extern "C" fn(*mut c_void, *const c_void) -> *mut c_void =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        let btn_fn: unsafe extern "C" fn(*mut c_void, *const c_void, isize) -> *mut c_void =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        let close_btn = btn_fn(ns_win, sel_registerName(c"standardWindowButton:".as_ptr()), 0);
+        if close_btn.is_null() {
+            return;
+        }
+        let sel_superview = sel_registerName(c"superview".as_ptr());
+        let titlebar_view = get_obj(close_btn, sel_superview);
+        if titlebar_view.is_null() {
+            return;
+        }
+        let titlebar_container = get_obj(titlebar_view, sel_superview);
+        if titlebar_container.is_null() {
+            return;
+        }
+
+        let cls_nsstring = objc_getClass(c"NSString".as_ptr());
+        let cls_vev = objc_getClass(c"NSVisualEffectView".as_ptr());
+        if cls_nsstring.is_null() || cls_vev.is_null() {
+            return;
+        }
+        let str_fn: unsafe extern "C" fn(*mut c_void, *const c_void, *const c_char) -> *mut c_void =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        let marker_id = str_fn(
+            cls_nsstring,
+            sel_registerName(c"stringWithUTF8String:".as_ptr()),
+            c"rust_joystick_titlebar_bg".as_ptr(),
+        );
+
+        // Evita duplicati se la funzione viene richiamata più volte.
+        let subviews = get_obj(titlebar_container, sel_registerName(c"subviews".as_ptr()));
+        if !subviews.is_null() {
+            let count_fn: unsafe extern "C" fn(*mut c_void, *const c_void) -> usize =
+                std::mem::transmute(objc_msgSend as *const c_void);
+            let obj_at_fn: unsafe extern "C" fn(*mut c_void, *const c_void, usize) -> *mut c_void =
+                std::mem::transmute(objc_msgSend as *const c_void);
+            let eq_fn: unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void) -> bool =
+                std::mem::transmute(objc_msgSend as *const c_void);
+            let sel_count = sel_registerName(c"count".as_ptr());
+            let sel_obj_at = sel_registerName(c"objectAtIndex:".as_ptr());
+            let sel_ident = sel_registerName(c"identifier".as_ptr());
+            let sel_eq = sel_registerName(c"isEqualToString:".as_ptr());
+            let n = count_fn(subviews, sel_count);
+            for i in 0..n {
+                let sv = obj_at_fn(subviews, sel_obj_at, i);
+                if !sv.is_null() {
+                    let ident = get_obj(sv, sel_ident);
+                    if !ident.is_null() && eq_fn(ident, sel_eq, marker_id) {
+                        return;
+                    }
+                }
+            }
+        }
+
+        let bounds_fn: unsafe extern "C" fn(*mut c_void, *const c_void) -> NSRect =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        let bounds = bounds_fn(titlebar_container, sel_registerName(c"bounds".as_ptr()));
+
+        let alloc_vev = get_obj(cls_vev, sel_registerName(c"alloc".as_ptr()));
+        if alloc_vev.is_null() {
+            return;
+        }
+        let init_frame_fn: unsafe extern "C" fn(*mut c_void, *const c_void, NSRect) -> *mut c_void =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        let vev = init_frame_fn(
+            alloc_vev,
+            sel_registerName(c"initWithFrame:".as_ptr()),
+            bounds,
+        );
+        if vev.is_null() {
+            return;
+        }
+
+        let set_isize: unsafe extern "C" fn(*mut c_void, *const c_void, isize) =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        let set_usize: unsafe extern "C" fn(*mut c_void, *const c_void, usize) =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        let set_obj: unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void) =
+            std::mem::transmute(objc_msgSend as *const c_void);
+
+        // NSVisualEffectMaterialTitlebar = 3, BlendingModeBehindWindow = 0, StateFollowsWindowActiveState = 0
+        set_isize(vev, sel_registerName(c"setMaterial:".as_ptr()), 3);
+        set_isize(vev, sel_registerName(c"setBlendingMode:".as_ptr()), 0);
+        set_isize(vev, sel_registerName(c"setState:".as_ptr()), 0);
+        // NSViewWidthSizable (2) | NSViewHeightSizable (16) = 18
+        set_usize(vev, sel_registerName(c"setAutoresizingMask:".as_ptr()), 18);
+        set_obj(vev, sel_registerName(c"setIdentifier:".as_ptr()), marker_id);
+
+        let add_sub_fn: unsafe extern "C" fn(
+            *mut c_void,
+            *const c_void,
+            *mut c_void,
+            isize,
+            *mut c_void,
+        ) = std::mem::transmute(objc_msgSend as *const c_void);
+        add_sub_fn(
+            titlebar_container,
+            sel_registerName(c"addSubview:positioned:relativeTo:".as_ptr()),
+            vev,
+            NS_WINDOW_BELOW,
+            titlebar_view,
+        );
+        let rel_fn: unsafe extern "C" fn(*mut c_void, *const c_void) =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        rel_fn(vev, sel_registerName(c"release".as_ptr()));
+    }
+
     unsafe fn ns_window_from(window: &Window) -> Option<*mut c_void> {
         let handle = window.window_handle().ok()?;
         let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
@@ -64,6 +185,12 @@ pub mod macos_window {
             let set_bool: unsafe extern "C" fn(*mut c_void, *const c_void, bool) =
                 std::mem::transmute(objc_msgSend as *const c_void);
             set_bool(ns_win, sel_set_opaque, false);
+
+            // Mantiene la barra del titolo macOS normale (non trasparente)
+            let sel_set_titlebar_transparent =
+                sel_registerName(c"setTitlebarAppearsTransparent:".as_ptr());
+            set_bool(ns_win, sel_set_titlebar_transparent, false);
+            ensure_normal_titlebar(ns_win);
 
             let cls_nscolor = objc_getClass(c"NSColor".as_ptr());
             if !cls_nscolor.is_null() {

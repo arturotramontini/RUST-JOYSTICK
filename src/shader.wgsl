@@ -432,13 +432,14 @@ fn fs_ground(in: GroundVertexOutput) -> @location(0) vec4<f32> {
     }
 
     // Doppia scala per evitare ripetizioni visibili anche da lontano
-    let tex_detail = textureSample(albedo_tex, albedo_sampler, in.uv).rgb;
+    let tex_detail = textureSample(albedo_tex, albedo_sampler, in.uv);
     let tex_macro = textureSample(
         albedo_tex,
         albedo_sampler,
         in.uv * 0.23 + vec2<f32>(0.37, 0.71),
-    ).rgb;
-    var col = mix(tex_detail, tex_macro, 0.32);
+    );
+    var col = mix(tex_detail.rgb, tex_macro.rgb, 0.32);
+    let out_a = edge_a * camera.sky_params.w;
 
     // Leggera vignettatura morbida lungo il perimetro sfumato esterno alla cupola (r > 44 m)
     let r_xz = length(in.world_pos.xz);
@@ -454,10 +455,10 @@ fn fs_ground(in: GroundVertexOutput) -> @location(0) vec4<f32> {
         let lit = col * shade;
         let fog_t = depth_t * 0.72;
         let fog_col = vec3<f32>(0.045, 0.095, 0.135);
-        return vec4<f32>(mix(lit, fog_col, fog_t), edge_a);
+        return vec4<f32>(mix(lit, fog_col, fog_t), out_a);
     }
 
-    return vec4<f32>(col * 0.78, edge_a);
+    return vec4<f32>(col * 0.78, out_a);
 }
 
 // --- Pipeline 5: Mesh 3D texturizzate istanziate (oggetti esportati da RUST-TEXTURE) ---
@@ -493,6 +494,13 @@ fn vs_textured_mesh(
     let scale = inst.pos_and_radius.w;
     let yaw = inst.yaw_and_pad.x;
     let pitch = inst.yaw_and_pad.w;
+    let leg_tuck = clamp(inst.yaw_and_pad.y, 0.0, 1.0);
+    let leg_factor = clamp((0.30 - v.local_pos.y) / 0.30, 0.0, 1.0);
+    let anim_local_pos = vec3<f32>(
+        v.local_pos.x,
+        v.local_pos.y + leg_tuck * 0.14 * leg_factor,
+        v.local_pos.z,
+    );
     let cp = cos(pitch);
     let sp = sin(pitch);
     let c = cos(yaw);
@@ -500,9 +508,9 @@ fn vs_textured_mesh(
 
     // Stessa convenzione di vs_sphere: pitch attorno a X, poi yaw attorno a Y
     let p_pos = vec3<f32>(
-        v.local_pos.x,
-        v.local_pos.y * cp - v.local_pos.z * sp,
-        v.local_pos.y * sp + v.local_pos.z * cp,
+        anim_local_pos.x,
+        anim_local_pos.y * cp - anim_local_pos.z * sp,
+        anim_local_pos.y * sp + anim_local_pos.z * cp,
     );
     let p_norm = vec3<f32>(
         v.local_normal.x,

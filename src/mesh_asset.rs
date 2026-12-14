@@ -215,6 +215,26 @@ pub fn load_pachul_asset() -> TexturedMeshData {
     load_object_with_fallback("pachul", EMBED_OBJ, EMBED_PNG, Some(EMBED_JSON), true)
 }
 
+/// Carica il personaggio `daryl` cercando prima in `RUST-TEXTURE/objects/daryl`,
+/// poi in `assets/objects/daryl` e infine usando la copia embedded nel binario.
+pub fn load_daryl_asset() -> TexturedMeshData {
+    const EMBED_OBJ: &str = include_str!("../assets/objects/daryl/mesh.obj");
+    const EMBED_PNG: &[u8] = include_bytes!("../assets/objects/daryl/texture.png");
+    const EMBED_JSON: &str = include_str!("../assets/objects/daryl/object.json");
+
+    load_object_with_fallback("daryl", EMBED_OBJ, EMBED_PNG, Some(EMBED_JSON), true)
+}
+
+/// Carica il personaggio `galatto` cercando prima in `RUST-TEXTURE/objects/galatto`,
+/// poi in `assets/objects/galatto` e infine usando la copia embedded nel binario.
+pub fn load_galatto_asset() -> TexturedMeshData {
+    const EMBED_OBJ: &str = include_str!("../assets/objects/galatto/mesh.obj");
+    const EMBED_PNG: &[u8] = include_bytes!("../assets/objects/galatto/texture.png");
+    const EMBED_JSON: &str = include_str!("../assets/objects/galatto/object.json");
+
+    load_object_with_fallback("galatto", EMBED_OBJ, EMBED_PNG, Some(EMBED_JSON), true)
+}
+
 /// Carica l'oggetto `caccia_alieno` cercando prima in `RUST-TEXTURE/objects/caccia_alieno`,
 /// poi in `assets/objects/caccia_alieno` e infine usando la copia embedded nel binario.
 pub fn load_caccia_alieno_asset() -> TexturedMeshData {

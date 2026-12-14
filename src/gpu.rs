@@ -19,7 +19,8 @@ use crate::mesh_asset::{
     load_caccia_alieno_asset, load_caccia_alieno_mh_asset, load_cannone_asset,
     load_cannone_mh_asset, load_cannone_rinculo_asset, load_cannone_rinculo_mh_asset,
     load_asteroide1_asset, load_asteroide2_asset, load_corazzato_alieno_asset,
-    load_corazzato_alieno_mh_asset, load_pachul_asset, load_sonda_aliena_asset,
+    load_corazzato_alieno_mh_asset, load_daryl_asset, load_galatto_asset, load_pachul_asset,
+    load_sonda_aliena_asset,
     load_sonda_aliena_mh_asset, load_torretta_asset, load_torretta_mh_asset, GpuTexturedMesh,
     TexturedMeshVertex,
 };
@@ -52,6 +53,7 @@ pub struct GpuState {
     pub bg_line_pipeline: wgpu::RenderPipeline,
     pub hex_fill_pipeline: wgpu::RenderPipeline,
     pub ground_pipeline: wgpu::RenderPipeline,
+    pub ground_glass_pipeline: wgpu::RenderPipeline,
     pub ground_vertex_buffer: wgpu::Buffer,
     pub ground_bind_groups: [wgpu::BindGroup; 4],
     pub grid_vertex_buffer: wgpu::Buffer,
@@ -130,6 +132,8 @@ pub struct GpuState {
     pub cannon_recoil_mesh: GpuTexturedMesh,
     pub cannon_recoil_mesh_mh: GpuTexturedMesh,
     pub pachul_mesh: GpuTexturedMesh,
+    pub daryl_mesh: GpuTexturedMesh,
+    pub galatto_mesh: GpuTexturedMesh,
     pub enemy_octa_vertex_buffer: wgpu::Buffer,
     pub enemy_octa_index_buffer: wgpu::Buffer,
     pub enemy_octa_index_count: u32,
@@ -1008,7 +1012,7 @@ impl GpuState {
                 cull_mode: None,
                 ..Default::default()
             },
-            depth_stencil: depth_stencil.clone(),
+                depth_stencil: depth_stencil.clone(),
             multisample: wgpu::MultisampleState {
                 count: MSAA_SAMPLE_COUNT,
                 mask: !0,
@@ -1017,6 +1021,51 @@ impl GpuState {
             multiview: None,
             cache: None,
         });
+
+        let ground_glass_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("ground_glass_pipeline"),
+                layout: Some(&ground_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_ground"),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<GroundVertex>() as wgpu::BufferAddress,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
+                    }],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_ground"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: config.format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: false,
+                    depth_compare: wgpu::CompareFunction::Less,
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: MSAA_SAMPLE_COUNT,
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
+                multiview: None,
+                cache: None,
+            });
 
         let textured_mesh_pipeline =
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1154,7 +1203,7 @@ impl GpuState {
             .try_into()
             .expect("Attese esattamente 4 texture terreno");
 
-        let grid_vertices = build_ground_grid(62, 1.0);
+        let grid_vertices = build_ground_grid(21, 3.0);
         let grid_vertex_count = grid_vertices.len() as u32;
         let grid_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("grid_vb"),
@@ -1547,6 +1596,26 @@ impl GpuState {
             MAX_CHARACTER_INSTANCES,
         );
 
+        let daryl_asset = load_daryl_asset();
+        let daryl_mesh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "daryl",
+            &daryl_asset,
+            MAX_CHARACTER_INSTANCES,
+        );
+
+        let galatto_asset = load_galatto_asset();
+        let galatto_mesh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "galatto",
+            &galatto_asset,
+            MAX_CHARACTER_INSTANCES,
+        );
+
         let (octa_verts, octa_indices) = build_octahedron();
         let enemy_octa_index_count = octa_indices.len() as u32;
         let enemy_octa_vertex_buffer =
@@ -1633,6 +1702,7 @@ impl GpuState {
             bg_line_pipeline,
             hex_fill_pipeline,
             ground_pipeline,
+            ground_glass_pipeline,
             ground_vertex_buffer,
             ground_bind_groups,
             grid_vertex_buffer,
@@ -1705,6 +1775,8 @@ impl GpuState {
             cannon_recoil_mesh,
             cannon_recoil_mesh_mh,
             pachul_mesh,
+            daryl_mesh,
+            galatto_mesh,
             enemy_octa_vertex_buffer,
             enemy_octa_index_buffer,
             enemy_octa_index_count,

@@ -1,14 +1,88 @@
-use std::io::Cursor;
+use std::fs::File;
+use std::io::{BufReader, Cursor};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rodio::buffer::SamplesBuffer;
-use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink};
+use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink, Source};
 
 use crate::state::{EnemyKind, ShotSound};
 
 const SAMPLE_RATE: u32 = 44_100;
+pub const DEFAULT_BG_MUSIC_FILE: &str = "musica-gioco-1.mp3";
 const BG_MUSIC_MP3: &[u8] = include_bytes!("../assets/audio/musica-gioco-1.mp3");
+
+#[derive(Clone, Debug)]
+pub struct AudioTrack {
+    pub file_name: String,
+    pub path: Option<PathBuf>,
+}
+
+fn is_supported_audio_ext(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "mp3" | "ogg" | "wav"
+    )
+}
+
+pub fn discover_music_tracks() -> Vec<AudioTrack> {
+    let mut dirs = vec![
+        PathBuf::from("assets/audio"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/audio"),
+    ];
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            dirs.push(dir.join("assets/audio"));
+            dirs.push(dir.join("../Resources/assets/audio"));
+        }
+    }
+
+    let mut tracks: Vec<AudioTrack> = Vec::new();
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() || !is_supported_audio_ext(&path) {
+                continue;
+            }
+            let Some(file_name) = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|s| s.to_string())
+            else {
+                continue;
+            };
+            if !tracks.iter().any(|t| t.file_name == file_name) {
+                tracks.push(AudioTrack {
+                    file_name,
+                    path: Some(path),
+                });
+            }
+        }
+    }
+
+    if !tracks.iter().any(|t| t.file_name == DEFAULT_BG_MUSIC_FILE) {
+        tracks.push(AudioTrack {
+            file_name: DEFAULT_BG_MUSIC_FILE.to_string(),
+            path: None,
+        });
+    }
+
+    tracks.sort_by(|a, b| {
+        let a_def = a.file_name == DEFAULT_BG_MUSIC_FILE;
+        let b_def = b.file_name == DEFAULT_BG_MUSIC_FILE;
+        b_def
+            .cmp(&a_def)
+            .then_with(|| a.file_name.to_lowercase().cmp(&b.file_name.to_lowercase()))
+    });
+    tracks
+}
 
 #[derive(Clone, Copy, Debug)]
 pub enum SoundEffect {
@@ -24,6 +98,11 @@ pub struct AudioEngine {
     seed_counter: AtomicU32,
     music_sink: Option<Sink>,
     music_last_volume: f32,
+    music_current_track: String,
+    music_track_duration_s: Option<f32>,
+    music_playback_offset_s: f32,
+    music_last_range_enabled: bool,
+    music_tracks: Vec<AudioTrack>,
 }
 
 impl AudioEngine {
@@ -47,7 +126,26 @@ impl AudioEngine {
             seed_counter: AtomicU32::new(init_seed.max(1)),
             music_sink: None,
             music_last_volume: -1.0,
+            music_current_track: String::new(),
+            music_track_duration_s: None,
+            music_playback_offset_s: 0.0,
+            music_last_range_enabled: false,
+            music_tracks: discover_music_tracks(),
         }
+    }
+
+    pub fn music_tracks(&self) -> &[AudioTrack] {
+        &self.music_tracks
+    }
+
+    pub fn music_track_duration_s(&self) -> Option<f32> {
+        self.music_track_duration_s
+    }
+
+    pub fn music_position_s(&self) -> Option<f32> {
+        self.music_sink
+            .as_ref()
+            .map(|sink| self.music_playback_offset_s + sink.get_pos().as_secs_f32())
     }
 
     //--------------------------------------
@@ -140,20 +238,119 @@ impl AudioEngine {
         sink.detach();
     }
 
+    fn push_source_with_range<S>(
+        sink: &Sink,
+        source: S,
+        range_enabled: bool,
+        start_s: f32,
+        end_s: f32,
+    ) where
+        S: Source<Item = i16> + Send + 'static,
+    {
+        if !range_enabled {
+            sink.append(source);
+            return;
+        }
+        let s = start_s.max(0.0);
+        let e = end_s.max(0.0);
+        if s > 0.05 && e > s + 0.05 {
+            sink.append(
+                source
+                    .skip_duration(Duration::from_secs_f32(s))
+                    .take_duration(Duration::from_secs_f32(e - s)),
+            );
+        } else if s > 0.05 {
+            sink.append(source.skip_duration(Duration::from_secs_f32(s)));
+        } else if e > 0.05 {
+            sink.append(source.take_duration(Duration::from_secs_f32(e)));
+        } else {
+            sink.append(source);
+        }
+    }
+
+    fn append_track_to_sink(
+        &mut self,
+        sink: &Sink,
+        track_file: &str,
+        range_enabled: bool,
+        start_s: f32,
+        end_s: f32,
+    ) -> bool {
+        let selected = self
+            .music_tracks
+            .iter()
+            .find(|t| t.file_name == track_file)
+            .or_else(|| self.music_tracks.first())
+            .cloned();
+
+        if let Some(track) = selected {
+            if let Some(path) = &track.path {
+                match File::open(path) {
+                    Ok(file) => match Decoder::new(BufReader::new(file)) {
+                        Ok(source) => {
+                            self.music_track_duration_s =
+                                source.total_duration().map(|d| d.as_secs_f32());
+                            Self::push_source_with_range(
+                                sink,
+                                source,
+                                range_enabled,
+                                start_s,
+                                end_s,
+                            );
+                            return true;
+                        }
+                        Err(err) => {
+                            eprintln!("Errore decodifica '{}': {err}", path.display());
+                        }
+                    },
+                    Err(err) => {
+                        eprintln!("Errore apertura '{}': {err}", path.display());
+                    }
+                }
+            }
+        }
+
+        match Decoder::new(Cursor::new(BG_MUSIC_MP3)) {
+            Ok(source) => {
+                self.music_track_duration_s = source.total_duration().map(|d| d.as_secs_f32());
+                Self::push_source_with_range(sink, source, range_enabled, start_s, end_s);
+                true
+            }
+            Err(err) => {
+                eprintln!("Errore decodifica musica di sottofondo fallback: {err}");
+                false
+            }
+        }
+    }
+
     pub fn sync_background_music(
         &mut self,
         audio_enabled: bool,
-        master_volume_pct: f32,
+        _master_volume_pct: f32,
         music_enabled: bool,
         music_volume_pct: f32,
         music_loop: bool,
+        track_file: &str,
+        range_enabled: bool,
+        start_s: f32,
+        end_s: f32,
     ) {
         if !music_enabled || self.handle.is_none() {
             if let Some(sink) = self.music_sink.take() {
                 sink.stop();
             }
             self.music_last_volume = -1.0;
+            self.music_playback_offset_s = 0.0;
             return;
+        }
+
+        if self.music_current_track != track_file || self.music_last_range_enabled != range_enabled
+        {
+            if let Some(sink) = self.music_sink.take() {
+                sink.stop();
+            }
+            self.music_last_volume = -1.0;
+            self.music_last_range_enabled = range_enabled;
         }
 
         if !audio_enabled {
@@ -165,8 +362,7 @@ impl AudioEngine {
             return;
         }
 
-        let vol = (master_volume_pct / 100.0).clamp(0.0, 1.0)
-            * (music_volume_pct / 100.0).clamp(0.0, 1.0);
+        let vol = (music_volume_pct / 100.0).clamp(0.0, 2.0);
 
         if self.music_sink.is_none() {
             let Some(handle) = self.handle.as_ref() else {
@@ -175,18 +371,36 @@ impl AudioEngine {
             let Ok(sink) = Sink::try_new(handle) else {
                 return;
             };
-            match Decoder::new(Cursor::new(BG_MUSIC_MP3)) {
-                Ok(source) => {
-                    sink.set_volume(vol);
-                    sink.append(source);
-                    self.music_last_volume = vol;
-                    self.music_sink = Some(sink);
-                }
-                Err(err) => {
-                    eprintln!("Errore decodifica musica di sottofondo: {err}");
-                }
+            if self.append_track_to_sink(&sink, track_file, range_enabled, start_s, end_s) {
+                sink.set_volume(vol);
+                self.music_last_volume = vol;
+                self.music_current_track = track_file.to_string();
+                self.music_last_range_enabled = range_enabled;
+                self.music_playback_offset_s = if range_enabled { start_s.max(0.0) } else { 0.0 };
+                self.music_sink = Some(sink);
             }
             return;
+        }
+
+        let needs_loop_append = self
+            .music_sink
+            .as_ref()
+            .is_some_and(|sink| sink.empty() && music_loop);
+        if needs_loop_append {
+            if let Some(old_sink) = self.music_sink.take() {
+                old_sink.stop();
+            }
+            if let Some(handle) = self.handle.as_ref() {
+                if let Ok(sink) = Sink::try_new(handle) {
+                    if self.append_track_to_sink(&sink, track_file, range_enabled, start_s, end_s) {
+                        sink.set_volume(vol);
+                        self.music_last_volume = vol;
+                        self.music_playback_offset_s =
+                            if range_enabled { start_s.max(0.0) } else { 0.0 };
+                        self.music_sink = Some(sink);
+                    }
+                }
+            }
         }
 
         if let Some(sink) = self.music_sink.as_ref() {
@@ -197,14 +411,47 @@ impl AudioEngine {
                 sink.set_volume(vol);
                 self.music_last_volume = vol;
             }
-            if sink.empty() && music_loop {
-                match Decoder::new(Cursor::new(BG_MUSIC_MP3)) {
-                    Ok(source) => sink.append(source),
-                    Err(err) => {
-                        eprintln!("Errore decodifica loop musica di sottofondo: {err}");
-                    }
-                }
-            }
+        }
+    }
+
+    pub fn seek_background_music(
+        &mut self,
+        audio_enabled: bool,
+        music_enabled: bool,
+        music_volume_pct: f32,
+        track_file: &str,
+        range_enabled: bool,
+        end_s: f32,
+        target_s: f32,
+    ) {
+        if let Some(sink) = self.music_sink.take() {
+            sink.stop();
+        }
+        self.music_last_volume = -1.0;
+        self.music_playback_offset_s = 0.0;
+        if !audio_enabled || !music_enabled {
+            return;
+        }
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let Ok(sink) = Sink::try_new(handle) else {
+            return;
+        };
+        let target_s = target_s.max(0.0);
+        let eff_end = if range_enabled && end_s > target_s + 0.05 {
+            end_s
+        } else {
+            0.0
+        };
+        if self.append_track_to_sink(&sink, track_file, true, target_s, eff_end) {
+            let vol = (music_volume_pct / 100.0).clamp(0.0, 2.0);
+            sink.set_volume(vol);
+            self.music_last_volume = vol;
+            self.music_current_track = track_file.to_string();
+            self.music_last_range_enabled = range_enabled;
+            self.music_playback_offset_s = target_s;
+            self.music_sink = Some(sink);
         }
     }
 
@@ -214,6 +461,10 @@ impl AudioEngine {
         master_volume_pct: f32,
         music_enabled: bool,
         music_volume_pct: f32,
+        track_file: &str,
+        range_enabled: bool,
+        start_s: f32,
+        end_s: f32,
     ) {
         if let Some(sink) = self.music_sink.take() {
             sink.stop();
@@ -226,6 +477,10 @@ impl AudioEngine {
                 music_enabled,
                 music_volume_pct,
                 false,
+                track_file,
+                range_enabled,
+                start_s,
+                end_s,
             );
         }
     }
@@ -917,5 +1172,26 @@ mod tests {
         let mut decoder =
             Decoder::new(Cursor::new(BG_MUSIC_MP3)).expect("MP3 di sottofondo decodificabile");
         assert!(decoder.next().is_some(), "Il brano MP3 deve contenere campioni audio");
+    }
+
+    #[test]
+    fn discover_and_decode_all_audio_tracks() {
+        let tracks = discover_music_tracks();
+        assert!(
+            tracks.iter().any(|t| t.file_name == DEFAULT_BG_MUSIC_FILE),
+            "Deve esistere la traccia di default"
+        );
+        for track in &tracks {
+            if let Some(path) = &track.path {
+                let file = File::open(path).expect("apertura file audio");
+                let mut decoder =
+                    Decoder::new(BufReader::new(file)).expect("decodifica file audio");
+                assert!(
+                    decoder.next().is_some(),
+                    "Il file {} deve contenere campioni audio",
+                    track.file_name
+                );
+            }
+        }
     }
 }
