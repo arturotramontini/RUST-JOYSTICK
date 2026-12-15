@@ -53,6 +53,8 @@ impl App {
         self.yaw_detent_ms = saved.yaw_detent_ms.min(1000);
         self.gyro_aim = saved.gyro_aim;
         self.show_joystick_widget = saved.show_joystick_widget;
+        self.show_trackpad_widget = saved.show_trackpad_widget;
+        self.show_magic_mouse_widget = saved.show_magic_mouse_widget;
         self.show_grid = saved.show_grid;
         self.show_compass = saved.show_compass;
         self.show_minimap = saved.show_minimap;
@@ -63,6 +65,7 @@ impl App {
         self.player_sniffer = [saved.p1_sniffer, saved.p2_sniffer];
         self.player_auto_elevation = [saved.p1_auto_elevation, saved.p2_auto_elevation];
         self.player_fire_only_centered = [saved.p1_fire_only_centered, saved.p2_fire_only_centered];
+        self.player_double_fire_rate = [saved.p1_double_fire_rate, saved.p2_double_fire_rate];
         self.player_devices = [saved.p1_device, saved.p2_device];
         if self.player_devices[0] != ControlDevice::None
             && self.player_devices[0] == self.player_devices[1]
@@ -71,8 +74,8 @@ impl App {
         }
         self.player_sight_on = [saved.sight_laser_on, saved.p2_sight_laser_on];
         self.player_burst_count = [
-            saved.p1_burst_count.clamp(1, 6),
-            saved.p2_burst_count.clamp(1, 6),
+            crate::state::sanitize_burst_count(saved.p1_burst_count),
+            crate::state::sanitize_burst_count(saved.p2_burst_count),
         ];
         self.player_scan_scale = [
             saved.p1_scan_scale.clamp(1, 4),
@@ -84,15 +87,18 @@ impl App {
         self.show_dome_breaches = saved.show_dome_breaches;
         self.show_alarm_rings = saved.show_alarm_rings;
         self.alarm_priority_target = saved.alarm_priority_target;
+        self.sniffer_aim_line = saved.sniffer_aim_line;
         self.show_game_scores = saved.show_game_scores;
         self.show_game_bottom_hud = saved.show_game_bottom_hud;
         self.show_game_clock = saved.show_game_clock;
         self.show_game_options_btn = saved.show_game_options_btn;
         self.interstellar_travel = saved.interstellar_travel;
+        self.interstellar_ship_align = saved.interstellar_ship_align;
         self.interstellar_speed = saved.interstellar_speed.clamp(0.0, 100.0);
         self.interstellar_route_markers = saved.interstellar_route_markers;
         self.interstellar_road_color = saved.interstellar_road_color.clone();
         self.interstellar_road_height = saved.interstellar_road_height.clamp(1.0, 20.0);
+        self.interstellar_asteroids_enabled = saved.interstellar_asteroids_enabled;
         self.interstellar_geometric_asteroids = saved.interstellar_geometric_asteroids;
         self.show_pachul = saved.show_pachul;
         self.show_daryl = saved.show_daryl;
@@ -228,6 +234,7 @@ impl App {
         self.auto_yaw_enabled = saved.auto_yaw_enabled;
         self.auto_yaw_deg_per_sec = saved.auto_yaw_deg_per_sec.clamp(-180.0, 180.0);
         self.mouse_sens_pct = saved.mouse_sens_pct.clamp(10.0, 200.0);
+        self.game_cursor_mode = saved.game_cursor_mode;
         self.sphere_alpha_pct = saved.sphere_alpha_pct.clamp(0.0, 100.0);
         self.nose_alpha_pct = saved.nose_alpha_pct.clamp(10.0, 100.0);
         self.hud_alpha_pct = saved.hud_alpha_pct.clamp(10.0, 100.0);
@@ -323,6 +330,8 @@ impl App {
         self.player_scores = [0, 0];
         self.player_kills = [0, 0];
         self.player_shots_fired = [0, 0];
+        self.player_fire_requests = [0, 0];
+        self.player_hits = [0, 0];
         self.player_misses = [0, 0];
         self.pachul_shots_fired = 0;
         self.pachul_kills = 0;
@@ -432,6 +441,8 @@ impl App {
             invert_cannon_y: self.invert_cannon_y,
             rotate_turret_with_world: self.rotate_turret_with_world,
             show_joystick_widget: self.show_joystick_widget,
+            show_trackpad_widget: self.show_trackpad_widget,
+            show_magic_mouse_widget: self.show_magic_mouse_widget,
             show_grid: self.show_grid,
             show_compass: self.show_compass,
             show_minimap: self.show_minimap,
@@ -446,6 +457,8 @@ impl App {
             p2_auto_elevation: self.player_auto_elevation[1],
             p1_fire_only_centered: self.player_fire_only_centered[0],
             p2_fire_only_centered: self.player_fire_only_centered[1],
+            p1_double_fire_rate: self.player_double_fire_rate[0],
+            p2_double_fire_rate: self.player_double_fire_rate[1],
             sight_laser_on: self.player_sight_on[0],
             p2_sight_laser_on: self.player_sight_on[1],
             p1_device: self.player_devices[0],
@@ -460,15 +473,18 @@ impl App {
             show_dome_breaches: self.show_dome_breaches,
             show_alarm_rings: self.show_alarm_rings,
             alarm_priority_target: self.alarm_priority_target,
+            sniffer_aim_line: self.sniffer_aim_line,
             show_game_scores: self.show_game_scores,
             show_game_bottom_hud: self.show_game_bottom_hud,
             show_game_clock: self.show_game_clock,
             show_game_options_btn: self.show_game_options_btn,
             interstellar_travel: self.interstellar_travel,
+            interstellar_ship_align: self.interstellar_ship_align,
             interstellar_speed: self.interstellar_speed,
             interstellar_route_markers: self.interstellar_route_markers,
             interstellar_road_color: self.interstellar_road_color.clone(),
             interstellar_road_height: self.interstellar_road_height.clamp(1.0, 20.0),
+            interstellar_asteroids_enabled: self.interstellar_asteroids_enabled,
             interstellar_geometric_asteroids: self.interstellar_geometric_asteroids,
             show_barrier_dome: self.show_barrier_dome,
             show_outer_wire: self.show_outer_wire,
@@ -516,6 +532,7 @@ impl App {
             auto_yaw_enabled: self.auto_yaw_enabled,
             auto_yaw_deg_per_sec: self.auto_yaw_deg_per_sec,
             mouse_sens_pct: self.mouse_sens_pct,
+            game_cursor_mode: self.game_cursor_mode,
             sphere_alpha_pct: self.sphere_alpha_pct,
             nose_alpha_pct: self.nose_alpha_pct,
             hud_alpha_pct: self.hud_alpha_pct,

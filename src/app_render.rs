@@ -54,6 +54,7 @@ impl App {
             DualSenseState::default()
         };
 
+        let modal_open = self.has_modal_open();
         let Some(gpu) = self.gpu.as_mut() else {
             return;
         };
@@ -150,7 +151,7 @@ impl App {
         let route_plane_rot =
             glam::Mat3::from_cols(route_plane_right, route_plane_up, -route_plane_fwd);
 
-        let road_plane_rot = if self.interstellar_travel {
+        let road_plane_rot = if self.interstellar_travel && self.interstellar_ship_align {
             route_plane_rot
         } else {
             glam::Mat3::IDENTITY
@@ -1000,6 +1001,54 @@ impl App {
             }
         }
 
+        // Fasce a quadrilatero attorno alla base della torretta per indicare la condizione di 'locked'
+        // (bersaglio centrato dal laser-mirino = cerchio rosso):
+        // fascia interna = cannone inferiore (slot 0, verde mirino G1),
+        // fascia esterna = cannone superiore (slot 1, ciano G2).
+        if !self.paused {
+            let turret_half = (0.23 * self.player.scale).max(0.45);
+            let band_w = (0.030 * self.player.scale).clamp(0.06, 0.16);
+            let band_y = 0.050_f32;
+            let lock_band_specs = [
+                (0usize, turret_half + band_w * 1.4, [0.0, 240.0 / 255.0, 0.0, 0.90]),
+                (1usize, turret_half + band_w * 3.4, [0.0, 0.85, 1.0, 0.90]),
+            ];
+            for (slot, ri, col) in lock_band_specs {
+                if centered_idx[slot].is_none() {
+                    continue;
+                }
+                let ro = ri + band_w;
+                let outer = [
+                    [cx - ro, band_y, cz - ro],
+                    [cx + ro, band_y, cz - ro],
+                    [cx + ro, band_y, cz + ro],
+                    [cx - ro, band_y, cz + ro],
+                ];
+                let inner = [
+                    [cx - ri, band_y, cz - ri],
+                    [cx + ri, band_y, cz - ri],
+                    [cx + ri, band_y, cz + ri],
+                    [cx - ri, band_y, cz + ri],
+                ];
+                for side in 0..4 {
+                    let next = (side + 1) % 4;
+                    for p in [
+                        outer[side],
+                        outer[next],
+                        inner[next],
+                        outer[side],
+                        inner[next],
+                        inner[side],
+                    ] {
+                        hex_fill_verts.push(LineVertex {
+                            world_pos: p,
+                            color: col,
+                        });
+                    }
+                }
+            }
+        }
+
         // Nemici attivi (3 categorie: mesh 3D Sonda/Caccia/Corazzato o forme geometriche classiche)
         let mut scout_mesh_instances: Vec<SphereInstance> =
             Vec::with_capacity(MAX_ENEMY_INSTANCES);
@@ -1523,7 +1572,10 @@ impl App {
                 });
             }
 
-            for ast in &self.interstellar_asteroids {
+            if self.interstellar_asteroids_enabled {
+                let ast_rot = road_inv_rot * route_plane_rot;
+                for ast in &self.interstellar_asteroids {
+                let ast_pos = ast_rot * ast.pos;
                 let effective_shape = if !self.interstellar_geometric_asteroids && ast.shape_kind < 4 {
                     4 + (ast.shape_kind % 2)
                 } else {
@@ -1532,7 +1584,7 @@ impl App {
                 if effective_shape == 4 {
                     if asteroide1_mesh_instances.len() < MAX_ENEMY_INSTANCES {
                         asteroide1_mesh_instances.push(SphereInstance {
-                            pos_and_radius: [ast.pos.x, ast.pos.y, ast.pos.z, ast.radius],
+                            pos_and_radius: [ast_pos.x, ast_pos.y, ast_pos.z, ast.radius],
                             color: [1.0, 1.0, 1.0, 1.0],
                             yaw_and_pad: [ast.rot_angle, 0.0, 1.0, ast.rot_angle * 0.5],
                         });
@@ -1542,7 +1594,7 @@ impl App {
                 if effective_shape == 5 {
                     if asteroide2_mesh_instances.len() < MAX_ENEMY_INSTANCES {
                         asteroide2_mesh_instances.push(SphereInstance {
-                            pos_and_radius: [ast.pos.x, ast.pos.y, ast.pos.z, ast.radius],
+                            pos_and_radius: [ast_pos.x, ast_pos.y, ast_pos.z, ast.radius],
                             color: [1.0, 1.0, 1.0, 1.0],
                             yaw_and_pad: [ast.rot_angle, 0.0, 1.0, ast.rot_angle * 0.5],
                         });
@@ -1550,7 +1602,7 @@ impl App {
                     continue;
                 }
                 let inst = SphereInstance {
-                    pos_and_radius: [ast.pos.x, ast.pos.y, ast.pos.z, ast.radius],
+                    pos_and_radius: [ast_pos.x, ast_pos.y, ast_pos.z, ast.radius],
                     color: ast.color,
                     yaw_and_pad: [ast.rot_angle, 0.0, 10.0 + effective_shape as f32, 0.0],
                 };
@@ -1559,6 +1611,7 @@ impl App {
                     1 => enemy_frustum_instances.push(inst),
                     2 => enemy_cube_instances.push(inst),
                     _ => dot_instances.push(inst),
+                }
                 }
             }
         }
@@ -1883,6 +1936,31 @@ impl App {
         let mut ui_actions = Default::default();
         let mut hud_alpha_now = 1.0_f32;
 
+        self.trackpad.refresh_if_needed();
+        let tp_snap = self.trackpad.snapshot();
+        let magic_mouse_ui = ui::MagicMouseUiState {
+            connected: tp_snap.magic_mouse_connected,
+            device_count: tp_snap.magic_mouse_count,
+            fingers: tp_snap.magic_mouse_fingers.clone(),
+            left_down: self.input.mouse_left_down,
+            right_down: self.input.mouse_right_down,
+            scroll_x: self.input.magic_mouse_scroll_vis_x,
+            scroll_y: self.input.magic_mouse_scroll_vis_y,
+        };
+        let trackpad_ui = ui::TrackpadUiState {
+            connected: tp_snap.connected,
+            external_magic_trackpad: tp_snap.external_magic_trackpad,
+            device_count: tp_snap.device_count,
+            fingers: tp_snap.fingers,
+            pressure: self.input.trackpad_pressure,
+            stage: self.input.trackpad_stage,
+            left_down: self.input.mouse_left_down,
+            right_down: self.input.mouse_right_down,
+            scroll_x: self.input.trackpad_scroll_vis_x,
+            scroll_y: self.input.trackpad_scroll_vis_y,
+            pinch: self.input.trackpad_pinch_vis,
+            rotation: self.input.trackpad_rot_vis,
+        };
         let enemies_remaining = self
             .match_total_enemies
             .saturating_sub(self.enemies_spawned_total)
@@ -1908,15 +1986,19 @@ impl App {
                 player_sniffer: &mut self.player_sniffer,
                 player_auto_elevation: &mut self.player_auto_elevation,
                 player_fire_only_centered: &mut self.player_fire_only_centered,
+                player_double_fire_rate: &mut self.player_double_fire_rate,
                 player_devices: &mut self.player_devices,
                 player_sight_on: &mut self.player_sight_on,
                 player_burst_count: &mut self.player_burst_count,
+                burst_remaining: self.burst_remaining,
+                burst_exhausted: self.burst_exhausted,
                 player_scan_scale: &mut self.player_scan_scale,
                 player_multishot: &mut self.player_multishot,
-                locked_enemy_idx: locked_idx,
                 player_scores: self.player_scores,
                 player_kills: self.player_kills,
                 player_shots_fired: self.player_shots_fired,
+                player_fire_requests: self.player_fire_requests,
+                player_hits: self.player_hits,
                 player_misses: self.player_misses,
                 match_phase: self.match_phase,
                 paused: self.paused,
@@ -1936,6 +2018,10 @@ impl App {
                 rotate_turret_with_world: &mut self.rotate_turret_with_world,
                 yaw_detent_ms: &mut self.yaw_detent_ms,
                 show_joystick_widget: &mut self.show_joystick_widget,
+                show_trackpad_widget: &mut self.show_trackpad_widget,
+                trackpad_ui: &trackpad_ui,
+                show_magic_mouse_widget: &mut self.show_magic_mouse_widget,
+                magic_mouse_ui: &magic_mouse_ui,
                 show_grid: &mut self.show_grid,
                 show_compass: &mut self.show_compass,
                 show_minimap: &mut self.show_minimap,
@@ -1944,15 +2030,18 @@ impl App {
                 show_dome_breaches: &mut self.show_dome_breaches,
                 show_alarm_rings: &mut self.show_alarm_rings,
                 alarm_priority_target: &mut self.alarm_priority_target,
+                sniffer_aim_line: &mut self.sniffer_aim_line,
                 show_game_scores: &mut self.show_game_scores,
                 show_game_bottom_hud: &mut self.show_game_bottom_hud,
                 show_game_clock: &mut self.show_game_clock,
                 show_game_options_btn: &mut self.show_game_options_btn,
                 interstellar_travel: &mut self.interstellar_travel,
+                interstellar_ship_align: &mut self.interstellar_ship_align,
                 interstellar_speed: &mut self.interstellar_speed,
                 interstellar_route_markers: &mut self.interstellar_route_markers,
                 interstellar_road_color: &mut self.interstellar_road_color,
                 interstellar_road_height: &mut self.interstellar_road_height,
+                interstellar_asteroids_enabled: &mut self.interstellar_asteroids_enabled,
                 interstellar_geometric_asteroids: &mut self.interstellar_geometric_asteroids,
                 show_barrier_dome: &mut self.show_barrier_dome,
                 show_universe: &mut self.show_universe,
@@ -2021,6 +2110,7 @@ impl App {
                 auto_yaw_deg_per_sec: &mut self.auto_yaw_deg_per_sec,
                 auto_yaw_paused: &mut self.auto_yaw_paused,
                 mouse_sens_pct: &mut self.mouse_sens_pct,
+                game_cursor_mode: &mut self.game_cursor_mode,
                 sphere_alpha_pct: &mut self.sphere_alpha_pct,
                 hud_alpha_pct: &mut self.hud_alpha_pct,
                 hud_bg_pct: &mut self.hud_bg_pct,
@@ -2062,6 +2152,7 @@ impl App {
         let mut toggle_hud_clicked = false;
         let mut game_exit_action: Option<bool> = None;
         let mut game_cancel_exit = false;
+        let mut cursor_in_game_area = false;
         let game_overlay = {
             let game_raw_input = gpu.game_egui_state.take_egui_input(&gpu.game_window);
             let game_full_output = gpu.game_egui_ctx.run(game_raw_input, |ctx| {
@@ -2082,7 +2173,7 @@ impl App {
                         self.player_kills,
                         self.player_shots_fired,
                         self.player_misses,
-                        locked_idx,
+                        centered_idx,
                         lower_fire_blocked,
                         self.enemies_barrier_destroyed,
                         self.enemies_retreated,
@@ -2166,9 +2257,70 @@ impl App {
                         game_cancel_exit = true;
                     }
                 }
+                let over_ui = ctx.is_pointer_over_area() || ctx.wants_pointer_input();
+                cursor_in_game_area =
+                    self.game_cursor_inside && !modal_open && !over_ui;
+                if cursor_in_game_area {
+                    match self.game_cursor_mode {
+                        GameCursorMode::Default | GameCursorMode::CustomOs => {}
+                        GameCursorMode::CrosshairOs => {
+                            ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
+                        }
+                        GameCursorMode::InGame => {
+                            if let Some(pos) = ctx.pointer_latest_pos() {
+                                let firing = self.input.mouse_left_down;
+                                let aiming = self.input.mouse_right_down;
+                                let color = if firing {
+                                    egui::Color32::from_rgb(255, 110, 70)
+                                } else if aiming {
+                                    egui::Color32::from_rgb(255, 220, 80)
+                                } else {
+                                    egui::Color32::from_rgb(90, 235, 255)
+                                };
+                                let r = if firing { 10.0 } else { 12.0 };
+                                let inner = 4.0;
+                                let outer = r + 5.0;
+                                let painter = ctx.layer_painter(egui::LayerId::new(
+                                    egui::Order::Foreground,
+                                    egui::Id::new("in_game_cursor_reticle"),
+                                ));
+                                let bg_stroke = egui::Stroke::new(
+                                    3.0_f32,
+                                    egui::Color32::from_rgba_unmultiplied(8, 12, 20, 180),
+                                );
+                                let fg_stroke = egui::Stroke::new(1.5_f32, color);
+                                painter.circle_stroke(pos, r, bg_stroke);
+                                painter.circle_stroke(pos, r, fg_stroke);
+                                for dir in [
+                                    egui::vec2(1.0, 0.0),
+                                    egui::vec2(-1.0, 0.0),
+                                    egui::vec2(0.0, 1.0),
+                                    egui::vec2(0.0, -1.0),
+                                ] {
+                                    let p0 = pos + dir * inner;
+                                    let p1 = pos + dir * outer;
+                                    painter.line_segment([p0, p1], bg_stroke);
+                                    painter.line_segment([p0, p1], fg_stroke);
+                                }
+                                painter.circle_filled(pos, 2.0, egui::Color32::WHITE);
+                            }
+                        }
+                    }
+                }
             });
             gpu.game_egui_state
                 .handle_platform_output(&gpu.game_window, game_full_output.platform_output);
+            let want_hidden =
+                cursor_in_game_area && self.game_cursor_mode == GameCursorMode::InGame;
+            if want_hidden != self.game_cursor_hidden {
+                gpu.game_window.set_cursor_visible(!want_hidden);
+                self.game_cursor_hidden = want_hidden;
+            }
+            if cursor_in_game_area && self.game_cursor_mode == GameCursorMode::CustomOs {
+                if let Some(ref custom) = self.custom_game_cursor {
+                    gpu.game_window.set_cursor(custom.clone());
+                }
+            }
             let game_paint_jobs = gpu.game_egui_ctx.tessellate(
                 game_full_output.shapes,
                 game_full_output.pixels_per_point,
@@ -2749,6 +2901,8 @@ impl App {
             self.player_scores = [0, 0];
             self.player_kills = [0, 0];
             self.player_shots_fired = [0, 0];
+            self.player_fire_requests = [0, 0];
+            self.player_hits = [0, 0];
             self.player_misses = [0, 0];
             self.pachul_shots_fired = 0;
             self.pachul_kills = 0;
@@ -2789,6 +2943,8 @@ impl App {
             self.player_scores = [0, 0];
             self.player_kills = [0, 0];
             self.player_shots_fired = [0, 0];
+            self.player_fire_requests = [0, 0];
+            self.player_hits = [0, 0];
             self.player_misses = [0, 0];
             self.pachul_shots_fired = 0;
             self.pachul_kills = 0;

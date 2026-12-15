@@ -7,10 +7,38 @@ use crate::enemies::{
 };
 use crate::haptics::{HapticsOptions, HapticsTestAction};
 use crate::state::{
-    ray_hit_dome, sanitize_save_name, CameraState, ControlDevice, Enemy, EnemyKind, LaserShot,
-    MatchPhase, PlayerState, ShotSound, APP_VERSION, BARRIER_RADIUS, NAMED_STATE_PREFIX,
-    TARGET_FPS,
+    ray_hit_dome, sanitize_save_name, CameraState, ControlDevice, Enemy, EnemyKind,
+    GameCursorMode, LaserShot, MatchPhase, PlayerState, ShotSound, APP_VERSION, BARRIER_RADIUS,
+    NAMED_STATE_PREFIX, TARGET_FPS,
 };
+use crate::trackpad::TrackpadFinger;
+
+#[derive(Clone, Debug, Default)]
+pub struct TrackpadUiState {
+    pub connected: bool,
+    pub external_magic_trackpad: bool,
+    pub device_count: usize,
+    pub fingers: Vec<TrackpadFinger>,
+    pub pressure: f32,
+    pub stage: i64,
+    pub left_down: bool,
+    pub right_down: bool,
+    pub scroll_x: f32,
+    pub scroll_y: f32,
+    pub pinch: f32,
+    pub rotation: f32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct MagicMouseUiState {
+    pub connected: bool,
+    pub device_count: usize,
+    pub fingers: Vec<TrackpadFinger>,
+    pub left_down: bool,
+    pub right_down: bool,
+    pub scroll_x: f32,
+    pub scroll_y: f32,
+}
 
 #[derive(Default)]
 pub struct UiActions {
@@ -66,15 +94,19 @@ pub struct UiStateMut<'a> {
     pub player_sniffer: &'a mut [bool; 2],
     pub player_auto_elevation: &'a mut [bool; 2],
     pub player_fire_only_centered: &'a mut [bool; 2],
+    pub player_double_fire_rate: &'a mut [bool; 2],
     pub player_devices: &'a mut [ControlDevice; 2],
     pub player_sight_on: &'a mut [bool; 2],
-    pub player_burst_count: &'a mut [u8; 2],
+    pub player_burst_count: &'a mut [u16; 2],
+    pub burst_remaining: [u16; 2],
+    pub burst_exhausted: [bool; 2],
     pub player_scan_scale: &'a mut [u8; 2],
     pub player_multishot: &'a mut [u8; 2],
-    pub locked_enemy_idx: [Option<usize>; 2],
     pub player_scores: [u32; 2],
     pub player_kills: [u32; 2],
     pub player_shots_fired: [u32; 2],
+    pub player_fire_requests: [u32; 2],
+    pub player_hits: [u32; 2],
     pub player_misses: [u32; 2],
     pub match_phase: MatchPhase,
     pub paused: bool,
@@ -94,6 +126,10 @@ pub struct UiStateMut<'a> {
     pub rotate_turret_with_world: &'a mut bool,
     pub yaw_detent_ms: &'a mut u32,
     pub show_joystick_widget: &'a mut bool,
+    pub show_trackpad_widget: &'a mut bool,
+    pub trackpad_ui: &'a TrackpadUiState,
+    pub show_magic_mouse_widget: &'a mut bool,
+    pub magic_mouse_ui: &'a MagicMouseUiState,
     pub show_grid: &'a mut bool,
     pub show_compass: &'a mut bool,
     pub show_minimap: &'a mut bool,
@@ -102,15 +138,18 @@ pub struct UiStateMut<'a> {
     pub show_dome_breaches: &'a mut bool,
     pub show_alarm_rings: &'a mut bool,
     pub alarm_priority_target: &'a mut bool,
+    pub sniffer_aim_line: &'a mut bool,
     pub show_game_scores: &'a mut bool,
     pub show_game_bottom_hud: &'a mut bool,
     pub show_game_clock: &'a mut bool,
     pub show_game_options_btn: &'a mut bool,
     pub interstellar_travel: &'a mut bool,
+    pub interstellar_ship_align: &'a mut bool,
     pub interstellar_speed: &'a mut f32,
     pub interstellar_route_markers: &'a mut bool,
     pub interstellar_road_color: &'a mut String,
     pub interstellar_road_height: &'a mut f32,
+    pub interstellar_asteroids_enabled: &'a mut bool,
     pub interstellar_geometric_asteroids: &'a mut bool,
     pub show_barrier_dome: &'a mut bool,
     pub show_universe: &'a mut bool,
@@ -179,6 +218,7 @@ pub struct UiStateMut<'a> {
     pub auto_yaw_deg_per_sec: &'a mut f32,
     pub auto_yaw_paused: &'a mut bool,
     pub mouse_sens_pct: &'a mut f32,
+    pub game_cursor_mode: &'a mut GameCursorMode,
     pub sphere_alpha_pct: &'a mut f32,
     pub hud_alpha_pct: &'a mut f32,
     pub hud_bg_pct: &'a mut f32,
@@ -283,6 +323,14 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                             };
                             ui.label(pad_label);
                             if state.pad_connected {
+                                let (bat_text, bat_col) = dualsense_battery_visual(
+                                    state.raw_pad_state.battery_percent,
+                                    true,
+                                );
+                                ui.label(
+                                    egui::RichText::new(format!("Batteria DualSense: {bat_text}"))
+                                        .color(bat_col),
+                                );
                                 ui.label(format!(
                                     "L: ({:+.2}, {:+.2})  R: ({:+.2}, {:+.2})",
                                     lx, ly, rx, ry
@@ -576,6 +624,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     let my_sniffer = &mut state.player_sniffer[slot];
                     let my_auto_elev = &mut state.player_auto_elevation[slot];
                     let my_fire_only_centered = &mut state.player_fire_only_centered[slot];
+                    let my_double_fire_rate = &mut state.player_double_fire_rate[slot];
                     let my_dev = &mut state.player_devices[slot];
                     let my_sight = &mut state.player_sight_on[slot];
                     let my_burst = &mut state.player_burst_count[slot];
@@ -585,16 +634,18 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     let score = state.player_scores[slot];
                     let kills = state.player_kills[slot];
                     let shots = state.player_shots_fired[slot];
+                    let fire_reqs = state.player_fire_requests[slot];
+                    let hits = state.player_hits[slot];
                     let misses = state.player_misses[slot];
                     let eff_pct = if shots > 0 {
                         (kills as f32 / shots as f32) * 100.0
                     } else {
                         0.0
                     };
-                    let locked_e = if *my_enabled {
-                        state.locked_enemy_idx[slot].and_then(|i| state.enemies.get(i))
+                    let hit_req_pct = if fire_reqs > 0 {
+                        (hits as f32 / fire_reqs as f32) * 100.0
                     } else {
-                        None
+                        0.0
                     };
                     let (title_prefix, accent_col, cannon_note) = if slot == 0 {
                         (
@@ -689,32 +740,14 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                             .color(egui::Color32::from_rgb(235, 180, 95)),
                                         );
                                     }
-                                    ui.horizontal(|ui| {
-                                        ui.label(format!(
-                                            "Punti: {} | Spar.: {} | Abb.: {} | Vuoto: {} ({:.1}%)",
-                                            score, shots, kills, misses, eff_pct
-                                        ));
-                                        if let Some(e) = locked_e {
-                                            let max_hp = e.kind.max_hp();
-                                            let lock_txt = if max_hp > 1 {
-                                                format!(
-                                                    " LOCK: {} ({}) [{}/{}] ",
-                                                    e.kind.label(),
-                                                    e.value,
-                                                    e.hp,
-                                                    max_hp
-                                                )
-                                            } else {
-                                                format!(" LOCK: {} ({}) ", e.kind.label(), e.value)
-                                            };
-                                            ui.label(
-                                                egui::RichText::new(lock_txt)
-                                                    .strong()
-                                                    .color(egui::Color32::BLACK)
-                                                    .background_color(accent_col),
-                                            );
-                                        }
-                                    });
+                                    ui.label(format!(
+                                        "Punti: {} | Spar.: {} | Abb.: {} | Vuoto: {} ({:.1}%)",
+                                        score, shots, kills, misses, eff_pct
+                                    ));
+                                    ui.label(format!(
+                                        "Rich. sparo: {} | Colpiti: {} ({:.1}%)",
+                                        fire_reqs, hits, hit_req_pct
+                                    ));
                                     ui.add_enabled_ui(active_or_auto, |ui| {
                                         ui.horizontal(|ui| {
                                             ui.checkbox(my_sight, "Raggio mirino");
@@ -739,10 +772,36 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                         .on_hover_text(
                                             "Se attivo, ignora la richiesta di sparo (senza contarla) quando nessun avversario in cupola è centrato dal mirino.",
                                         );
+                                        ui.checkbox(
+                                            my_double_fire_rate,
+                                            "Velocità sparo doppia (2x)",
+                                        )
+                                        .on_hover_text(
+                                            "Raddoppia la cadenza di fuoco del cannone (dimezza i tempi di attesa tra un colpo/raffica e l'altro).",
+                                        );
                                         ui.horizontal(|ui| {
                                             ui.label("Colpi per sparo:");
-                                            for n in 1_u8..=6 {
+                                            for n in 1_u16..=6 {
                                                 ui.selectable_value(my_burst, n, format!("{n}"));
+                                            }
+                                            ui.selectable_value(my_burst, 1000_u16, "1K");
+                                            if *my_burst >= 1000 {
+                                                let rem = state.burst_remaining[slot];
+                                                let shown = if rem > 0 {
+                                                    rem
+                                                } else if state.burst_exhausted[slot] {
+                                                    0
+                                                } else {
+                                                    1000
+                                                };
+                                                ui.label(
+                                                    egui::RichText::new(format!("({shown})"))
+                                                        .small()
+                                                        .monospace()
+                                                        .color(egui::Color32::from_rgb(
+                                                            175, 200, 225,
+                                                        )),
+                                                );
                                             }
                                         });
                                         ui.horizontal(|ui| {
@@ -1346,7 +1405,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                 ui.add_space(6.0);
                 ui.checkbox(state.swap_sticks, "Inverti stick (SX <-> DX)");
-                ui.checkbox(state.invert_cannon_y, "Inverti su/giù cannone (Stick DX)");
+                ui.checkbox(state.invert_cannon_y, "Inverti su/giù cannone (Stick DX / Mouse DX)");
                 ui.checkbox(
                     state.rotate_turret_with_world,
                     "Gira mondo ruota anche torretta",
@@ -1366,7 +1425,11 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         ui.small("(OFF)");
                     }
                 });
-                ui.checkbox(state.show_joystick_widget, "Mostra joystick");
+                ui.horizontal(|ui| {
+                    ui.checkbox(state.show_joystick_widget, "Mostra joystick");
+                    ui.checkbox(state.show_trackpad_widget, "Mostra trackpad");
+                    ui.checkbox(state.show_magic_mouse_widget, "Mostra Magic Mouse");
+                });
                 ui.horizontal(|ui| {
                     ui.checkbox(state.show_grid, "Griglia");
                     ui.checkbox(state.show_compass, "Bussola");
@@ -1391,6 +1454,13 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 )
                 .on_hover_text(
                     "Se attivo, con Sniffer o Automatico i cannoni interrompono il bersaglio attuale per individuare e centrare subito l'avversario entrato nei cerchi giallo (pre-allarme) o rosso (allarme).",
+                );
+                ui.checkbox(
+                    state.sniffer_aim_line,
+                    "Sniffer: bersaglio più vicino alla linea di tiro",
+                )
+                .on_hover_text(
+                    "Se attivo, lo Sniffer cerca il bersaglio più vicino alla linea di tiro attuale del cannone invece del più vicino alla torretta.",
                 );
                 ui.add_space(4.0);
                 egui::Frame::group(ui.style())
@@ -1463,6 +1533,10 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 if *state.interstellar_travel {
                     ui.horizontal(|ui| {
                         ui.add_space(12.0);
+                        ui.checkbox(state.interstellar_ship_align, "Adatta astronave alla rotta");
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
                         ui.checkbox(state.interstellar_route_markers, "Strada e meta");
                         ui.add_enabled_ui(*state.interstellar_route_markers, |ui| {
                             ui.label("Col:");
@@ -1484,13 +1558,16 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     });
                     ui.horizontal(|ui| {
                         ui.add_space(12.0);
-                        ui.checkbox(
-                            state.interstellar_geometric_asteroids,
-                            "Asteroidi poligonali geometrici",
-                        )
-                        .on_hover_text(
-                            "Se attivo, include anche i primi 4 solidi geometrici (ottaedro, tronco di piramide, cubo, sfera) oltre alle mesh asteroide.",
-                        );
+                        ui.checkbox(state.interstellar_asteroids_enabled, "Asteroidi");
+                        ui.add_enabled_ui(*state.interstellar_asteroids_enabled, |ui| {
+                            ui.checkbox(
+                                state.interstellar_geometric_asteroids,
+                                "Asteroidi poligonali geometrici",
+                            )
+                            .on_hover_text(
+                                "Se attivo, include anche i primi 4 solidi geometrici (ottaedro, tronco di piramide, cubo, sfera) oltre alle mesh asteroide.",
+                            );
+                        });
                     });
                 }
                 ui.horizontal(|ui| {
@@ -1591,6 +1668,40 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         .suffix("%")
                         .step_by(1.0),
                 );
+                ui.horizontal(|ui| {
+                    ui.label("Puntatore gioco:");
+                    let modes = [
+                        (
+                            GameCursorMode::Default,
+                            "Normale",
+                            "Puntatore di sistema standard anche nell'area di gioco.",
+                        ),
+                        (
+                            GameCursorMode::CrosshairOs,
+                            "Croce OS",
+                            "Cursore a croce standard di sistema sull'area di gioco.",
+                        ),
+                        (
+                            GameCursorMode::CustomOs,
+                            "Mirino OS",
+                            "Cursore personalizzato di sistema (mirino RGBA) sull'area di gioco.",
+                        ),
+                        (
+                            GameCursorMode::InGame,
+                            "Mirino In-Game",
+                            "Nasconde il cursore di sistema sull'area di gioco e disegna un mirino dinamico in-game.",
+                        ),
+                    ];
+                    for (mode, label, tip) in modes {
+                        if ui
+                            .selectable_label(*state.game_cursor_mode == mode, label)
+                            .on_hover_text(tip)
+                            .clicked()
+                        {
+                            *state.game_cursor_mode = mode;
+                        }
+                    }
+                });
                 ui.add(
                     egui::Slider::new(state.sphere_alpha_pct, 0.0..=100.0)
                         .text("Opacità cubo")
@@ -1704,12 +1815,26 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 ui.separator();
                 ui.small("Mouse SX / R1 / Spazio: Raffiche continue laser rosso");
                 ui.small("Mouse DX / Stick DX / WASD-Frecce: Ruota + Alzo (0°–89°)");
-                ui.small("Stick SX / Mouse Centrale / Shift+Frecce: Ruota mondo | △ / V-C: 1ª/3ª | H: Help");
+                ui.small("Stick SX / Mouse Centrale / Shift+Frecce: Ruota e inclina mondo | △ / V-C: 1ª/3ª | H: Help");
 
                 if *state.show_joystick_widget {
                     ui.add_space(8.0);
                     ui.separator();
                     draw_stylized_joystick(ui, state.raw_pad_state, state.pad_connected);
+                }
+                if *state.show_trackpad_widget {
+                    ui.add_space(6.0);
+                    if !*state.show_joystick_widget {
+                        ui.separator();
+                    }
+                    draw_stylized_trackpad(ui, state.trackpad_ui);
+                }
+                if *state.show_magic_mouse_widget {
+                    ui.add_space(6.0);
+                    if !*state.show_joystick_widget && !*state.show_trackpad_widget {
+                        ui.separator();
+                    }
+                    draw_stylized_magic_mouse(ui, state.magic_mouse_ui);
                 }
             });
         });
@@ -1941,7 +2066,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
             "Due cannoni sovrapposti sul tubo verticale centrale:",
             "  - Giocatore 1 (sotto, alzo max 65°): laser rosso, mirino verde.",
             "  - Giocatore 2 (sopra, alzo max 89°): laser e mirino ciano.",
-            "Scegli un dispositivo nei riquadri Giocatore 1 / 2 (Nessuno, Joystick 1/2, Mouse, Tastiera) con controllo anti-accavallamento.",
+            "Scegli un dispositivo nei riquadri Giocatore 1 / 2 (Nessuno, Joystick 1/2, Mouse, Tastiera, Magic Trackpad, Magic Mouse) con controllo anti-accavallamento.",
             "Raggio mirino: On/Off dalla checkbox nel riquadro del giocatore. Quando aggancia un nemico (LOCK), la torretta lo insegue automaticamente con doppio cerchio 3D.",
             "Modalità Sniffer, Automatico (AI) e Multisparo (0–100) configurabili separatamente per G1 e G2.",
             "Torretta e cannoni: mesh 3D (Basso / Medio-Alto MH) con animazione di rinculo e opzione colore scuro (antracite).",
@@ -1963,7 +2088,9 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
     HelpSection {
         title: "Comandi Cannone (per dispositivo)",
         lines: &[
-            "Mouse: DX premuto + movimento = rotazione/alzo diretto | SX = sparo continuo.",
+            "Mouse: DX premuto + movimento = rotazione/alzo diretto (come Stick DX / R3) | SX = sparo continuo.",
+            "Magic Trackpad: scorrimento 2 dita = rotazione/alzo | Click/Tap o Force Click = sparo | Pinch = zoom | Rotazione 2 dita = ruota mondo.",
+            "Magic Mouse: tocco/scorrimento superficie o DX+movimento = rotazione/alzo | Click SX (o 2 dita se Mouse attivo) = sparo.",
             "Tastiera: A/D o ←/→ = rotazione | W/S, ↑/↓, Q/E = alzo | Spazio / F = sparo continuo.",
             "DualSense (Joystick 1): Stick DX = rotazione + alzo (invertibile) | R1 / R2 = sparo | D-Pad Giù = salto | X = scambia dispositivi G1/G2.",
             "Feedback DualSense (USB): vibrazione doppio motore, Lightbar RGB/LED e grilletti adattivi configurabili dal pannello dedicato.",
@@ -1974,7 +2101,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         lines: &[
             "Stick SX: laterale = ruota mondo e minimappa | verticale = inclina il piano (da leggermente sotto fino a verticale dall'alto).",
             "□ (Quadrato) + Stick SX: sposta il centro torretta/griglia/terreno nella finestra GPU (Reset Vista lo ricentra).",
-            "Mouse Centrale + laterale: ruota mondo e minimappa.",
+            "Mouse Centrale premuto + movimento: ruota mondo, minimappa e inclina il piano (come Stick SX / L3); con Ctrl premuto: sposta il centro scena (Pan, come □ + Stick SX).",
             "Shift + Frecce / WASD: ruota e inclina la vista del mondo.",
             "Rotellina Mouse / L2–R2: Zoom in 3ª persona (0.5 m – 500 m).",
             "V / C / △: 1ª/3ª Persona | Create: Reset Vista | R / ○: Reset Posizione | P: Pausa/Riprendi.",
@@ -2197,6 +2324,26 @@ fn draw_help_window(ctx: &egui::Context, show_help: &mut bool) {
 //
 //
 //blk
+fn dualsense_battery_visual(battery_percent: Option<u8>, connected: bool) -> (String, egui::Color32) {
+    if !connected {
+        return ("N/D".to_string(), egui::Color32::from_rgb(130, 140, 155));
+    }
+    match battery_percent {
+        Some(pct) => {
+            let pct = pct.min(100);
+            let col = if pct >= 50 {
+                egui::Color32::from_rgb(110, 235, 145)
+            } else if pct >= 20 {
+                egui::Color32::from_rgb(245, 200, 80)
+            } else {
+                egui::Color32::from_rgb(240, 100, 100)
+            };
+            (format!("{pct}%"), col)
+        }
+        None => ("N/D".to_string(), egui::Color32::from_rgb(165, 175, 190)),
+    }
+}
+
 //--------------------------------------
 pub fn draw_stylized_joystick(ui: &mut egui::Ui, st: &DualSenseState, connected: bool) {
     let size = egui::vec2(244.0, 146.0);
@@ -2293,6 +2440,33 @@ pub fn draw_stylized_joystick(ui: &mut egui::Ui, st: &DualSenseState, connected:
         "R1",
         label_font.clone(),
         label_col,
+    );
+
+    // Indicatore batteria al centro in alto (sopra il touchpad)
+    let (bat_text, bat_col) = dualsense_battery_visual(st.battery_percent, connected);
+    let bat_rect = egui::Rect::from_min_size(egui::pos2(ox + 101.0, oy + 6.5), egui::vec2(24.0, 9.0));
+    let bat_nub = egui::Rect::from_min_size(egui::pos2(ox + 125.0, oy + 9.0), egui::vec2(2.0, 4.0));
+    p.rect_filled(bat_rect, 1.5, off_fill);
+    p.rect_stroke(bat_rect, 1.5, dim_stroke, egui::StrokeKind::Inside);
+    p.rect_filled(bat_nub, 0.5, stroke_col);
+    if connected {
+        if let Some(pct) = st.battery_percent {
+            let fill_w = (20.0 * (pct.min(100) as f32 / 100.0)).max(if pct > 0 { 2.0 } else { 0.0 });
+            if fill_w > 0.0 {
+                let fill_rect = egui::Rect::from_min_size(
+                    egui::pos2(bat_rect.left() + 2.0, bat_rect.top() + 2.0),
+                    egui::vec2(fill_w, 5.0),
+                );
+                p.rect_filled(fill_rect, 1.0, bat_col);
+            }
+        }
+    }
+    p.text(
+        egui::pos2(ox + 114.0, oy + 17.5),
+        egui::Align2::CENTER_TOP,
+        format!("BAT {bat_text}"),
+        mono_font.clone(),
+        bat_col,
     );
 
     // Touchpad centrale + Create / Options / PS
@@ -2455,6 +2629,449 @@ pub fn draw_stylized_joystick(ui: &mut egui::Ui, st: &DualSenseState, connected:
         format!("R3({:+.2},{:+.2})", rx, ry),
         mono_font,
         val_col,
+    );
+}
+
+//--------------------------------------
+// Visualizzazione stilizzata Apple Magic Trackpad
+//--------------------------------------
+pub fn draw_stylized_trackpad(ui: &mut egui::Ui, tp: &TrackpadUiState) {
+    let size = egui::vec2(244.0, 146.0);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let p = ui.painter();
+    let ox = rect.left() + 8.0;
+    let oy = rect.top() + 2.0;
+    let w = 228.0_f32;
+
+    let label_font = egui::FontId::proportional(8.5);
+    let mono_font = egui::FontId::monospace(8.0);
+    let label_col = egui::Color32::from_rgb(148, 160, 178);
+    let val_col = egui::Color32::from_rgb(125, 200, 225);
+
+    let stroke_col = if tp.external_magic_trackpad {
+        egui::Color32::from_rgb(100, 210, 165)
+    } else if tp.connected {
+        egui::Color32::from_rgb(95, 135, 180)
+    } else {
+        egui::Color32::from_rgb(80, 85, 95)
+    };
+    let body_fill = egui::Color32::from_rgba_unmultiplied(18, 23, 32, 130);
+    let off_fill = egui::Color32::from_rgba_unmultiplied(42, 48, 60, 145);
+
+    // Intestazione stato Magic Trackpad
+    let status_dot_col = if tp.external_magic_trackpad {
+        egui::Color32::from_rgb(90, 235, 150)
+    } else if tp.connected {
+        egui::Color32::from_rgb(95, 185, 240)
+    } else {
+        egui::Color32::from_rgb(120, 125, 135)
+    };
+    p.circle_filled(egui::pos2(ox + 6.0, oy + 7.0), 3.5, status_dot_col);
+    let title = if tp.external_magic_trackpad {
+        "Magic Trackpad (Esterno)"
+    } else if tp.connected {
+        "Trackpad (Integrato)"
+    } else {
+        "Trackpad (Non rilevato)"
+    };
+    p.text(
+        egui::pos2(ox + 14.0, oy + 7.0),
+        egui::Align2::LEFT_CENTER,
+        title,
+        label_font.clone(),
+        if tp.connected {
+            egui::Color32::from_rgb(205, 220, 235)
+        } else {
+            label_col
+        },
+    );
+    let n_fingers = tp.fingers.len();
+    let finger_txt = if n_fingers == 1 {
+        "1 dito".to_string()
+    } else {
+        format!("{n_fingers} dita")
+    };
+    p.text(
+        egui::pos2(ox + w - 2.0, oy + 7.0),
+        egui::Align2::RIGHT_CENTER,
+        finger_txt,
+        mono_font.clone(),
+        if n_fingers > 0 { val_col } else { label_col },
+    );
+
+    // Superficie vetro/alluminio Magic Trackpad
+    let pad_rect = egui::Rect::from_min_size(egui::pos2(ox + 6.0, oy + 16.0), egui::vec2(w - 12.0, 96.0));
+    p.rect_filled(pad_rect, 10.0, body_fill);
+    p.rect_stroke(
+        pad_rect,
+        10.0,
+        egui::Stroke::new(1.2_f32, stroke_col),
+        egui::StrokeKind::Inside,
+    );
+
+    // Griglia sottile di riferimento sulla superficie
+    let grid_col = egui::Color32::from_rgba_unmultiplied(110, 130, 155, 40);
+    let cx = pad_rect.center().x;
+    let cy = pad_rect.center().y;
+    p.line_segment(
+        [egui::pos2(pad_rect.left() + 8.0, cy), egui::pos2(pad_rect.right() - 8.0, cy)],
+        egui::Stroke::new(0.8_f32, grid_col),
+    );
+    p.line_segment(
+        [egui::pos2(cx, pad_rect.top() + 8.0), egui::pos2(cx, pad_rect.bottom() - 8.0)],
+        egui::Stroke::new(0.8_f32, grid_col),
+    );
+
+    // Dita attive in tempo reale (coordinate normalizzate MT: y=0 in basso, y=1 in alto)
+    let pad_inner = pad_rect.shrink(6.0);
+    for (idx, f) in tp.fingers.iter().enumerate() {
+        let fx = pad_inner.left() + f.x.clamp(0.0, 1.0) * pad_inner.width();
+        let fy = pad_inner.bottom() - f.y.clamp(0.0, 1.0) * pad_inner.height();
+        let radius = (4.5 + f.size * 2.2).clamp(5.0, 13.0);
+        let pos = egui::pos2(fx, fy);
+        let glow_col = if tp.stage >= 2 {
+            egui::Color32::from_rgba_unmultiplied(255, 165, 65, 85)
+        } else if tp.left_down || tp.stage >= 1 {
+            egui::Color32::from_rgba_unmultiplied(110, 235, 145, 85)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(70, 210, 250, 75)
+        };
+        let core_col = if tp.stage >= 2 {
+            egui::Color32::from_rgb(255, 185, 85)
+        } else if tp.left_down || tp.stage >= 1 {
+            egui::Color32::from_rgb(125, 245, 160)
+        } else {
+            egui::Color32::from_rgb(90, 225, 255)
+        };
+        p.circle_filled(pos, radius, glow_col);
+        p.circle_stroke(pos, radius, egui::Stroke::new(1.0_f32, core_col));
+        p.circle_filled(pos, 2.5, core_col);
+        p.text(
+            egui::pos2(fx, fy - radius - 2.0),
+            egui::Align2::CENTER_BOTTOM,
+            format!("{}", idx + 1),
+            mono_font.clone(),
+            core_col,
+        );
+    }
+
+    // Indicatore vettoriale scroll 2 dita al centro del pad
+    if tp.scroll_x.abs() > 0.03 || tp.scroll_y.abs() > 0.03 {
+        let tip = egui::pos2(
+            (cx + tp.scroll_x * 26.0).clamp(pad_inner.left(), pad_inner.right()),
+            (cy - tp.scroll_y * 22.0).clamp(pad_inner.top(), pad_inner.bottom()),
+        );
+        p.line_segment(
+            [egui::pos2(cx, cy), tip],
+            egui::Stroke::new(1.8_f32, egui::Color32::from_rgb(255, 205, 90)),
+        );
+        p.circle_filled(tip, 2.5, egui::Color32::from_rgb(255, 205, 90));
+    }
+
+    // Barra inferiore: Force Touch + Click SX/DX + Pinch/Rot
+    let by = oy + 118.0;
+    let press_bg = egui::Rect::from_min_size(egui::pos2(ox + 6.0, by), egui::vec2(72.0, 8.0));
+    p.rect_filled(press_bg, 2.5, off_fill);
+    if tp.pressure > 0.01 {
+        let fill_w = 72.0 * tp.pressure.clamp(0.0, 1.0);
+        let p_col = if tp.stage >= 2 {
+            egui::Color32::from_rgb(255, 165, 65)
+        } else {
+            egui::Color32::from_rgb(95, 215, 255)
+        };
+        p.rect_filled(
+            egui::Rect::from_min_size(egui::pos2(ox + 6.0, by), egui::vec2(fill_w, 8.0)),
+            2.5,
+            p_col,
+        );
+    }
+    let stage_txt = match tp.stage {
+        2.. => format!("Force {:.0}%", tp.pressure * 100.0),
+        1 => format!("Click {:.0}%", tp.pressure * 100.0),
+        _ => format!("Press {:.0}%", tp.pressure * 100.0),
+    };
+    p.text(
+        egui::pos2(ox + 6.0, by + 11.0),
+        egui::Align2::LEFT_TOP,
+        stage_txt,
+        mono_font.clone(),
+        label_col,
+    );
+
+    let draw_pill = |x: f32, txt: &str, active: bool, col: egui::Color32| {
+        let r = egui::Rect::from_min_size(egui::pos2(x, by - 1.0), egui::vec2(28.0, 12.0));
+        p.rect_filled(r, 3.0, if active { col } else { off_fill });
+        p.text(
+            r.center(),
+            egui::Align2::CENTER_CENTER,
+            txt,
+            mono_font.clone(),
+            if active {
+                egui::Color32::from_rgb(15, 20, 28)
+            } else {
+                label_col
+            },
+        );
+    };
+    draw_pill(
+        ox + 86.0,
+        "SX",
+        tp.left_down || tp.stage >= 1,
+        egui::Color32::from_rgb(110, 235, 145),
+    );
+    draw_pill(
+        ox + 118.0,
+        "DX",
+        tp.right_down,
+        egui::Color32::from_rgb(100, 205, 255),
+    );
+    draw_pill(
+        ox + 150.0,
+        "PIN",
+        tp.pinch.abs() > 0.04,
+        egui::Color32::from_rgb(245, 195, 85),
+    );
+    draw_pill(
+        ox + 182.0,
+        "ROT",
+        tp.rotation.abs() > 0.04,
+        egui::Color32::from_rgb(215, 145, 255),
+    );
+
+    let dev_note = if tp.device_count > 1 {
+        format!("{} trackpad attivi", tp.device_count)
+    } else if tp.connected {
+        "2 dita: mira | Pinch: zoom | Click: sparo".to_string()
+    } else {
+        "Collega Magic Trackpad via Bluetooth/USB".to_string()
+    };
+    p.text(
+        egui::pos2(ox + w - 2.0, by + 11.0),
+        egui::Align2::RIGHT_TOP,
+        dev_note,
+        mono_font,
+        label_col,
+    );
+}
+
+//--------------------------------------
+// Visualizzazione stilizzata Apple Magic Mouse
+//--------------------------------------
+pub fn draw_stylized_magic_mouse(ui: &mut egui::Ui, mm: &MagicMouseUiState) {
+    let size = egui::vec2(244.0, 146.0);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let p = ui.painter();
+    let ox = rect.left() + 8.0;
+    let oy = rect.top() + 2.0;
+    let w = 228.0_f32;
+
+    let label_font = egui::FontId::proportional(8.5);
+    let mono_font = egui::FontId::monospace(8.0);
+    let label_col = egui::Color32::from_rgb(148, 160, 178);
+    let val_col = egui::Color32::from_rgb(125, 200, 225);
+
+    let stroke_col = if mm.connected {
+        egui::Color32::from_rgb(100, 210, 165)
+    } else {
+        egui::Color32::from_rgb(80, 85, 95)
+    };
+    let body_fill = egui::Color32::from_rgba_unmultiplied(18, 23, 32, 130);
+    let off_fill = egui::Color32::from_rgba_unmultiplied(42, 48, 60, 145);
+
+    // Intestazione stato Magic Mouse
+    let status_dot_col = if mm.connected {
+        egui::Color32::from_rgb(90, 235, 150)
+    } else {
+        egui::Color32::from_rgb(120, 125, 135)
+    };
+    p.circle_filled(egui::pos2(ox + 6.0, oy + 7.0), 3.5, status_dot_col);
+    let title = if mm.connected {
+        "Magic Mouse (Connesso)"
+    } else {
+        "Magic Mouse (Non rilevato)"
+    };
+    p.text(
+        egui::pos2(ox + 14.0, oy + 7.0),
+        egui::Align2::LEFT_CENTER,
+        title,
+        label_font,
+        if mm.connected {
+            egui::Color32::from_rgb(205, 220, 235)
+        } else {
+            label_col
+        },
+    );
+    let n_fingers = mm.fingers.len();
+    let finger_txt = if n_fingers == 1 {
+        "1 dito".to_string()
+    } else {
+        format!("{n_fingers} dita")
+    };
+    p.text(
+        egui::pos2(ox + w - 2.0, oy + 7.0),
+        egui::Align2::RIGHT_CENTER,
+        finger_txt,
+        mono_font.clone(),
+        if n_fingers > 0 { val_col } else { label_col },
+    );
+
+    // Sagoma capsula Apple Magic Mouse centrata (più stretta e allungata)
+    let mouse_w = 74.0_f32;
+    let mouse_h = 104.0_f32;
+    let mouse_rect = egui::Rect::from_min_size(
+        egui::pos2(ox + (w - mouse_w) * 0.5, oy + 16.0),
+        egui::vec2(mouse_w, mouse_h),
+    );
+    p.rect_filled(mouse_rect, 34.0, body_fill);
+    p.rect_stroke(
+        mouse_rect,
+        34.0,
+        egui::Stroke::new(1.2_f32, stroke_col),
+        egui::StrokeKind::Inside,
+    );
+
+    // Zone click SX / DX nella parte alta del Magic Mouse
+    let click_h = 26.0_f32;
+    let left_zone = egui::Rect::from_min_size(
+        egui::pos2(mouse_rect.left() + 6.0, mouse_rect.top() + 6.0),
+        egui::vec2(mouse_w * 0.5 - 7.0, click_h),
+    );
+    let right_zone = egui::Rect::from_min_size(
+        egui::pos2(mouse_rect.center().x + 1.0, mouse_rect.top() + 6.0),
+        egui::vec2(mouse_w * 0.5 - 7.0, click_h),
+    );
+    if mm.left_down {
+        p.rect_filled(
+            left_zone,
+            10.0,
+            egui::Color32::from_rgba_unmultiplied(110, 235, 145, 95),
+        );
+    }
+    if mm.right_down {
+        p.rect_filled(
+            right_zone,
+            10.0,
+            egui::Color32::from_rgba_unmultiplied(100, 205, 255, 95),
+        );
+    }
+
+    // Linea sottile divisoria zona touch superiore
+    let grid_col = egui::Color32::from_rgba_unmultiplied(110, 130, 155, 45);
+    p.line_segment(
+        [
+            egui::pos2(mouse_rect.left() + 10.0, mouse_rect.top() + 36.0),
+            egui::pos2(mouse_rect.right() - 10.0, mouse_rect.top() + 36.0),
+        ],
+        egui::Stroke::new(0.8_f32, grid_col),
+    );
+    p.line_segment(
+        [
+            egui::pos2(mouse_rect.center().x, mouse_rect.top() + 8.0),
+            egui::pos2(mouse_rect.center().x, mouse_rect.bottom() - 10.0),
+        ],
+        egui::Stroke::new(0.8_f32, grid_col),
+    );
+
+    // Dita attive sulla superficie touch del Magic Mouse
+    let inner = mouse_rect.shrink2(egui::vec2(8.0, 10.0));
+    for (idx, f) in mm.fingers.iter().enumerate() {
+        let fx = inner.left() + f.x.clamp(0.0, 1.0) * inner.width();
+        let fy = inner.bottom() - f.y.clamp(0.0, 1.0) * inner.height();
+        let radius = (4.2 + f.size * 2.0).clamp(4.5, 11.5);
+        let pos = egui::pos2(fx, fy);
+        let core_col = if mm.left_down {
+            egui::Color32::from_rgb(125, 245, 160)
+        } else if mm.right_down {
+            egui::Color32::from_rgb(100, 205, 255)
+        } else {
+            egui::Color32::from_rgb(90, 225, 255)
+        };
+        let glow_col = egui::Color32::from_rgba_unmultiplied(core_col.r(), core_col.g(), core_col.b(), 80);
+        p.circle_filled(pos, radius, glow_col);
+        p.circle_stroke(pos, radius, egui::Stroke::new(1.0_f32, core_col));
+        p.circle_filled(pos, 2.2, core_col);
+        p.text(
+            egui::pos2(fx, fy - radius - 1.5),
+            egui::Align2::CENTER_BOTTOM,
+            format!("{}", idx + 1),
+            mono_font.clone(),
+            core_col,
+        );
+    }
+
+    // Vettore scroll superficie al centro del Magic Mouse
+    if mm.scroll_x.abs() > 0.03 || mm.scroll_y.abs() > 0.03 {
+        let cx = mouse_rect.center().x;
+        let cy = mouse_rect.center().y;
+        let tip = egui::pos2(
+            (cx + mm.scroll_x * 22.0).clamp(inner.left(), inner.right()),
+            (cy - mm.scroll_y * 26.0).clamp(inner.top(), inner.bottom()),
+        );
+        p.line_segment(
+            [egui::pos2(cx, cy), tip],
+            egui::Stroke::new(1.8_f32, egui::Color32::from_rgb(255, 205, 90)),
+        );
+        p.circle_filled(tip, 2.5, egui::Color32::from_rgb(255, 205, 90));
+    }
+
+    // Indicatori laterali SX / DX / Scroll
+    let draw_pill = |x: f32, y: f32, txt: &str, active: bool, col: egui::Color32| {
+        let r = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(32.0, 14.0));
+        p.rect_filled(r, 3.0, if active { col } else { off_fill });
+        p.text(
+            r.center(),
+            egui::Align2::CENTER_CENTER,
+            txt,
+            mono_font.clone(),
+            if active {
+                egui::Color32::from_rgb(15, 20, 28)
+            } else {
+                label_col
+            },
+        );
+    };
+    draw_pill(
+        ox + 10.0,
+        oy + 38.0,
+        "SX",
+        mm.left_down,
+        egui::Color32::from_rgb(110, 235, 145),
+    );
+    draw_pill(
+        ox + w - 42.0,
+        oy + 38.0,
+        "DX",
+        mm.right_down,
+        egui::Color32::from_rgb(100, 205, 255),
+    );
+    draw_pill(
+        ox + 10.0,
+        oy + 60.0,
+        "SCR",
+        mm.scroll_x.abs() > 0.04 || mm.scroll_y.abs() > 0.04,
+        egui::Color32::from_rgb(255, 205, 90),
+    );
+    draw_pill(
+        ox + w - 42.0,
+        oy + 60.0,
+        "TCH",
+        n_fingers > 0,
+        egui::Color32::from_rgb(90, 225, 255),
+    );
+
+    let dev_note = if mm.device_count > 1 {
+        format!("{} Magic Mouse attivi", mm.device_count)
+    } else if mm.connected {
+        "Superficie touch / DX: mira | SX: sparo".to_string()
+    } else {
+        "Collega Magic Mouse via Bluetooth".to_string()
+    };
+    p.text(
+        egui::pos2(ox + w * 0.5, oy + 127.0),
+        egui::Align2::CENTER_TOP,
+        dev_note,
+        mono_font,
+        label_col,
     );
 }
 

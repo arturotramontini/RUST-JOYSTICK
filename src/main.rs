@@ -10,10 +10,12 @@ mod haptics;
 mod mesh_asset;
 mod presets;
 mod state;
+mod trackpad;
 mod ui;
 mod window_overlay;
 
 use window_overlay::macos_window;
+use crate::trackpad::TrackpadMonitor;
 
 use std::collections::VecDeque;
 use std::sync::{Arc, OnceLock};
@@ -26,7 +28,7 @@ use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{Window, WindowId};
+use winit::window::{CustomCursor, Window, WindowId};
 
 use crate::audio::{AudioEngine, SoundEffect};
 use crate::characters::{
@@ -67,7 +69,8 @@ use crate::state::{
     sanitize_save_name, segment_hits_sphere, smooth_axis,
     spawn_disintegration_burst, spawn_enemy_deep_space_with_kind, state_json_path,
     step_toward_delta,
-    AzimuthDetent, BurstParticle, CameraState, ControlDevice, DomeHitDot, Enemy, EnemyKind, InputState, InterstellarAsteroid, LaserShot,
+    AzimuthDetent, BurstParticle, CameraState, ControlDevice, DomeHitDot, Enemy, EnemyKind,
+    GameCursorMode, InputState, InterstellarAsteroid, LaserShot,
     dome_ellipsoid_norm,
     MatchPhase, PlayerState, SavedEnemy, SavedState, ShotSound, SimpleRng, UniverseDeepSky,
     UniverseStar, WindowRect, APP_VERSION,
@@ -104,6 +107,7 @@ pub(crate) fn is_verbose() -> bool {
 struct App {
     gpu: Option<GpuState>,
     pad: DualSenseReader,
+    trackpad: TrackpadMonitor,
     input: InputState,
     player: PlayerState,
     camera: CameraState,
@@ -145,7 +149,8 @@ struct App {
     close_threat_check_timer: f32,
     close_threat_present: bool,
     prealarm_threat_present: bool,
-    burst_remaining: [u8; 2],
+    burst_remaining: [u16; 2],
+    burst_exhausted: [bool; 2],
     prev_fire_requested: [bool; 2],
     multishot_remaining: [u8; 2],
     multishot_target_id: [Option<u64>; 2],
@@ -159,14 +164,17 @@ struct App {
     player_sniffer: [bool; 2],
     player_auto_elevation: [bool; 2],
     player_fire_only_centered: [bool; 2],
+    player_double_fire_rate: [bool; 2],
     player_devices: [ControlDevice; 2],
     player_sight_on: [bool; 2],
-    player_burst_count: [u8; 2],
+    player_burst_count: [u16; 2],
     player_scan_scale: [u8; 2],
     player_multishot: [u8; 2],
     player_scores: [u32; 2],
     player_kills: [u32; 2],
     player_shots_fired: [u32; 2],
+    player_fire_requests: [u32; 2],
+    player_hits: [u32; 2],
     player_misses: [u32; 2],
     match_phase: MatchPhase,
     match_ended_by_timeout: bool,
@@ -186,6 +194,8 @@ struct App {
     yaw_detent_ms: u32,
     gyro_aim: bool,
     show_joystick_widget: bool,
+    show_trackpad_widget: bool,
+    show_magic_mouse_widget: bool,
     show_grid: bool,
     show_compass: bool,
     show_minimap: bool,
@@ -196,15 +206,18 @@ struct App {
     show_dome_breaches: bool,
     show_alarm_rings: bool,
     alarm_priority_target: bool,
+    sniffer_aim_line: bool,
     show_game_scores: bool,
     show_game_bottom_hud: bool,
     show_game_clock: bool,
     show_game_options_btn: bool,
     interstellar_travel: bool,
+    interstellar_ship_align: bool,
     interstellar_speed: f32,
     interstellar_route_markers: bool,
     interstellar_road_color: String,
     interstellar_road_height: f32,
+    interstellar_asteroids_enabled: bool,
     interstellar_geometric_asteroids: bool,
     interstellar_dest_yaw: f32,
     interstellar_dest_pitch: f32,
@@ -275,6 +288,10 @@ struct App {
     auto_yaw_deg_per_sec: f32,
     auto_yaw_paused: bool,
     mouse_sens_pct: f32,
+    game_cursor_mode: GameCursorMode,
+    game_cursor_inside: bool,
+    game_cursor_hidden: bool,
+    custom_game_cursor: Option<CustomCursor>,
     sphere_alpha_pct: f32,
     hud_alpha_pct: f32,
     hud_bg_pct: f32,
@@ -336,6 +353,7 @@ impl App {
         let mut app = Self {
             gpu: None,
             pad: DualSenseReader::spawn(),
+            trackpad: TrackpadMonitor::new(),
             input: InputState::default(),
             player: PlayerState::default(),
             camera: CameraState::default(),
@@ -378,6 +396,7 @@ impl App {
             close_threat_present: false,
             prealarm_threat_present: false,
             burst_remaining: [0, 0],
+            burst_exhausted: [false, false],
             prev_fire_requested: [false, false],
             multishot_remaining: [0, 0],
             multishot_target_id: [None, None],
@@ -391,6 +410,7 @@ impl App {
             player_sniffer: [false, false],
             player_auto_elevation: [false, false],
             player_fire_only_centered: [false, false],
+            player_double_fire_rate: [false, false],
             player_devices: [default_p1_device(), default_p2_device()],
             player_sight_on: [true, true],
             player_burst_count: [default_burst_count(), default_burst_count()],
@@ -399,6 +419,8 @@ impl App {
             player_scores: [0, 0],
             player_kills: [0, 0],
             player_shots_fired: [0, 0],
+            player_fire_requests: [0, 0],
+            player_hits: [0, 0],
             player_misses: [0, 0],
             match_phase: MatchPhase::Idle,
             match_ended_by_timeout: false,
@@ -418,6 +440,8 @@ impl App {
             yaw_detent_ms: default_yaw_detent_ms(),
             gyro_aim: false,
             show_joystick_widget: true,
+            show_trackpad_widget: true,
+            show_magic_mouse_widget: true,
             show_grid: false,
             show_compass: false,
             show_minimap: true,
@@ -428,17 +452,20 @@ impl App {
             show_dome_breaches: true,
             show_alarm_rings: true,
             alarm_priority_target: true,
+            sniffer_aim_line: false,
             show_game_scores: true,
             show_game_bottom_hud: true,
             show_game_clock: true,
             show_game_options_btn: true,
             interstellar_travel: false,
+            interstellar_ship_align: true,
             interstellar_asteroids: Vec::new(),
             interstellar_asteroid_spawn_timer: 0.6,
             interstellar_speed: 35.0,
             interstellar_route_markers: true,
             interstellar_road_color: "#383C4233".to_string(),
             interstellar_road_height: 15.0,
+            interstellar_asteroids_enabled: true,
             interstellar_geometric_asteroids: false,
             interstellar_dest_yaw: 0.35,
             interstellar_dest_pitch: 0.18,
@@ -507,6 +534,10 @@ impl App {
             auto_yaw_deg_per_sec: crate::state::default_auto_yaw_deg_per_sec(),
             auto_yaw_paused: false,
             mouse_sens_pct: 100.0,
+            game_cursor_mode: GameCursorMode::Default,
+            game_cursor_inside: false,
+            game_cursor_hidden: false,
+            custom_game_cursor: None,
             sphere_alpha_pct: default_sphere_alpha_pct(),
             hud_alpha_pct: 100.0,
             hud_bg_pct: 22.0,
@@ -835,6 +866,7 @@ impl ApplicationHandler for App {
                     .expect("Impossibile creare la finestra 3D"),
             );
 
+            self.custom_game_cursor = build_custom_game_cursor(event_loop);
             self.gpu = Some(GpuState::new(game_window, hud_window));
             if let Some(ref gpu) = self.gpu {
                 macos_window::set_hud_layer_transparent(&gpu.hud_window);
@@ -922,6 +954,7 @@ impl ApplicationHandler for App {
             }
             WindowEvent::ModifiersChanged(mods) => {
                 self.input.sprint = mods.state().shift_key();
+                self.input.control_down = mods.state().control_key();
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let pressed = event.state == ElementState::Pressed;
@@ -991,6 +1024,9 @@ impl ApplicationHandler for App {
                         KeyCode::KeyA | KeyCode::ArrowLeft => self.input.left = pressed,
                         KeyCode::KeyD | KeyCode::ArrowRight => self.input.right = pressed,
                         KeyCode::ShiftLeft | KeyCode::ShiftRight => self.input.sprint = pressed,
+                        KeyCode::ControlLeft | KeyCode::ControlRight => {
+                            self.input.control_down = pressed
+                        }
                         KeyCode::KeyE => self.input.pitch_up = pressed,
                         KeyCode::KeyQ => self.input.pitch_down = pressed,
                         KeyCode::KeyF if pressed => self.input.fire_pressed = true,
@@ -1058,8 +1094,24 @@ impl ApplicationHandler for App {
                 }
                 _ => {}
             },
+            WindowEvent::CursorEntered { .. } if is_game => {
+                self.game_cursor_inside = true;
+            }
+            WindowEvent::CursorLeft { .. } if is_game => {
+                self.game_cursor_inside = false;
+                if self.game_cursor_hidden {
+                    if let Some(ref gpu) = self.gpu {
+                        gpu.game_window.set_cursor_visible(true);
+                    }
+                    self.game_cursor_hidden = false;
+                }
+            }
             WindowEvent::CursorMoved { position, .. } if is_game => {
-                if !self.paused && (self.input.mouse_right_down || self.input.mouse_middle_down) {
+                self.game_cursor_inside = true;
+                if !self.paused
+                    && !self.has_modal_open()
+                    && (self.input.mouse_right_down || self.input.mouse_middle_down)
+                {
                     if let Some((lx, ly)) = self.input.last_mouse_pos {
                         let dx = (position.x - lx) as f32;
                         let dy = (position.y - ly) as f32;
@@ -1068,24 +1120,120 @@ impl ApplicationHandler for App {
                             self.input.mouse_aim_dx += dx;
                             self.input.mouse_aim_dy += dy;
                         }
-                        if self.input.mouse_middle_down && dx.abs() > 0.0 {
-                            self.world_turned_event = true;
-                            self.rotate_world_yaw(dx * 0.005 * sens);
+                        if self.input.mouse_middle_down {
+                            if self.input.control_down {
+                                if !self.camera.first_person {
+                                    let pan_sens = 0.002 * sens;
+                                    self.camera.screen_offset[0] = (self.camera.screen_offset[0]
+                                        + dx * pan_sens)
+                                        .clamp(-0.85, 0.85);
+                                    self.camera.screen_offset[1] = (self.camera.screen_offset[1]
+                                        - dy * pan_sens)
+                                        .clamp(-0.85, 0.85);
+                                }
+                            } else {
+                                if dx.abs() > 0.0 {
+                                    self.world_turned_event = true;
+                                    self.rotate_world_yaw(dx * 0.005 * sens);
+                                }
+                                if dy.abs() > 0.0 {
+                                    self.world_turned_event = true;
+                                    self.camera.pitch -= dy * 0.004 * sens;
+                                    self.camera.clamp_pitch();
+                                }
+                            }
                         }
                     }
                     self.input.last_mouse_pos = Some((position.x, position.y));
                 }
             }
             WindowEvent::MouseWheel { delta, .. } if is_game => {
-                let scroll = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => y,
-                    MouseScrollDelta::PixelDelta(p) => (p.y / 40.0) as f32,
+                let (dx, dy) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => (x * 24.0, y * 24.0),
+                    MouseScrollDelta::PixelDelta(p) => (p.x as f32, p.y as f32),
                 };
-                if !self.camera.first_person {
-                    let step = (self.camera.distance * 0.15).max(0.12);
-                    self.camera.distance =
-                        (self.camera.distance - scroll * step).clamp(MIN_ZOOM_DIST, MAX_ZOOM_DIST);
+                let snap = self.trackpad.snapshot();
+                let mm_touching = !snap.magic_mouse_fingers.is_empty();
+                let tp_touching = !snap.fingers.is_empty();
+                let from_mm = mm_touching && !tp_touching;
+                let from_tp = tp_touching && !mm_touching;
+
+                if from_mm {
+                    self.input.magic_mouse_scroll_vis_x = (dx / 24.0).clamp(-1.0, 1.0);
+                    self.input.magic_mouse_scroll_vis_y = (dy / 24.0).clamp(-1.0, 1.0);
+                } else if from_tp {
+                    self.input.trackpad_scroll_vis_x = (dx / 24.0).clamp(-1.0, 1.0);
+                    self.input.trackpad_scroll_vis_y = (dy / 24.0).clamp(-1.0, 1.0);
+                } else {
+                    self.input.trackpad_scroll_vis_x = (dx / 24.0).clamp(-1.0, 1.0);
+                    self.input.trackpad_scroll_vis_y = (dy / 24.0).clamp(-1.0, 1.0);
+                    self.input.magic_mouse_scroll_vis_x = (dx / 24.0).clamp(-1.0, 1.0);
+                    self.input.magic_mouse_scroll_vis_y = (dy / 24.0).clamp(-1.0, 1.0);
                 }
+
+                let trackpad_active = (0..2).any(|s| {
+                    self.player_enabled[s]
+                        && !self.player_auto[s]
+                        && self.player_devices[s] == ControlDevice::Trackpad
+                });
+                let magic_mouse_active = (0..2).any(|s| {
+                    self.player_enabled[s]
+                        && !self.player_auto[s]
+                        && self.player_devices[s] == ControlDevice::MagicMouse
+                });
+
+                let route_to_mm = magic_mouse_active && (from_mm || !trackpad_active);
+                let route_to_tp = trackpad_active && !route_to_mm;
+
+                if route_to_mm || route_to_tp {
+                    if !self.paused && !self.has_modal_open() {
+                        if self.input.sprint {
+                            let sens = self.mouse_sens_pct / 100.0;
+                            if dx.abs() > 0.0 {
+                                self.world_turned_event = true;
+                                self.rotate_world_yaw(-dx * 0.004 * sens);
+                            }
+                            if dy.abs() > 0.0 {
+                                self.world_turned_event = true;
+                                self.camera.pitch += dy * 0.003 * sens;
+                                self.camera.clamp_pitch();
+                            }
+                        } else if route_to_mm {
+                            self.input.magic_mouse_aim_dx -= dx * 0.35;
+                            self.input.magic_mouse_aim_dy -= dy * 0.35;
+                        } else {
+                            self.input.trackpad_aim_dx -= dx * 0.35;
+                            self.input.trackpad_aim_dy -= dy * 0.35;
+                        }
+                    }
+                } else {
+                    let scroll = dy / 40.0;
+                    if !self.camera.first_person {
+                        let step = (self.camera.distance * 0.15).max(0.12);
+                        self.camera.distance = (self.camera.distance - scroll * step)
+                            .clamp(MIN_ZOOM_DIST, MAX_ZOOM_DIST);
+                    }
+                }
+            }
+            WindowEvent::PinchGesture { delta, .. } if is_game => {
+                self.input.trackpad_pinch_vis = (delta as f32 * 4.0).clamp(-1.0, 1.0);
+                if !self.camera.first_person {
+                    self.camera.distance = (self.camera.distance * (1.0 - delta as f32 * 0.8))
+                        .clamp(MIN_ZOOM_DIST, MAX_ZOOM_DIST);
+                }
+            }
+            WindowEvent::RotationGesture { delta, .. } if is_game => {
+                self.input.trackpad_rot_vis = (delta as f32 * 0.15).clamp(-1.0, 1.0);
+                if !self.paused && !self.has_modal_open() && delta.abs() > 1e-4 {
+                    self.world_turned_event = true;
+                    self.rotate_world_yaw(-(delta as f32) * 0.025);
+                }
+            }
+            WindowEvent::TouchpadPressure {
+                pressure, stage, ..
+            } if is_game => {
+                self.input.trackpad_pressure = pressure.clamp(0.0, 1.0);
+                self.input.trackpad_stage = stage;
             }
             WindowEvent::RedrawRequested if is_game => {
                 self.render();
@@ -1166,6 +1314,70 @@ impl ApplicationHandler for App {
 //
 //blk
 //--------------------------------------
+fn build_custom_game_cursor(event_loop: &ActiveEventLoop) -> Option<CustomCursor> {
+    const SIZE: usize = 32;
+    const CENTER: i32 = 16;
+    let mut rgba = vec![0u8; SIZE * SIZE * 4];
+    let set_px = |buf: &mut [u8], x: i32, y: i32, c: [u8; 4]| {
+        if (0..SIZE as i32).contains(&x) && (0..SIZE as i32).contains(&y) {
+            let idx = ((y as usize) * SIZE + (x as usize)) * 4;
+            buf[idx..idx + 4].copy_from_slice(&c);
+        }
+    };
+    let dark = [8, 12, 20, 220];
+    let cyan = [80, 235, 255, 255];
+    let white = [255, 255, 255, 255];
+
+    // Contorno scuro per bracci della croce (distanza 5..=13) e anello
+    for y in 0..SIZE as i32 {
+        for x in 0..SIZE as i32 {
+            let dx = x - CENTER;
+            let dy = y - CENTER;
+            let dist = ((dx * dx + dy * dy) as f32).sqrt();
+            if (dist - 9.0).abs() <= 1.15 && (dx.abs() >= 3 && dy.abs() >= 3) {
+                set_px(&mut rgba, x, y, [8, 12, 20, 170]);
+            }
+        }
+    }
+    for d in 5..=13 {
+        for off in -1..=1 {
+            set_px(&mut rgba, CENTER + d, CENTER + off, dark);
+            set_px(&mut rgba, CENTER - d, CENTER + off, dark);
+            set_px(&mut rgba, CENTER + off, CENTER + d, dark);
+            set_px(&mut rgba, CENTER + off, CENTER - d, dark);
+        }
+    }
+    for off_y in -1..=1 {
+        for off_x in -1..=1 {
+            set_px(&mut rgba, CENTER + off_x, CENTER + off_y, dark);
+        }
+    }
+
+    // Anello sottile ciano negli ottanti diagonali
+    for y in 0..SIZE as i32 {
+        for x in 0..SIZE as i32 {
+            let dx = x - CENTER;
+            let dy = y - CENTER;
+            let dist = ((dx * dx + dy * dy) as f32).sqrt();
+            if (dist - 9.0).abs() <= 0.55 && (dx.abs() >= 4 && dy.abs() >= 4) {
+                set_px(&mut rgba, x, y, [80, 235, 255, 210]);
+            }
+        }
+    }
+    // Bracci ciano
+    for d in 5..=12 {
+        set_px(&mut rgba, CENTER + d, CENTER, cyan);
+        set_px(&mut rgba, CENTER - d, CENTER, cyan);
+        set_px(&mut rgba, CENTER, CENTER + d, cyan);
+        set_px(&mut rgba, CENTER, CENTER - d, cyan);
+    }
+    // Punto centrale bianco
+    set_px(&mut rgba, CENTER, CENTER, white);
+
+    let source = CustomCursor::from_rgba(rgba, SIZE as u16, SIZE as u16, CENTER as u16, CENTER as u16).ok()?;
+    Some(event_loop.create_custom_cursor(source))
+}
+
 fn main() {
     let event_loop = EventLoop::new().expect("Impossibile creare EventLoop");
     event_loop.set_control_flow(ControlFlow::Wait);

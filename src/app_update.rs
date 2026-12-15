@@ -47,11 +47,26 @@ impl App {
         let mouse_fire = self.input.mouse_left_down || self.input.mouse_fire_pressed;
         let mouse_dx = self.input.mouse_aim_dx;
         let mouse_dy = self.input.mouse_aim_dy;
+        let trackpad_dx = self.input.trackpad_aim_dx;
+        let trackpad_dy = self.input.trackpad_aim_dy;
+        let magic_mouse_dx = self.input.magic_mouse_aim_dx;
+        let magic_mouse_dy = self.input.magic_mouse_aim_dy;
+        let decay = (1.0 - 10.0 * dt).max(0.0);
+        self.input.trackpad_scroll_vis_x *= decay;
+        self.input.trackpad_scroll_vis_y *= decay;
+        self.input.trackpad_pinch_vis *= decay;
+        self.input.trackpad_rot_vis *= decay;
+        self.input.magic_mouse_scroll_vis_x *= decay;
+        self.input.magic_mouse_scroll_vis_y *= decay;
         self.input.jump_pressed = false;
         self.input.fire_pressed = false;
         self.input.mouse_fire_pressed = false;
         self.input.mouse_aim_dx = 0.0;
         self.input.mouse_aim_dy = 0.0;
+        self.input.trackpad_aim_dx = 0.0;
+        self.input.trackpad_aim_dy = 0.0;
+        self.input.magic_mouse_aim_dx = 0.0;
+        self.input.magic_mouse_aim_dy = 0.0;
 
         let pad_connected = self.pad.is_connected();
         let mut resumed_this_frame = false;
@@ -180,6 +195,32 @@ impl App {
         self.input.kb_smooth_x = smooth_axis(self.input.kb_smooth_x, kb_target_x, dt);
         self.input.kb_smooth_y = smooth_axis(self.input.kb_smooth_y, kb_target_y, dt);
 
+        let mouse_in_use = (0..2).any(|s| {
+            self.player_enabled[s]
+                && !self.player_auto[s]
+                && self.player_devices[s] == ControlDevice::Mouse
+        });
+        let trackpad_in_use = (0..2).any(|s| {
+            self.player_enabled[s]
+                && !self.player_auto[s]
+                && self.player_devices[s] == ControlDevice::Trackpad
+        });
+        let mt_snap = self.trackpad.snapshot();
+        let mm_finger_count = mt_snap.magic_mouse_fingers.len();
+        let mm_touching = mm_finger_count > 0;
+        let trackpad_fire = if mouse_in_use {
+            self.input.trackpad_stage >= 2
+        } else {
+            mouse_fire || self.input.trackpad_stage >= 1
+        };
+        let magic_mouse_fire = if mouse_in_use {
+            mm_finger_count >= 2
+        } else if trackpad_in_use {
+            mm_touching && mouse_fire
+        } else {
+            mouse_fire
+        };
+
         // Rileva subito lo stato del tasto sparo per ciascuno slot
         let mut fire_requested = [false; 2];
         #[allow(clippy::needless_range_loop)]
@@ -191,6 +232,8 @@ impl App {
                 ControlDevice::Joystick1 => pad_r1,
                 ControlDevice::Mouse => mouse_fire,
                 ControlDevice::Keyboard => kb_fire,
+                ControlDevice::Trackpad => trackpad_fire,
+                ControlDevice::MagicMouse => magic_mouse_fire,
                 ControlDevice::None | ControlDevice::Joystick2 => false,
             };
         }
@@ -213,7 +256,9 @@ impl App {
 
         // Controlli vista mondo condivisi (Stick SX: con Quadrato sposta il centro scena nella finestra GPU,
         // altrimenti ruota/inclina il mondo; Shift+Frecce/WASD ruota/inclina)
-        let mut world_turned_turret = self.rotate_turret_with_world && self.input.mouse_middle_down;
+        let mut world_turned_turret = self.rotate_turret_with_world
+            && self.input.mouse_middle_down
+            && !self.input.control_down;
         if pad_square {
             if !self.camera.first_person && (lx.abs() > 1e-4 || ly.abs() > 1e-4) {
                 let pan_speed = 0.85 * rot_mult;
@@ -264,6 +309,11 @@ impl App {
                 self.burst_remaining[slot] = 0;
                 continue;
             }
+            let tp_dx = trackpad_dx + if !mouse_in_use { mouse_dx } else { 0.0 };
+            let tp_dy = trackpad_dy + if !mouse_in_use { mouse_dy } else { 0.0 };
+            let mm_share_mouse = !mouse_in_use && (!trackpad_in_use || mm_touching);
+            let mm_dx = magic_mouse_dx + if mm_share_mouse { mouse_dx } else { 0.0 };
+            let mm_dy = magic_mouse_dy + if mm_share_mouse { mouse_dy } else { 0.0 };
             let turret_turned = match self.player_devices[slot] {
                 ControlDevice::Joystick1 => rx.abs() > 0.0 || ry.abs() > 0.0,
                 ControlDevice::Mouse => mouse_dx.abs() > 0.0 || mouse_dy.abs() > 0.0,
@@ -272,6 +322,8 @@ impl App {
                         && (self.input.kb_smooth_x.abs() > 1e-4
                             || self.input.kb_smooth_y.abs() > 1e-4)
                 }
+                ControlDevice::Trackpad => tp_dx.abs() > 0.0 || tp_dy.abs() > 0.0,
+                ControlDevice::MagicMouse => mm_dx.abs() > 0.0 || mm_dy.abs() > 0.0,
                 ControlDevice::None | ControlDevice::Joystick2 => false,
             };
             // Se il tasto sparo è rilasciato e giro la torretta, termina il multisparo e ricalcola i bersagli
@@ -298,8 +350,13 @@ impl App {
                 }
                 ControlDevice::Mouse => {
                     if !slot_ms_active && (mouse_dx.abs() > 0.0 || mouse_dy.abs() > 0.0) {
+                        let cannon_dy = if self.invert_cannon_y {
+                            -mouse_dy
+                        } else {
+                            mouse_dy
+                        };
                         next_yaw += mouse_dx * 0.003 * mouse_sens;
-                        next_pitch = (next_pitch - mouse_dy * 0.006 * mouse_sens)
+                        next_pitch = (next_pitch - cannon_dy * 0.006 * mouse_sens)
                             .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
                         manual_aim_active[slot] = true;
                         if mouse_dy.abs() > 0.0 {
@@ -318,6 +375,30 @@ impl App {
                             .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
                         manual_aim_active[slot] = true;
                         if self.input.kb_smooth_y.abs() > 1e-4 {
+                            manual_pitch_active[slot] = true;
+                        }
+                    }
+                }
+                ControlDevice::Trackpad => {
+                    if !slot_ms_active && (tp_dx.abs() > 0.0 || tp_dy.abs() > 0.0) {
+                        let cannon_dy = if self.invert_cannon_y { -tp_dy } else { tp_dy };
+                        next_yaw += tp_dx * 0.003 * mouse_sens;
+                        next_pitch = (next_pitch - cannon_dy * 0.006 * mouse_sens)
+                            .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                        manual_aim_active[slot] = true;
+                        if tp_dy.abs() > 0.0 {
+                            manual_pitch_active[slot] = true;
+                        }
+                    }
+                }
+                ControlDevice::MagicMouse => {
+                    if !slot_ms_active && (mm_dx.abs() > 0.0 || mm_dy.abs() > 0.0) {
+                        let cannon_dy = if self.invert_cannon_y { -mm_dy } else { mm_dy };
+                        next_yaw += mm_dx * 0.003 * mouse_sens;
+                        next_pitch = (next_pitch - cannon_dy * 0.006 * mouse_sens)
+                            .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                        manual_aim_active[slot] = true;
+                        if mm_dy.abs() > 0.0 {
                             manual_pitch_active[slot] = true;
                         }
                     }
@@ -384,7 +465,7 @@ impl App {
             self.match_total_enemies
                 .saturating_sub(self.enemies_spawned_total) as usize
         };
-        if allow_activity
+        if (self.continuous_mode || self.match_phase != MatchPhase::Finished)
             && self.enemy_options.any_kind_enabled()
             && self.enemies.len() < max_conc
             && remaining_to_spawn > 0
@@ -558,14 +639,6 @@ impl App {
             active_slots,
         );
         self.locked_enemy_id = resolved_locked.map(|opt| opt.map(|i| self.enemies[i].id));
-        let joy_slot = (0..2).find(|&s| {
-            self.player_enabled[s] && self.player_devices[s] == ControlDevice::Joystick1
-        });
-        let cur_joy_lock = joy_slot.and_then(|s| self.locked_enemy_id[s]);
-        if cur_joy_lock.is_some() && cur_joy_lock != self.prev_joy_locked_id {
-            self.haptics.trigger_lock_acquired(&self.haptics_options);
-        }
-        self.prev_joy_locked_id = cur_joy_lock;
 
         // Aggancio mirino, sniffer/automatico AI, inseguimento, multisparo e sparo per ciascuno dei 2 cannoni
         for slot in 0..2 {
@@ -617,17 +690,25 @@ impl App {
                 // Alzo automatico (solo manuale): bersaglio rilevato istantaneamente lungo il meridiano verticale
                 Some(m_idx)
             } else if use_sniffer && sight_active[slot] {
-                // Modalità Sniffer / Automatico: punta il nemico più vicino dentro la cupola escludendo quello già lockato dall'altro cannone
+                // Modalità Sniffer / Automatico: punta il nemico più vicino (alla torretta o alla linea di tiro)
+                // dentro la cupola escludendo quello già lockato dall'altro cannone
                 let base = self.player.cannon_base(slot);
+                let sniffer_score = |pos: Vec3| -> f32 {
+                    let v = pos - base;
+                    if self.sniffer_aim_line {
+                        1.0 - v.normalize_or_zero().dot(aim_dir)
+                    } else {
+                        v.length_squared()
+                    }
+                };
                 self.enemies
                     .iter()
                     .enumerate()
                     .filter(|(i, e)| e.is_inside_dome() && Some(*i) != other_locked_idx)
                     .filter_map(|(i, e)| {
                         let v = e.pos - base;
-                        let dist_sq = v.length_squared();
                         let pitch = v.normalize_or_zero().y.clamp(-1.0, 1.0).asin();
-                        (pitch <= max_pitch + 0.02).then_some((i, dist_sq))
+                        (pitch <= max_pitch + 0.02).then_some((i, sniffer_score(e.pos)))
                     })
                     .min_by(|a, b| a.1.total_cmp(&b.1))
                     .map(|(i, _)| i)
@@ -637,9 +718,7 @@ impl App {
                             .enumerate()
                             .filter(|(i, e)| e.is_inside_dome() && Some(*i) != other_locked_idx)
                             .min_by(|(_, a), (_, b)| {
-                                (a.pos - base)
-                                    .length_squared()
-                                    .total_cmp(&(b.pos - base).length_squared())
+                                sniffer_score(a.pos).total_cmp(&sniffer_score(b.pos))
                             })
                             .map(|(i, _)| i)
                     })
@@ -793,34 +872,51 @@ impl App {
             // Giocatore Automatico (AI): quando agganciato e centrato sul bersaglio, spara
             // (continua ad operare anche in modalità screensaver post-timeout)
             let mut ai_fired = false;
-            if self.player_auto[slot] && allow_activity && !multishot_busy && !lower_fire_blocked {
-                let ai_fire_idx = if let Some(p_idx) = prio_idx {
-                    (locked_idx == Some(p_idx)).then_some(p_idx)
-                } else {
-                    locked_idx
-                };
-                if let Some(idx) = ai_fire_idx {
-                    let cur_origin = self.player.cannon_tip(slot);
-                    let cur_dir = self.player.cannon_dir(slot);
-                    let enemy = &self.enemies[idx];
-                    let to_e = enemy.pos - cur_origin;
-                    let proj = to_e.dot(cur_dir);
-                    let perp = (to_e - cur_dir * proj).length();
-                    let aim_tol = if self.player_fire_only_centered[slot] {
-                        enemy.radius
+            if self.player_auto[slot] {
+                if !allow_activity || lower_fire_blocked {
+                    self.burst_remaining[slot] = 0;
+                } else if !multishot_busy {
+                    let ai_fire_idx = if let Some(p_idx) = prio_idx {
+                        (locked_idx == Some(p_idx)).then_some(p_idx)
                     } else {
-                        (enemy.radius + 0.35).max(ENEMY_HIT_RADIUS * 0.85)
+                        locked_idx
                     };
-                    if proj > 0.1
-                        && perp <= aim_tol
-                        && self.burst_remaining[slot] == 0
-                        && self.fire_cooldown[slot] <= 0.0
-                        && self.auto_fire_delay[slot] <= 0.0
-                    {
-                        fire_requested[slot] = true;
-                        ai_fired = true;
-                        let travel_s = (proj / LASER_SPEED).clamp(0.08, 0.34);
-                        self.auto_fire_delay[slot] = travel_s + 0.06;
+                    let mut ai_on_target = false;
+                    if let Some(idx) = ai_fire_idx {
+                        let cur_origin = self.player.cannon_tip(slot);
+                        let cur_dir = self.player.cannon_dir(slot);
+                        let enemy = &self.enemies[idx];
+                        let to_e = enemy.pos - cur_origin;
+                        let proj = to_e.dot(cur_dir);
+                        let perp = (to_e - cur_dir * proj).length();
+                        let aim_tol = if self.player_fire_only_centered[slot] {
+                            enemy.radius
+                        } else {
+                            (enemy.radius + 0.35).max(ENEMY_HIT_RADIUS * 0.85)
+                        };
+                        if proj > 0.1 && perp <= aim_tol {
+                            ai_on_target = true;
+                            if self.burst_remaining[slot] == 0
+                                && self.fire_cooldown[slot] <= 0.0
+                                && self.auto_fire_delay[slot] <= 0.0
+                            {
+                                fire_requested[slot] = true;
+                                ai_fired = true;
+                                let travel_s = (proj / LASER_SPEED).clamp(0.08, 0.34);
+                                let rate_mult =
+                                    if self.player_double_fire_rate[slot] { 0.5 } else { 1.0 };
+                                self.auto_fire_delay[slot] = (travel_s + 0.06) * rate_mult;
+                            }
+                        }
+                    }
+                    if !ai_on_target && self.player_burst_count[slot] > 6 {
+                        self.burst_remaining[slot] = 0;
+                    }
+                } else if self.player_burst_count[slot] > 6 {
+                    let target_alive = self.multishot_target_id[slot]
+                        .is_some_and(|tid| self.enemies.iter().any(|e| e.id == tid));
+                    if !target_alive {
+                        self.burst_remaining[slot] = 0;
                     }
                 }
             }
@@ -870,7 +966,12 @@ impl App {
                 }
             }
 
+            if !fire_requested[slot] || manual_fire_just_pressed[slot] {
+                self.burst_exhausted[slot] = false;
+            }
             let in_multishot = self.is_multishot_active(slot);
+            let mut req_counted = manual_fire_just_pressed[slot] || ai_fired;
+
             if in_multishot {
                 let cone_origin = self.multishot_cone_origin[slot];
                 let cone_dir = Self::dir_from_yaw_pitch(
@@ -1037,11 +1138,13 @@ impl App {
                             self.locked_enemy_id[slot] = Some(enemy.id);
                             self.multishot_shot_ids[slot].push(enemy.id);
                             self.multishot_remaining[slot] -= 1;
-                            self.burst_remaining[slot] = self.player_burst_count[slot].clamp(1, 6);
+                            self.burst_remaining[slot] =
+                                crate::state::sanitize_burst_count(self.player_burst_count[slot]);
                             self.fire_cooldown[slot] = 0.0;
                             if self.multishot_remaining[slot] == 0 && self.player_auto[slot] {
                                 let travel_s = (proj / LASER_SPEED).clamp(0.08, 0.34);
-                                self.auto_fire_delay[slot] = travel_s + 0.06;
+                                let rate_mult = if self.player_double_fire_rate[slot] { 0.5 } else { 1.0 };
+                                self.auto_fire_delay[slot] = (travel_s + 0.06) * rate_mult;
                             }
                         }
                     } else {
@@ -1064,10 +1167,19 @@ impl App {
                     && centered_ok
                     && self.burst_remaining[slot] == 0
                     && self.fire_cooldown[slot] <= 0.0
-                    && (multishot_count == 0 || manual_fire_just_pressed[slot])
+                    && ((multishot_count == 0 && self.player_burst_count[slot] <= 6)
+                        || (self.player_burst_count[slot] > 6 && !self.burst_exhausted[slot])
+                        || manual_fire_just_pressed[slot]
+                        || ai_fired)
                 {
-                    self.burst_remaining[slot] = self.player_burst_count[slot].clamp(1, 6);
+                    req_counted = true;
+                    self.burst_remaining[slot] =
+                        crate::state::sanitize_burst_count(self.player_burst_count[slot]);
                 }
+            }
+
+            if req_counted && self.match_phase != MatchPhase::Finished {
+                self.player_fire_requests[slot] += 1;
             }
 
             // Rivaluta il vincolo di sicurezza dopo l'eventuale aggiornamento della mira
@@ -1083,7 +1195,17 @@ impl App {
                         self.player.cannon_dir(slot),
                         &self.enemies,
                     ));
-            if fire_blocked {
+            if !self.player_auto[slot]
+                && !fire_requested[slot]
+                && (!in_multishot || self.player_burst_count[slot] > 6)
+            {
+                if in_multishot {
+                    self.cancel_multishot(slot);
+                } else {
+                    self.burst_remaining[slot] = 0;
+                }
+            }
+            if fire_blocked && self.player_burst_count[slot] <= 6 {
                 self.burst_remaining[slot] = 0;
             }
 
@@ -1105,7 +1227,8 @@ impl App {
                     ttl: 4.5,
                 });
                 // Mostra brevemente la mesh `cannone_rinculo` (canna arretrata + fiamma laser)
-                self.cannon_recoil_timer[slot] = 0.065;
+                let rate_mult = if self.player_double_fire_rate[slot] { 0.5 } else { 1.0 };
+                self.cannon_recoil_timer[slot] = 0.065 * rate_mult;
                 if self.match_phase != MatchPhase::Finished {
                     self.player_shots_fired[slot] += 1;
                 }
@@ -1122,19 +1245,44 @@ impl App {
                         .trigger_laser(&self.haptics_options, self.player_shot_sound[slot]);
                 }
                 self.burst_remaining[slot] -= 1;
-                if self.burst_remaining[slot] == 0 && self.multishot_remaining[slot] == 0 {
-                    self.multishot_target_id[slot] = None;
-                    self.multishot_shot_ids[slot].clear();
+                if self.burst_remaining[slot] == 0 {
+                    if self.player_burst_count[slot] > 6 {
+                        self.burst_exhausted[slot] = true;
+                    }
+                    if self.multishot_remaining[slot] == 0 {
+                        self.multishot_target_id[slot] = None;
+                        self.multishot_shot_ids[slot].clear();
+                    }
                 }
                 self.fire_cooldown[slot] = if self.burst_remaining[slot] > 0 {
-                    0.085
+                    0.085 * rate_mult
                 } else if self.player_burst_count[slot] > 1 {
-                    0.24
+                    0.24 * rate_mult
                 } else {
-                    0.14
+                    0.14 * rate_mult
                 };
             }
         }
+
+        // Feedback DualSense LOCK: scatta quando il bersaglio agganciato dal cannone su Joystick1
+        // è centrato dal laser-mirino (cerchio rosso #FF0000FF, pronto per sparare)
+        let joy_slot = (0..2).find(|&s| {
+            self.player_enabled[s] && self.player_devices[s] == ControlDevice::Joystick1
+        });
+        let cur_joy_centered = joy_slot.and_then(|s| {
+            let lid = self.locked_enemy_id[s]?;
+            let enemy = self.enemies.iter().find(|e| e.id == lid)?;
+            let sight_start = self.player.cannon_tip(s);
+            let beam_dir = self.player.cannon_dir(s);
+            let to_e = enemy.pos - sight_start;
+            let proj = to_e.dot(beam_dir);
+            let perp = (to_e - beam_dir * proj).length();
+            (proj > 0.1 && perp <= enemy.radius).then_some(lid)
+        });
+        if cur_joy_centered.is_some() && cur_joy_centered != self.prev_joy_locked_id {
+            self.haptics.trigger_lock_acquired(&self.haptics_options);
+        }
+        self.prev_joy_locked_id = cur_joy_centered;
 
         // Avanzamento dei raggi laser + collisione con nemici e con la mezza cupola
         let mut surviving_lasers = Vec::with_capacity(self.lasers.len());
@@ -1166,6 +1314,10 @@ impl App {
                 }
             }
             if let Some(idx) = hit_enemy_idx {
+                if laser.owner != PACHUL_LASER_OWNER && self.match_phase != MatchPhase::Finished {
+                    let owner = (laser.owner as usize).min(1);
+                    self.player_hits[owner] += 1;
+                }
                 let dist_from_turret = (self.enemies[idx].pos - self.player.pos).length();
                 let far_t = ((dist_from_turret - BARRIER_RADIUS)
                     / (DOME_RADIUS_XZ - BARRIER_RADIUS))
@@ -1249,14 +1401,18 @@ impl App {
                         14,
                     );
                     self.particles.extend(burst);
-                }
-                if laser.owner != PACHUL_LASER_OWNER {
-                    let owner_slot = (laser.owner as usize).min(1);
-                    if self.burst_remaining[owner_slot] > 0 {
-                        self.burst_remaining[owner_slot] = 0;
-                        if self.multishot_remaining[owner_slot] == 0 {
-                            self.multishot_target_id[owner_slot] = None;
-                            self.multishot_shot_ids[owner_slot].clear();
+                    if laser.owner != PACHUL_LASER_OWNER {
+                        let owner_slot = (laser.owner as usize).min(1);
+                        if self.burst_remaining[owner_slot] > 0
+                            && (self.player_burst_count[owner_slot] <= 6
+                                || self.multishot_remaining[owner_slot] > 0
+                                || self.player_auto[owner_slot])
+                        {
+                            self.burst_remaining[owner_slot] = 0;
+                            if self.multishot_remaining[owner_slot] == 0 {
+                                self.multishot_target_id[owner_slot] = None;
+                                self.multishot_shot_ids[owner_slot].clear();
+                            }
                         }
                     }
                 }
@@ -1473,7 +1629,8 @@ impl App {
             let speed_norm = (self.interstellar_speed / 100.0).clamp(0.0, 1.0);
             let base_speed = (6.0 + speed_norm * 240.0) * 2.0;
 
-            self.interstellar_asteroid_spawn_timer -= dt;
+            if self.interstellar_asteroids_enabled {
+                self.interstellar_asteroid_spawn_timer -= dt;
             if self.interstellar_asteroid_spawn_timer <= 0.0
                 && self.interstellar_asteroids.len() < 14
             {
@@ -1555,6 +1712,9 @@ impl App {
             }
             self.interstellar_asteroids
                 .retain(|a| !a.collided_dome && a.pos.z < 460.0);
+            } else if !self.interstellar_asteroids.is_empty() {
+                self.interstellar_asteroids.clear();
+            }
         } else if !self.interstellar_asteroids.is_empty() {
             self.interstellar_asteroids.clear();
         }

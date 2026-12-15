@@ -7,6 +7,15 @@ use serde::{Deserialize, Serialize};
 use crate::enemies::EnemyOptions;
 use crate::haptics::HapticsOptions;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum GameCursorMode {
+    #[default]
+    Default,
+    CrosshairOs,
+    CustomOs,
+    InGame,
+}
+
 pub const APP_VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 pub const TARGET_FPS: u32 = 25;
 pub const FRAME_DURATION: Duration = Duration::from_millis(1000 / TARGET_FPS as u64); // 40 ms
@@ -98,17 +107,22 @@ pub enum ControlDevice {
     Joystick2,
     Mouse,
     Keyboard,
+    Trackpad,
+    MagicMouse,
 }
 
 impl ControlDevice {
-    pub const ALL: [ControlDevice; 5] = [
+    pub const ALL: [ControlDevice; 7] = [
         ControlDevice::None,
         ControlDevice::Joystick1,
         ControlDevice::Joystick2,
         ControlDevice::Mouse,
         ControlDevice::Keyboard,
+        ControlDevice::Trackpad,
+        ControlDevice::MagicMouse,
     ];
 
+    #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
             ControlDevice::None => "Nessuno",
@@ -116,6 +130,8 @@ impl ControlDevice {
             ControlDevice::Joystick2 => "Joystick 2",
             ControlDevice::Mouse => "Mouse",
             ControlDevice::Keyboard => "Tastiera",
+            ControlDevice::Trackpad => "Magic Trackpad",
+            ControlDevice::MagicMouse => "Magic Mouse",
         }
     }
 }
@@ -430,6 +446,7 @@ impl ShotSound {
         ShotSound::Plasma,
     ];
 
+    #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
             ShotSound::Laser => "Laser (tsium)",
@@ -562,8 +579,16 @@ pub fn default_auto_yaw_deg_per_sec() -> f32 {
     12.0
 }
 
-pub fn default_burst_count() -> u8 {
+pub fn default_burst_count() -> u16 {
     1
+}
+
+pub fn sanitize_burst_count(v: u16) -> u16 {
+    if v >= 1000 {
+        1000
+    } else {
+        v.clamp(1, 6)
+    }
 }
 
 //--------------------------------------
@@ -681,6 +706,10 @@ pub struct SavedState {
     #[serde(default = "default_true")]
     pub show_joystick_widget: bool,
     #[serde(default = "default_true")]
+    pub show_trackpad_widget: bool,
+    #[serde(default = "default_true")]
+    pub show_magic_mouse_widget: bool,
+    #[serde(default = "default_true")]
     pub show_grid: bool,
     #[serde(default = "default_true")]
     pub show_compass: bool,
@@ -708,6 +737,10 @@ pub struct SavedState {
     pub p1_fire_only_centered: bool,
     #[serde(default)]
     pub p2_fire_only_centered: bool,
+    #[serde(default)]
+    pub p1_double_fire_rate: bool,
+    #[serde(default)]
+    pub p2_double_fire_rate: bool,
     #[serde(default = "default_true")]
     pub sight_laser_on: bool,
     #[serde(default = "default_true")]
@@ -721,9 +754,9 @@ pub struct SavedState {
     #[serde(default = "default_auto_yaw_deg_per_sec")]
     pub auto_yaw_deg_per_sec: f32,
     #[serde(default = "default_burst_count")]
-    pub p1_burst_count: u8,
+    pub p1_burst_count: u16,
     #[serde(default = "default_burst_count")]
-    pub p2_burst_count: u8,
+    pub p2_burst_count: u16,
     #[serde(default = "default_scan_scale")]
     pub p1_scan_scale: u8,
     #[serde(default = "default_scan_scale")]
@@ -740,6 +773,8 @@ pub struct SavedState {
     pub show_alarm_rings: bool,
     #[serde(default = "default_true")]
     pub alarm_priority_target: bool,
+    #[serde(default)]
+    pub sniffer_aim_line: bool,
     #[serde(default = "default_true")]
     pub show_game_scores: bool,
     #[serde(default = "default_true")]
@@ -750,6 +785,8 @@ pub struct SavedState {
     pub show_game_options_btn: bool,
     #[serde(default)]
     pub interstellar_travel: bool,
+    #[serde(default = "default_true")]
+    pub interstellar_ship_align: bool,
     #[serde(default = "default_interstellar_speed")]
     pub interstellar_speed: f32,
     #[serde(default = "default_true")]
@@ -758,6 +795,8 @@ pub struct SavedState {
     pub interstellar_road_color: String,
     #[serde(default = "default_interstellar_road_height")]
     pub interstellar_road_height: f32,
+    #[serde(default = "default_true")]
+    pub interstellar_asteroids_enabled: bool,
     #[serde(default)]
     pub interstellar_geometric_asteroids: bool,
     #[serde(default = "default_true")]
@@ -848,6 +887,8 @@ pub struct SavedState {
     pub rot_speed_pct: f32,
     #[serde(default = "default_speed_pct")]
     pub mouse_sens_pct: f32,
+    #[serde(default)]
+    pub game_cursor_mode: GameCursorMode,
     #[serde(default = "default_sphere_alpha_pct")]
     pub sphere_alpha_pct: f32,
     #[serde(default = "default_sphere_alpha_pct")]
@@ -901,75 +942,82 @@ impl SavedState {
     /// e dal pulsante "Simula primo avvio".
     pub fn first_launch_default() -> Self {
         Self {
-            player_pos: [0.0, PLAYER_HALF_HEIGHT * 10.0, 0.0],
-            player_facing_yaw: -4.3903685,
-            player2_facing_yaw: -3.013791,
-            camera_yaw: 1.6363887,
-            camera_pitch: 0.76582247,
-            camera_distance: 33.73425,
+            player_pos: [0.0, PLAYER_HALF_HEIGHT, 0.0],
+            player_facing_yaw: -22.067696,
+            player2_facing_yaw: 29.404394,
+            camera_yaw: 12.476371,
+            camera_pitch: 0.20559491,
+            camera_distance: 74.20146,
             first_person: false,
             swap_sticks: false,
             invert_cannon_y: false,
-            rotate_turret_with_world: true,
+            rotate_turret_with_world: false,
             show_joystick_widget: true,
-            show_grid: false,
+            show_trackpad_widget: true,
+            show_magic_mouse_widget: true,
+            show_grid: true,
             show_compass: false,
-            show_minimap: true,
+            show_minimap: false,
             show_arrow: false,
-            p1_enabled: false,
+            p1_enabled: true,
             p2_enabled: true,
-            p1_auto: false,
-            p2_auto: false,
-            p1_sniffer: false,
-            p2_sniffer: false,
-            p1_auto_elevation: false,
+            p1_auto: true,
+            p2_auto: true,
+            p1_sniffer: true,
+            p2_sniffer: true,
+            p1_auto_elevation: true,
             p2_auto_elevation: true,
             p1_fire_only_centered: false,
-            p2_fire_only_centered: false,
+            p2_fire_only_centered: true,
+            p1_double_fire_rate: true,
+            p2_double_fire_rate: true,
             sight_laser_on: true,
-            p2_sight_laser_on: true,
-            p1_device: ControlDevice::Mouse,
-            p2_device: ControlDevice::Joystick1,
-            auto_yaw_enabled: true,
-            auto_yaw_deg_per_sec: default_auto_yaw_deg_per_sec(),
-            p1_burst_count: 1,
-            p2_burst_count: 1,
-            p1_scan_scale: 1,
-            p2_scan_scale: 1,
-            p1_multishot: 0,
-            p2_multishot: 0,
+            p2_sight_laser_on: false,
+            p1_device: ControlDevice::Joystick1,
+            p2_device: ControlDevice::Keyboard,
+            auto_yaw_enabled: false,
+            auto_yaw_deg_per_sec: 0.0,
+            p1_burst_count: 1000,
+            p2_burst_count: 1000,
+            p1_scan_scale: 4,
+            p2_scan_scale: 4,
+            p1_multishot: 20,
+            p2_multishot: 5,
             show_outer_dome: false,
-            show_dome_breaches: true,
-            show_alarm_rings: true,
-            alarm_priority_target: true,
-            show_game_scores: true,
+            show_dome_breaches: false,
+            show_alarm_rings: false,
+            alarm_priority_target: false,
+            sniffer_aim_line: false,
+            show_game_scores: false,
             show_game_bottom_hud: true,
-            show_game_clock: true,
+            show_game_clock: false,
             show_game_options_btn: true,
-            interstellar_travel: false,
-            interstellar_speed: default_interstellar_speed(),
+            interstellar_travel: true,
+            interstellar_ship_align: false,
+            interstellar_speed: 63.0,
             interstellar_route_markers: true,
-            interstellar_road_color: default_interstellar_road_color(),
-            interstellar_road_height: default_interstellar_road_height(),
+            interstellar_road_color: "#1d2570ff".to_string(),
+            interstellar_road_height: 2.0,
+            interstellar_asteroids_enabled: false,
             interstellar_geometric_asteroids: false,
             show_barrier_dome: false,
             show_outer_wire: false,
-            show_barrier_wire: true,
+            show_barrier_wire: false,
             cull_outer_wire_back: true,
             cull_barrier_wire_back: true,
-            ground_terrain: 0,
-            ground_glass_alpha_pct: default_ground_glass_alpha_pct(),
-            show_enemy_droplines: true,
-            show_aim_arc_guides: true,
+            ground_terrain: 4,
+            ground_glass_alpha_pct: 5.0,
+            show_enemy_droplines: false,
+            show_aim_arc_guides: false,
             show_pachul: true,
             show_daryl: true,
             show_galatto: true,
             pachul_camera_follow: false,
             camera_follow_character: crate::characters::CharacterKind::Pachul,
-            character_scale: default_character_scale(),
+            character_scale: 2.5,
             pachul_can_shoot: true,
             pachul_prefer_heavies: true,
-            pachul_shot_interval_s: default_pachul_shot_interval_s(),
+            pachul_shot_interval_s: 7.0,
             depth_lighting_fog: true,
             hide_scan_on_lock: true,
             show_scan_tunnel: false,
@@ -977,32 +1025,33 @@ impl SavedState {
             audio_enabled: true,
             audio_laser_enabled: true,
             p1_shot_sound: ShotSound::Laser,
-            p2_shot_sound: ShotSound::MachineGun,
+            p2_shot_sound: ShotSound::Laser,
             audio_hit_enabled: true,
-            audio_barrier_enabled: true,
-            audio_volume_pct: 70.0,
-            audio_music_enabled: false,
-            audio_music_volume_pct: default_audio_music_volume_pct(),
+            audio_barrier_enabled: false,
+            audio_volume_pct: 50.0,
+            audio_music_enabled: true,
+            audio_music_volume_pct: 85.0,
             audio_music_loop: true,
-            audio_music_track: default_audio_music_track(),
-            audio_music_range_enabled: false,
-            audio_music_start_s: 0.0,
-            audio_music_end_s: 0.0,
-            match_duration_secs: 600,
-            continuous_mode: false,
+            audio_music_track: "horrible-music-played-by-an-incompetent-pianist.ogg".to_string(),
+            audio_music_range_enabled: true,
+            audio_music_start_s: 190.0,
+            audio_music_end_s: 3600.0,
+            match_duration_secs: 800,
+            continuous_mode: true,
             match_total_enemies: 500,
-            max_concurrent_enemies: 3,
+            max_concurrent_enemies: 100,
             enemy_speed_mult: 3.0,
-            move_speed_pct: 100.0,
-            rot_speed_pct: 100.0,
+            move_speed_pct: 150.0,
+            rot_speed_pct: 150.0,
             mouse_sens_pct: 100.0,
+            game_cursor_mode: GameCursorMode::Default,
             sphere_alpha_pct: 100.0,
             nose_alpha_pct: 100.0,
-            hud_alpha_pct: 100.0,
-            hud_bg_pct: 22.0,
+            hud_alpha_pct: 91.0,
+            hud_bg_pct: 90.0,
             turret_scale: 10.0,
             use_turret_mesh: true,
-            turret_mesh_mh: false,
+            turret_mesh_mh: true,
             turret_dark_color: false,
             gyro_aim: false,
             game_window_rect: None,
@@ -1010,15 +1059,53 @@ impl SavedState {
             saved_enemies: Vec::new(),
             enemies_spawned_total: 0,
             paused: false,
-            enemy_options: EnemyOptions::default(),
-            haptics_options: HapticsOptions::default(),
+            enemy_options: EnemyOptions {
+                show_turret_lines: false,
+                show_outside_dome: false,
+                show_scout_trajectory: false,
+                show_striker_trajectory: false,
+                show_heavy_trajectory: false,
+                use_spawn_origins: false,
+                spawn_origins: vec![[106.564896, 175.51254, -354.6385]],
+                toxic_trails_enabled: true,
+                toxic_trails_max_emitters: 4,
+                striker_trails_enabled: false,
+                striker_trails_max_emitters: 3,
+                scout_enabled: true,
+                use_scout_mesh: true,
+                scout_mesh_mh: true,
+                scout_mesh_scale: 3.0,
+                scout_dome_trajectory_pct: 100,
+                striker_enabled: true,
+                use_striker_mesh: true,
+                striker_mesh_mh: true,
+                striker_mesh_scale: 3.0,
+                striker_dome_trajectory_pct: 71,
+                heavy_enabled: true,
+                use_heavy_mesh: true,
+                heavy_mesh_mh: true,
+                heavy_mesh_scale: 3.0,
+                heavy_dome_trajectory_pct: 23,
+            },
+            haptics_options: HapticsOptions {
+                enabled: false,
+                bluetooth_enabled: true,
+                intensity_pct: 75.0,
+                rumble_enabled: true,
+                rumble_laser: false,
+                rumble_hit: true,
+                rumble_barrier: false,
+                rumble_lock: false,
+                lightbar_enabled: true,
+                r2_fire_enabled: false,
+            },
             show_universe: true,
             universe_twinkle: true,
             universe_stars: Vec::new(),
             universe_deepsky: Vec::new(),
             universe_seed: 0.0,
-            camera_screen_offset: default_camera_screen_offset(),
-            yaw_detent_ms: default_yaw_detent_ms(),
+            camera_screen_offset: [-0.0038116788, -0.14608756],
+            yaw_detent_ms: 400,
         }
     }
 }
@@ -1521,6 +1608,7 @@ pub struct InputState {
     pub pitch_up: bool,
     pub pitch_down: bool,
     pub sprint: bool,
+    pub control_down: bool,
     pub jump_pressed: bool,
     pub fire_pressed: bool,
     pub fire_held: bool,
@@ -1531,6 +1619,18 @@ pub struct InputState {
     pub last_mouse_pos: Option<(f64, f64)>,
     pub mouse_aim_dx: f32,
     pub mouse_aim_dy: f32,
+    pub trackpad_aim_dx: f32,
+    pub trackpad_aim_dy: f32,
+    pub trackpad_pressure: f32,
+    pub trackpad_stage: i64,
+    pub trackpad_scroll_vis_x: f32,
+    pub trackpad_scroll_vis_y: f32,
+    pub trackpad_pinch_vis: f32,
+    pub trackpad_rot_vis: f32,
+    pub magic_mouse_aim_dx: f32,
+    pub magic_mouse_aim_dy: f32,
+    pub magic_mouse_scroll_vis_x: f32,
+    pub magic_mouse_scroll_vis_y: f32,
 }
 
 //--------------------------------------
@@ -2473,6 +2573,7 @@ impl EnemyKind {
     //
     //blk
     //--------------------------------------
+    #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
             EnemyKind::Scout => "Sonda",
