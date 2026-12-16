@@ -603,7 +603,14 @@ impl App {
                     self.last_save_status = format!("Errore salvataggio: {err}");
                     eprintln!("Errore salvataggio stato JSON: {err}");
                 } else if let Some(raw_name) = match_name {
-                    let clean = sanitize_save_name(raw_name);
+                    let clean = {
+                        let s = sanitize_save_name(raw_name);
+                        if s.is_empty() {
+                            crate::state::default_timestamped_match_name()
+                        } else {
+                            s
+                        }
+                    };
                     if let Some(named_path) = named_state_json_path(&clean) {
                         if let Err(err) = std::fs::write(&named_path, &json) {
                             self.last_save_status =
@@ -611,7 +618,7 @@ impl App {
                             eprintln!("Errore salvataggio partita JSON: {err}");
                         } else {
                             self.last_save_status =
-                                format!("Salvato default + partita '{clean}'");
+                                format!("Salvato default + partita '{clean}.json'");
                             self.saved_match_names = list_saved_match_names();
                         }
                     } else {

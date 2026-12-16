@@ -175,18 +175,61 @@ pub fn sanitize_save_name(raw: &str) -> String {
     out
 }
 
-/// Percorso completo `~/Downloads/rust_joystick_state_<nome>.json` per una partita con nome.
+/// Restituisce `true` se `name` corrisponde al modello automatico `partita-AAAA-MM-GG-HH-MM-SS`.
+pub fn is_timestamped_match_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("partita-") else {
+        return false;
+    };
+    let parts: Vec<&str> = rest.split('-').collect();
+    parts.len() == 6
+        && parts[0].len() == 4
+        && parts[1].len() == 2
+        && parts[2].len() == 2
+        && parts[3].len() == 2
+        && parts[4].len() == 2
+        && parts[5].len() == 2
+        && parts.iter().all(|p| p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Genera un nome partita automatico con data/ora locale: `partita-AAAA-MM-GG-HH-MM-SS`.
+pub fn default_timestamped_match_name() -> String {
+    if let Some(ts) = std::process::Command::new("/bin/date")
+        .arg("+%Y-%m-%d-%H-%M-%S")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
+        return format!("partita-{ts}");
+    }
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let s = secs % 60;
+    let m = (secs / 60) % 60;
+    let h = (secs / 3600) % 24;
+    format!("partita-1970-01-01-{h:02}-{m:02}-{s:02}")
+}
+
+/// Percorso completo in `~/Downloads/` per una partita salvata:
+/// - modello automatico `partita-AAAA-MM-GG-HH-MM-SS` -> `~/Downloads/partita-AAAA-MM-GG-HH-MM-SS.json`
+/// - nome personalizzato `<nome>` -> `~/Downloads/rust_joystick_state_<nome>.json`
 pub fn named_state_json_path(raw_name: &str) -> Option<PathBuf> {
     let clean = sanitize_save_name(raw_name);
     if clean.is_empty() {
         None
+    } else if is_timestamped_match_name(&clean) {
+        Some(state_json_dir().join(format!("{clean}.json")))
     } else {
         Some(state_json_dir().join(format!("{NAMED_STATE_PREFIX}{clean}.json")))
     }
 }
 
-/// Elenca i nomi delle partite salvate (`rust_joystick_state_<nome>.json`) in `~/Downloads`,
-/// ordinate dalla più recente alla meno recente.
+/// Elenca i nomi delle partite salvate (`rust_joystick_state_<nome>.json` e
+/// `partita-AAAA-MM-GG-HH-MM-SS.json`) in `~/Downloads`, ordinate dalla più recente alla meno recente.
 pub fn list_saved_match_names() -> Vec<String> {
     let dir = state_json_dir();
     let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -197,17 +240,21 @@ pub fn list_saved_match_names() -> Vec<String> {
         let Ok(file_name) = entry.file_name().into_string() else {
             continue;
         };
-        if let Some(rest) = file_name
+        let extracted = file_name
             .strip_prefix(NAMED_STATE_PREFIX)
             .and_then(|s| s.strip_suffix(".json"))
-        {
-            if !rest.is_empty() {
-                let mtime = entry
-                    .metadata()
-                    .and_then(|m| m.modified())
-                    .unwrap_or(std::time::UNIX_EPOCH);
-                found.push((mtime, rest.to_string()));
-            }
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                file_name
+                    .strip_suffix(".json")
+                    .filter(|s| is_timestamped_match_name(s))
+            });
+        if let Some(rest) = extracted {
+            let mtime = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            found.push((mtime, rest.to_string()));
         }
     }
     found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));

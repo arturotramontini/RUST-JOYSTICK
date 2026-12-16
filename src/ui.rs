@@ -2014,36 +2014,28 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 ui.label("Vuoi salvarlo anche con un nome partita?");
                 let resp = ui.add(
                     egui::TextEdit::singleline(state.save_match_name)
-                        .hint_text("es. difesa_notturna")
+                        .hint_text("vuoto -> partita-AAAA-MM-GG-HH-MM-SS.json")
                         .desired_width(280.0),
                 );
                 let clean = sanitize_save_name(state.save_match_name);
                 if clean.is_empty() {
-                    ui.small("Lascia vuoto per salvare solo il file predefinito.");
+                    ui.small("Senza nome usa: ~/Downloads/partita-AAAA-MM-GG-HH-MM-SS.json");
+                } else if crate::state::is_timestamped_match_name(&clean) {
+                    ui.small(format!("Copia partita: ~/Downloads/{clean}.json"));
                 } else {
                     ui.small(format!(
                         "Copia partita: ~/Downloads/{NAMED_STATE_PREFIX}{clean}.json"
                     ));
                 }
                 if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    if clean.is_empty() {
-                        actions.save_default_only_clicked = true;
-                    } else {
-                        actions.save_with_name_clicked = true;
-                    }
+                    actions.save_with_name_clicked = true;
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui.button("Solo default").clicked() {
                         actions.save_default_only_clicked = true;
                     }
-                    if ui
-                        .add_enabled(
-                            !clean.is_empty(),
-                            egui::Button::new("Salva default + partita"),
-                        )
-                        .clicked()
-                    {
+                    if ui.button("Salva default + partita").clicked() {
                         actions.save_with_name_clicked = true;
                     }
                     if ui.button("Annulla [Esc]").clicked() {

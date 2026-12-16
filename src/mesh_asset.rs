@@ -1627,7 +1627,10 @@ mod tests {
 
     #[test]
     fn named_save_sanitizes_and_builds_expected_path() {
-        use crate::state::{named_state_json_path, sanitize_save_name};
+        use crate::state::{
+            default_timestamped_match_name, is_timestamped_match_name, named_state_json_path,
+            sanitize_save_name,
+        };
 
         assert_eq!(sanitize_save_name("  Difesa Notturna #1!  "), "Difesa_Notturna_1");
         assert_eq!(sanitize_save_name("../evil/path"), "evilpath");
@@ -1637,6 +1640,17 @@ mod tests {
         assert_eq!(
             p.file_name().and_then(|s| s.to_str()),
             Some("rust_joystick_state_partita-test_2.json")
+        );
+
+        let auto_name = default_timestamped_match_name();
+        assert!(
+            is_timestamped_match_name(&auto_name),
+            "Nome automatico non conforme a partita-AAAA-MM-GG-HH-MM-SS: {auto_name}"
+        );
+        let auto_path = named_state_json_path(&auto_name).expect("path automatico atteso");
+        assert_eq!(
+            auto_path.file_name().and_then(|s| s.to_str()),
+            Some(format!("{auto_name}.json").as_str())
         );
     }
 

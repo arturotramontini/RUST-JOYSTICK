@@ -228,6 +228,8 @@ pub struct Character {
     pub next_face_cooldown: f32,
     pub behavior: CharacterBehavior,
     pub walk_phase: f32,
+    pub target_speed: f32,
+    pub pace_timer: f32,
     pub shoot_cooldown: f32,
     pub retarget_cooldown: f32,
     pub attack_state: PachulAttackState,
@@ -259,6 +261,8 @@ impl Character {
             next_face_cooldown: 2.2,
             behavior: CharacterBehavior::Idle { remaining: 2.0 },
             walk_phase: 0.0,
+            target_speed: 2.2,
+            pace_timer: 2.5,
             shoot_cooldown,
             retarget_cooldown: 0.0,
             attack_state: PachulAttackState::None,
@@ -370,6 +374,20 @@ pub fn default_characters() -> Vec<Character> {
         Character::new(CharacterKind::Daryl, Vec3::new(-12.0, 0.0, -9.0), -0.5, 5.5),
         Character::new(CharacterKind::Galatto, Vec3::new(3.0, 0.0, 14.0), 2.4, 7.0),
     ]
+}
+
+fn sample_character_pace(rng: &mut SimpleRng) -> f32 {
+    let roll = rng.range_f32(0.0, 1.0);
+    if roll < 0.45 {
+        // Camminata tranquilla
+        rng.range_f32(1.4, 2.5)
+    } else if roll < 0.75 {
+        // Passo svelto / corsetta leggera
+        rng.range_f32(2.6, 4.0)
+    } else {
+        // Corsa vivace
+        rng.range_f32(4.5, 6.4)
+    }
 }
 
 fn sample_dome_plane_target(
@@ -927,11 +945,23 @@ pub fn update_characters(
                         .collect();
                     let target =
                         sample_dome_plane_target(rng, ch.pos, my_radius, &other_obstacles, None);
-                    let speed = rng.range_f32(1.8, 3.2);
+                    let speed = sample_character_pace(rng);
+                    ch.target_speed = speed;
+                    ch.pace_timer = rng.range_f32(1.8, 4.5);
                     ch.behavior = CharacterBehavior::Wandering { target, speed };
                 }
             }
-            CharacterBehavior::Wandering { mut target, speed } => {
+            CharacterBehavior::Wandering { mut target, mut speed } => {
+                // Varia ogni tanto l'andatura in modo fluido tra camminata tranquilla e corsa
+                ch.pace_timer -= dt;
+                if ch.pace_timer <= 0.0 {
+                    ch.target_speed = sample_character_pace(rng);
+                    ch.pace_timer = rng.range_f32(1.8, 4.5);
+                }
+                let speed_blend = (dt * 2.8).min(1.0);
+                speed += (ch.target_speed - speed) * speed_blend;
+                ch.behavior = CharacterBehavior::Wandering { target, speed };
+
                 let pos_xz = Vec3::new(ch.pos.x, 0.0, ch.pos.z);
                 let mut to_target = target - pos_xz;
                 let mut dist = to_target.length();
@@ -1103,13 +1133,14 @@ pub fn update_characters(
                         (ch.walk_phase + tread_arc / GALATTO_TREAD_CYCLE_DIST).rem_euclid(1.0);
                     ch.pos.y = 0.0;
                 } else if ch.kind == CharacterKind::Daryl {
-                    // Daryl cammina oscillando le gambe avanti/indietro senza saltellare
-                    const DARYL_LEG_SWING_MAX: f32 = 0.50; // ~28.6° avanti e indietro
+                    // Daryl cammina o corre oscillando le gambe avanti/indietro senza saltellare
+                    let run_t = ((speed - 1.6) / 4.6).clamp(0.0, 1.0);
+                    let leg_swing_max = 0.42 + 0.30 * run_t; // ~24° camminata -> ~41° corsa
                     let stride_input = moved / scale + delta_yaw.abs() * 0.16;
                     if stride_input > 1e-4 {
                         ch.walk_phase =
                             (ch.walk_phase + stride_input * 5.2).rem_euclid(std::f32::consts::TAU);
-                        let target_swing = DARYL_LEG_SWING_MAX * ch.walk_phase.sin();
+                        let target_swing = leg_swing_max * ch.walk_phase.sin();
                         let blend = (dt * 14.0).min(1.0);
                         ch.leg_swing += (target_swing - ch.leg_swing) * blend;
                     } else {
@@ -1120,10 +1151,11 @@ pub fn update_characters(
                     }
                     ch.pos.y = 0.0;
                 } else if moved > 1e-4 {
-                    // Pachul: leggero rimbalzo di camminata proporzionato alla scala (solo mentre avanza)
+                    // Pachul: leggero rimbalzo di camminata/corsa proporzionato alla scala
+                    let run_t = ((speed - 1.6) / 4.6).clamp(0.0, 1.0);
                     ch.walk_phase = (ch.walk_phase + dt * speed * move_factor * 4.5)
                         % std::f32::consts::TAU;
-                    ch.pos.y = 0.04 * scale * ch.walk_phase.sin().abs();
+                    ch.pos.y = (0.04 + 0.015 * run_t) * scale * ch.walk_phase.sin().abs();
                 } else {
                     ch.pos.y = 0.0;
                 }
@@ -1661,5 +1693,30 @@ mod tests {
         update_characters(&mut chars, &opts, 0.04, &enemies, &mut rng);
         assert_eq!(chars[0].face_expr, GALATTO_FACE_BLINK);
         assert!((chars[0].galatto_face_code() - (1.0 * 2.0 + 1.0)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn characters_vary_speed_between_walk_and_run() {
+        let mut rng = SimpleRng::from_time();
+        let mut chars = default_characters();
+        let mut opts = [CharacterOptions::default(); 3];
+        for o in &mut opts {
+            o.can_shoot = false;
+        }
+        let mut min_speed = f32::MAX;
+        let mut max_speed = 0.0_f32;
+        for _ in 0..800 {
+            update_characters(&mut chars, &opts, 0.05, &[], &mut rng);
+            for ch in &chars {
+                if let CharacterBehavior::Wandering { speed, .. } = ch.behavior {
+                    min_speed = min_speed.min(speed);
+                    max_speed = max_speed.max(speed);
+                }
+            }
+        }
+        assert!(
+            min_speed < 2.6 && max_speed > 4.2,
+            "I personaggi devono variare tra camminata e corsa: min={min_speed:.2}, max={max_speed:.2}"
+        );
     }
 }
