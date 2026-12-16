@@ -5,8 +5,96 @@ use crate::state::{Enemy, EnemyKind, SimpleRng, BARRIER_RADIUS, DOME_RADIUS_XZ, 
 pub const MAX_CHARACTER_INSTANCES: usize = 16;
 pub const PACHUL_LASER_OWNER: u8 = 2;
 
-const PACHUL_MIN_RADIUS: f32 = BARRIER_RADIUS + 2.0;
-const PACHUL_MAX_RADIUS: f32 = DOME_RADIUS_XZ - 3.0;
+/// Giunto spalla del braccio sinistro anatomico di Galatto nello spazio locale (post-rotazione 180° Y).
+pub const GALATTO_LEFT_ARM_PIVOT: Vec3 = Vec3::new(-0.590, 1.315, 0.020);
+/// Distanza dal giunto spalla alla punta inferiore del braccio sinistro di Galatto (emettitore laser).
+pub const GALATTO_LEFT_ARM_TIP_LEN: f32 = 0.87;
+
+/// Giunti anca delle gambe di Daryl nello spazio locale (post-rotazione 180° Y).
+pub const DARYL_LEFT_LEG_PIVOT: Vec3 = Vec3::new(-0.125, 0.460, 0.0);
+pub const DARYL_RIGHT_LEG_PIVOT: Vec3 = Vec3::new(0.125, 0.460, 0.0);
+
+/// Espressioni facciali animate di Galatto (codificate in `yaw_and_pad.w` dello shader).
+pub const GALATTO_FACE_NEUTRAL: u8 = 0;
+pub const GALATTO_FACE_BLINK: u8 = 1;
+pub const GALATTO_FACE_WINK_LEFT: u8 = 2;
+pub const GALATTO_FACE_WINK_RIGHT: u8 = 3;
+pub const GALATTO_FACE_FOCUSED: u8 = 4;
+pub const GALATTO_FACE_SURPRISED: u8 = 5;
+pub const GALATTO_FACE_HAPPY: u8 = 6;
+pub const GALATTO_FACE_CALM_SERIOUS: u8 = 7;
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_char_scale() -> f32 {
+    1.0
+}
+
+fn default_char_shot_interval_s() -> f32 {
+    7.0
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CharacterOptions {
+    #[serde(default = "default_true")]
+    pub visible: bool,
+    #[serde(default = "default_char_scale")]
+    pub scale: f32,
+    #[serde(default = "default_true")]
+    pub can_shoot: bool,
+    #[serde(default = "default_true")]
+    pub prefer_heavies: bool,
+    #[serde(default = "default_char_shot_interval_s")]
+    pub shot_interval_s: f32,
+    #[serde(default)]
+    pub lock_camera_face: bool,
+    #[serde(default)]
+    pub camera_face_angle_deg: f32,
+    /// Scelta espressione facciale: `0` = automatica (decisa dal programma), `1..` = fissa.
+    #[serde(default)]
+    pub expression_mode: u8,
+}
+
+impl Default for CharacterOptions {
+    fn default() -> Self {
+        Self {
+            visible: true,
+            scale: default_char_scale(),
+            can_shoot: true,
+            prefer_heavies: true,
+            shot_interval_s: default_char_shot_interval_s(),
+            lock_camera_face: false,
+            camera_face_angle_deg: 0.0,
+            expression_mode: 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CharacterStats {
+    pub shots_fired: u32,
+    pub kills: u32,
+    pub heavies_killed: u32,
+}
+
+pub const fn character_laser_owner(kind: CharacterKind) -> u8 {
+    PACHUL_LASER_OWNER + kind.index() as u8
+}
+
+pub const fn character_kind_from_laser_owner(owner: u8) -> Option<CharacterKind> {
+    match owner {
+        2 => Some(CharacterKind::Pachul),
+        3 => Some(CharacterKind::Daryl),
+        4 => Some(CharacterKind::Galatto),
+        _ => None,
+    }
+}
+
+pub const fn is_character_laser_owner(owner: u8) -> bool {
+    owner >= PACHUL_LASER_OWNER
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CharacterKind {
@@ -52,6 +140,49 @@ impl CharacterKind {
             Self::Galatto => 1.35,
         }
     }
+
+    /// Raggio di ingombro orizzontale (piano XZ) a scala 1.0, ricavato dai bounds 3D di `object.json`.
+    pub const fn footprint_radius(self) -> f32 {
+        match self {
+            Self::Pachul => 0.65,
+            Self::Daryl => 0.62,
+            Self::Galatto => 0.92,
+        }
+    }
+
+    /// Elenco scelte espressione (`0` = automatiche dal programma, `1..` = espressione fissa).
+    pub const fn expression_choices(self) -> &'static [(u8, &'static str)] {
+        match self {
+            Self::Galatto => &[
+                (0, "0: Auto"),
+                (1, "1: Contenta"),
+                (2, "2: Occhiolino SX"),
+                (3, "3: Occhiolino DX"),
+                (4, "4: Concentrato"),
+                (5, "5: Sorpreso"),
+                (6, "6: Felice"),
+                (7, "7: Seriosa"),
+                (8, "8: Occhi chiusi"),
+            ],
+            Self::Pachul | Self::Daryl => &[(0, "0: Auto"), (1, "1: Neutra")],
+        }
+    }
+
+    pub fn expression_label(self, mode: u8) -> &'static str {
+        self.expression_choices()
+            .iter()
+            .find(|(id, _)| *id == mode)
+            .map(|(_, label)| *label)
+            .unwrap_or("0: Auto")
+    }
+}
+
+/// Raggio minimo (cupola interna / torretta) e massimo (cupola esterna) consentiti
+/// per il centro di un personaggio con raggio di ingombro `radius`.
+fn character_arena_bounds(radius: f32) -> (f32, f32) {
+    let min_r = BARRIER_RADIUS + radius + 0.25;
+    let max_r = (DOME_RADIUS_XZ - radius - 0.35).max(min_r + 0.5);
+    (min_r, max_r)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -63,6 +194,10 @@ pub enum CharacterBehavior {
 #[derive(Clone, Copy, Debug)]
 pub enum PachulAttackState {
     None,
+    Turning {
+        target_id: u64,
+        aim_duration: f32,
+    },
     Aiming {
         target_id: u64,
         remaining: f32,
@@ -81,14 +216,26 @@ pub struct Character {
     pub kind: CharacterKind,
     pub pos: Vec3,
     pub yaw: f32,
+    /// Elevazione del braccio sinistro di Galatto (`0.0` = braccio lungo il fianco,
+    /// `PI/2` = orizzontale in avanti, `PI/2 + elev` = puntato verso il bersaglio in cielo).
+    pub arm_pitch: f32,
+    /// Angolo di oscillazione delle gambe di Daryl (gamba SX = `+leg_swing`, gamba DX = `-leg_swing`).
+    pub leg_swing: f32,
+    /// Espressione facciale corrente di Galatto (`GALATTO_FACE_*`).
+    pub face_expr: u8,
+    pub face_timer: f32,
+    pub face_duration: f32,
+    pub next_face_cooldown: f32,
     pub behavior: CharacterBehavior,
     pub walk_phase: f32,
     pub shoot_cooldown: f32,
+    pub retarget_cooldown: f32,
     pub attack_state: PachulAttackState,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct PachulShotRequest {
+    pub shooter: CharacterKind,
     pub origin: Vec3,
     pub dir: Vec3,
     pub target_id: u64,
@@ -100,9 +247,20 @@ impl Character {
             kind,
             pos: Vec3::new(pos.x, 0.0, pos.z),
             yaw,
+            arm_pitch: 0.0,
+            leg_swing: 0.0,
+            face_expr: if kind == CharacterKind::Galatto {
+                GALATTO_FACE_CALM_SERIOUS
+            } else {
+                GALATTO_FACE_NEUTRAL
+            },
+            face_timer: 0.0,
+            face_duration: 0.0,
+            next_face_cooldown: 2.2,
             behavior: CharacterBehavior::Idle { remaining: 2.0 },
             walk_phase: 0.0,
             shoot_cooldown,
+            retarget_cooldown: 0.0,
             attack_state: PachulAttackState::None,
         }
     }
@@ -118,9 +276,9 @@ impl Character {
         }
     }
 
-    /// Fattore `[0.0, 1.0]` di accorciamento delle zampette durante il saltino di camminata.
+    /// Fattore `[0.0, 1.0]` di accorciamento delle zampette durante il saltino di camminata (solo Pachul).
     pub fn leg_tuck(&self) -> f32 {
-        if self.kind == CharacterKind::Galatto {
+        if self.kind != CharacterKind::Pachul {
             return 0.0;
         }
         match self.behavior {
@@ -129,6 +287,80 @@ impl Character {
             }
             _ => 0.0,
         }
+    }
+
+    /// Parametro animazione codificato in `yaw_and_pad.y` per lo shader `vs_textured_mesh`:
+    /// - Pachul / Daryl: `leg_tuck()` in `[0.0, 1.0]`
+    /// - Galatto: `2.0 + fase_cingoli` in `[2.0, 3.0)` per simulare il movimento dei cingoli.
+    pub fn shader_anim_param(&self) -> f32 {
+        if self.kind == CharacterKind::Galatto {
+            2.0 + self.walk_phase.rem_euclid(1.0)
+        } else {
+            self.leg_tuck()
+        }
+    }
+
+    /// Valore codificato per `yaw_and_pad.w` di Galatto: `(expr_id * 2.0) + intensity` (`0.0` per gli altri).
+    pub fn galatto_face_code(&self) -> f32 {
+        if self.kind != CharacterKind::Galatto || self.face_expr == GALATTO_FACE_NEUTRAL {
+            return 0.0;
+        }
+        // Espressione di riposo predefinita (n.7 Seriosa) con durata 0 -> sempre piena intensità
+        if self.face_expr == GALATTO_FACE_CALM_SERIOUS && self.face_duration <= 0.0 {
+            return (GALATTO_FACE_CALM_SERIOUS as f32) * 2.0 + 1.0;
+        }
+        let dur = self.face_duration.max(0.05);
+        let elapsed = (dur - self.face_timer).clamp(0.0, dur);
+        let rem = self.face_timer.clamp(0.0, dur);
+        let intensity = if self.face_expr == GALATTO_FACE_BLINK {
+            // Chiusura rapida e riapertura fluida del battito di ciglia
+            let phase = (elapsed / dur).clamp(0.0, 1.0);
+            (phase * std::f32::consts::PI).sin().clamp(0.0, 1.0)
+        } else if self.face_expr == GALATTO_FACE_FOCUSED {
+            (elapsed / 0.16).clamp(0.0, 1.0).min((rem / 0.16).clamp(0.0, 1.0))
+        } else {
+            let ramp = 0.18_f32.min(dur * 0.3);
+            (elapsed / ramp).clamp(0.0, 1.0).min((rem / ramp).clamp(0.0, 1.0))
+        };
+        (self.face_expr as f32) * 2.0 + intensity
+    }
+
+    /// Attiva un'espressione di complicità (occhiolino o sorriso felice) dopo un abbattimento di Galatto.
+    pub fn trigger_galatto_celebration(&mut self, rng: &mut SimpleRng) {
+        if self.kind != CharacterKind::Galatto {
+            return;
+        }
+        let roll = rng.range_f32(0.0, 1.0);
+        let (expr, dur) = if roll < 0.40 {
+            (GALATTO_FACE_WINK_LEFT, 1.75)
+        } else if roll < 0.80 {
+            (GALATTO_FACE_WINK_RIGHT, 1.75)
+        } else {
+            (GALATTO_FACE_HAPPY, 1.95)
+        };
+        self.face_expr = expr;
+        self.face_duration = dur;
+        self.face_timer = dur;
+        self.next_face_cooldown = rng.range_f32(3.0, 5.2);
+    }
+
+    /// Posizione mondo del giunto spalla del braccio sinistro di Galatto (stessa convenzione di `vs_textured_mesh`).
+    pub fn galatto_left_arm_pivot_world(&self, scale: f32) -> Vec3 {
+        self.local_point_world(GALATTO_LEFT_ARM_PIVOT, scale)
+    }
+
+    /// Posizioni mondo dei giunti anca `(sinistra, destra)` delle gambe di Daryl.
+    pub fn daryl_leg_pivots_world(&self, scale: f32) -> (Vec3, Vec3) {
+        (
+            self.local_point_world(DARYL_LEFT_LEG_PIVOT, scale),
+            self.local_point_world(DARYL_RIGHT_LEG_PIVOT, scale),
+        )
+    }
+
+    fn local_point_world(&self, p: Vec3, scale: f32) -> Vec3 {
+        let c = self.yaw.cos();
+        let s = self.yaw.sin();
+        self.pos + Vec3::new(p.x * c - p.z * s, p.y, p.x * s + p.z * c) * scale
     }
 }
 
@@ -140,20 +372,147 @@ pub fn default_characters() -> Vec<Character> {
     ]
 }
 
-fn sample_dome_plane_target(rng: &mut SimpleRng, current: Vec3) -> Vec3 {
-    for _ in 0..8 {
+fn sample_dome_plane_target(
+    rng: &mut SimpleRng,
+    current: Vec3,
+    my_radius: f32,
+    obstacles: &[(Vec3, f32)],
+    away_hint: Option<Vec3>,
+) -> Vec3 {
+    let (min_r_hard, max_r_hard) = character_arena_bounds(my_radius);
+    let min_r = (min_r_hard + 0.45).min(max_r_hard);
+    let max_r = (max_r_hard - 0.45).max(min_r);
+    let r_min_sq = min_r * min_r;
+    let r_max_sq = max_r * max_r;
+    let cur_xz = Vec3::new(current.x, 0.0, current.z);
+    for attempt in 0..24 {
         let angle = rng.range_f32(0.0, std::f32::consts::TAU);
-        let r_min_sq = PACHUL_MIN_RADIUS * PACHUL_MIN_RADIUS;
-        let r_max_sq = PACHUL_MAX_RADIUS * PACHUL_MAX_RADIUS;
         let r = rng.range_f32(r_min_sq, r_max_sq).sqrt();
         let candidate = Vec3::new(angle.cos() * r, 0.0, angle.sin() * r);
-        if candidate.distance(Vec3::new(current.x, 0.0, current.z)) >= 6.0 {
+        let to_cand = candidate - cur_xz;
+        let dist = to_cand.length();
+        if dist < 6.0 {
+            continue;
+        }
+        let dir = to_cand / dist;
+        if let Some(away) = away_hint {
+            // Nei primi tentativi pretendi una direzione chiaramente lontana dall'ostacolo
+            let min_dot = if attempt < 16 { 0.20 } else { -0.05 };
+            if dir.dot(away) < min_dot {
+                continue;
+            }
+        }
+        let clear_of_others = obstacles
+            .iter()
+            .all(|(pos, rad)| candidate.distance(*pos) >= my_radius + *rad + 1.2);
+        if clear_of_others {
+            return candidate;
+        }
+    }
+    // Fallback deterministico nella direzione `away_hint` (se presente), altrimenti punto medio sicuro
+    if let Some(away) = away_hint {
+        let fallback_dir = away.normalize_or_zero();
+        if fallback_dir.length_squared() > 0.5 {
+            let mut candidate = cur_xz + fallback_dir * 8.0;
+            let cr = candidate.length();
+            if cr < min_r && cr > 1e-4 {
+                candidate = candidate * (min_r / cr);
+            } else if cr > max_r {
+                candidate = candidate * (max_r / cr);
+            }
             return candidate;
         }
     }
     let angle = rng.range_f32(0.0, std::f32::consts::TAU);
-    let r = (PACHUL_MIN_RADIUS + PACHUL_MAX_RADIUS) * 0.5;
+    let r = (min_r + max_r) * 0.5;
     Vec3::new(angle.cos() * r, 0.0, angle.sin() * r)
+}
+
+/// Risolve in modo deterministico le compenetrazioni tra personaggi visibili e contro
+/// gli ingombri dell'arena (cupola interna/torretta e parete della cupola esterna).
+fn resolve_character_collisions(characters: &mut [Character], options: &[CharacterOptions; 3]) {
+    let n = characters.len();
+    if n == 0 {
+        return;
+    }
+    let mut visible = [false; MAX_CHARACTER_INSTANCES];
+    let mut radii = [0.65_f32; MAX_CHARACTER_INSTANCES];
+    let mut moving = [false; MAX_CHARACTER_INSTANCES];
+    let count = n.min(MAX_CHARACTER_INSTANCES);
+    for i in 0..count {
+        let opts = options[characters[i].kind.index()];
+        visible[i] = opts.visible;
+        radii[i] = characters[i].kind.footprint_radius() * opts.scale.max(0.1);
+        moving[i] = matches!(characters[i].behavior, CharacterBehavior::Wandering { .. });
+    }
+
+    const CLEARANCE: f32 = 0.12;
+    for _iter in 0..4 {
+        // 1) Separazione a coppie tra personaggi visibili
+        for i in 0..count {
+            if !visible[i] {
+                continue;
+            }
+            for j in (i + 1)..count {
+                if !visible[j] {
+                    continue;
+                }
+                let pi = Vec3::new(characters[i].pos.x, 0.0, characters[i].pos.z);
+                let pj = Vec3::new(characters[j].pos.x, 0.0, characters[j].pos.z);
+                let min_sep = radii[i] + radii[j] + CLEARANCE;
+                let delta = pj - pi;
+                let dist = delta.length();
+                if dist < min_sep {
+                    let normal = if dist > 1e-4 {
+                        delta / dist
+                    } else {
+                        let angle = ((i * 3 + j) as f32) * 2.0943951;
+                        Vec3::new(angle.cos(), 0.0, angle.sin())
+                    };
+                    let overlap = min_sep - dist;
+                    let (wi, wj) = match (moving[i], moving[j]) {
+                        (true, false) => (0.85, 0.15),
+                        (false, true) => (0.15, 0.85),
+                        _ => {
+                            let sum_r = (radii[i] + radii[j]).max(0.01);
+                            (radii[j] / sum_r, radii[i] / sum_r)
+                        }
+                    };
+                    let new_pi = pi - normal * (overlap * wi);
+                    let new_pj = pj + normal * (overlap * wj);
+                    characters[i].pos.x = new_pi.x;
+                    characters[i].pos.z = new_pi.z;
+                    characters[j].pos.x = new_pj.x;
+                    characters[j].pos.z = new_pj.z;
+                }
+            }
+        }
+
+        // 2) Vincolo rigido rispetto a cupola interna (torretta/barriera) e cupola esterna
+        for i in 0..count {
+            if !visible[i] {
+                continue;
+            }
+            let (min_r, max_r) = character_arena_bounds(radii[i]);
+            let p = Vec3::new(characters[i].pos.x, 0.0, characters[i].pos.z);
+            let r = p.length();
+            if r < min_r {
+                let dir = if r > 1e-4 {
+                    p / r
+                } else {
+                    let angle = (i as f32) * 2.0943951;
+                    Vec3::new(angle.cos(), 0.0, angle.sin())
+                };
+                let clamped = dir * min_r;
+                characters[i].pos.x = clamped.x;
+                characters[i].pos.z = clamped.z;
+            } else if r > max_r {
+                let clamped = p * (max_r / r);
+                characters[i].pos.x = clamped.x;
+                characters[i].pos.z = clamped.z;
+            }
+        }
+    }
 }
 
 fn shortest_angle_diff(from: f32, to: f32) -> f32 {
@@ -188,9 +547,135 @@ fn pick_pachul_target<'a>(
 }
 
 fn character_muzzle_origin(ch: &Character, scale: f32) -> Vec3 {
+    if ch.kind == CharacterKind::Galatto {
+        // Emettitore sulla punta del braccio sinistro mobile di Galatto:
+        // a `arm_pitch = 0` la punta è `(0, -L, 0)` sotto il giunto spalla;
+        // dopo pitch attorno a X diventa `(0, -L*cos(p), -L*sin(p))` (stessa formula di `vs_textured_mesh`).
+        let tip_local = GALATTO_LEFT_ARM_PIVOT
+            + Vec3::new(
+                0.0,
+                -GALATTO_LEFT_ARM_TIP_LEN * ch.arm_pitch.cos(),
+                -GALATTO_LEFT_ARM_TIP_LEN * ch.arm_pitch.sin(),
+            );
+        let c = ch.yaw.cos();
+        let s = ch.yaw.sin();
+        return ch.pos
+            + Vec3::new(
+                tip_local.x * c - tip_local.z * s,
+                tip_local.y,
+                tip_local.x * s + tip_local.z * c,
+            ) * scale;
+    }
     let (y_up, z_fwd) = ch.kind.muzzle_offset();
     let forward = Vec3::new(ch.yaw.sin(), 0.0, -ch.yaw.cos());
     ch.pos + Vec3::Y * (y_up * scale) + forward * (z_fwd * scale)
+}
+
+const GALATTO_ARM_RAISE_SPEED: f32 = 3.8; // rad/s: sollevamento fluido del braccio-cannone
+const GALATTO_ARM_LOWER_SPEED: f32 = 2.6; // rad/s: ritorno fluido lungo il fianco
+
+/// Ruota fluidamente il braccio sinistro di Galatto verso l'elevazione del bersaglio e restituisce
+/// l'errore angolare residuo (in radianti). Per gli altri personaggi restituisce sempre `0.0`.
+fn aim_galatto_arm_toward(ch: &mut Character, target_pos: Vec3, scale: f32, dt: f32) -> f32 {
+    if ch.kind != CharacterKind::Galatto {
+        return 0.0;
+    }
+    let pivot = ch.galatto_left_arm_pivot_world(scale);
+    let to_target = target_pos - pivot;
+    let horiz_dist = Vec3::new(to_target.x, 0.0, to_target.z).length();
+    let elev = to_target.y.atan2(horiz_dist.max(0.05));
+    let desired_pitch = (std::f32::consts::FRAC_PI_2 + elev).clamp(0.0, 2.95);
+    let diff = desired_pitch - ch.arm_pitch;
+    let max_step = GALATTO_ARM_RAISE_SPEED * dt;
+    let delta = diff.clamp(-max_step, max_step);
+    ch.arm_pitch += delta;
+    (diff - delta).abs()
+}
+
+/// Riporta fluidamente il braccio sinistro di Galatto in posizione di riposo (`arm_pitch = 0.0`).
+fn lower_galatto_arm(ch: &mut Character, dt: f32) {
+    if ch.kind != CharacterKind::Galatto || ch.arm_pitch <= 0.0 {
+        return;
+    }
+    ch.arm_pitch = (ch.arm_pitch - GALATTO_ARM_LOWER_SPEED * dt).max(0.0);
+}
+
+/// Aggiorna le espressioni facciali di Galatto:
+/// - `expression_mode == 0`: automatiche (concentrato in mira, battito di ciglia, occhiolino, ecc.)
+/// - `expression_mode >= 1`: mantiene fissa l'espressione selezionata dall'utente.
+fn update_galatto_expression(ch: &mut Character, expression_mode: u8, dt: f32, rng: &mut SimpleRng) {
+    if ch.kind != CharacterKind::Galatto {
+        return;
+    }
+    if expression_mode > 0 {
+        let fixed_expr = match expression_mode {
+            1 => GALATTO_FACE_NEUTRAL,
+            2 => GALATTO_FACE_WINK_LEFT,
+            3 => GALATTO_FACE_WINK_RIGHT,
+            4 => GALATTO_FACE_FOCUSED,
+            5 => GALATTO_FACE_SURPRISED,
+            6 => GALATTO_FACE_HAPPY,
+            7 => GALATTO_FACE_CALM_SERIOUS,
+            8 => GALATTO_FACE_BLINK,
+            _ => GALATTO_FACE_NEUTRAL,
+        };
+        ch.face_expr = fixed_expr;
+        ch.face_duration = 1.0;
+        // 0.5 -> intensità piena (1.0) per tutte le espressioni, compreso Blink (sin(PI*0.5) = 1.0)
+        ch.face_timer = 0.5;
+        return;
+    }
+    let is_attacking = !matches!(ch.attack_state, PachulAttackState::None);
+    if is_attacking {
+        if ch.face_expr != GALATTO_FACE_FOCUSED {
+            ch.face_expr = GALATTO_FACE_FOCUSED;
+            ch.face_duration = 1.0;
+            ch.face_timer = 0.84;
+        } else {
+            // Mantieni l'espressione concentrata attiva per tutta la durata della mira/raffica
+            ch.face_timer = (ch.face_timer - dt).max(0.35);
+            let elapsed = ch.face_duration - ch.face_timer;
+            if elapsed < 0.16 {
+                ch.face_timer = (ch.face_timer - dt).max(0.35);
+            }
+        }
+        return;
+    }
+
+    // In modalità Auto, lo stato di riposo predefinito di Galatto è l'espressione n.7 (Seriosa)
+    let is_resting_default =
+        ch.face_expr == GALATTO_FACE_CALM_SERIOUS && ch.face_duration <= 0.0;
+    if !is_resting_default {
+        ch.face_timer -= dt;
+        if ch.face_timer <= 0.0 {
+            ch.face_expr = GALATTO_FACE_CALM_SERIOUS;
+            ch.face_timer = 0.0;
+            ch.face_duration = 0.0;
+            ch.next_face_cooldown = rng.range_f32(2.0, 4.6);
+        }
+        return;
+    }
+
+    ch.next_face_cooldown -= dt;
+    if ch.next_face_cooldown <= 0.0 {
+        let roll = rng.range_f32(0.0, 1.0);
+        let (expr, dur) = if roll < 0.30 {
+            (GALATTO_FACE_BLINK, 0.24)
+        } else if roll < 0.44 {
+            (GALATTO_FACE_WINK_LEFT, rng.range_f32(1.45, 1.95))
+        } else if roll < 0.58 {
+            (GALATTO_FACE_WINK_RIGHT, rng.range_f32(1.45, 1.95))
+        } else if roll < 0.74 {
+            (GALATTO_FACE_NEUTRAL, rng.range_f32(1.70, 2.50))
+        } else if roll < 0.88 {
+            (GALATTO_FACE_HAPPY, rng.range_f32(1.50, 2.05))
+        } else {
+            (GALATTO_FACE_SURPRISED, rng.range_f32(1.30, 1.75))
+        };
+        ch.face_expr = expr;
+        ch.face_duration = dur;
+        ch.face_timer = dur;
+    }
 }
 
 fn pachul_lead_dir(origin: Vec3, target: &Enemy) -> Vec3 {
@@ -200,58 +685,121 @@ fn pachul_lead_dir(origin: Vec3, target: &Enemy) -> Vec3 {
     (predicted - origin).normalize_or_zero()
 }
 
-fn face_target_xz(ch: &mut Character, target_pos: Vec3) {
+const AIM_TURN_SPEED: f32 = 4.2; // rad/s (~240°/s): rotazione fluida, mai di scatto
+const AIM_ALIGN_TOLERANCE: f32 = 0.22; // rad (~12.6°): soglia di allineamento per attivare il puntamento
+
+/// Ruota fluidamente il personaggio verso `target_pos` sul piano XZ e restituisce
+/// l'errore angolare residuo (in radianti).
+fn turn_toward_target_xz(ch: &mut Character, target_pos: Vec3, dt: f32) -> f32 {
     let horiz = Vec3::new(target_pos.x - ch.pos.x, 0.0, target_pos.z - ch.pos.z);
-    if horiz.length_squared() > 1e-4 {
-        ch.yaw = horiz.x.atan2(-horiz.z);
+    if horiz.length_squared() <= 1e-4 {
+        return 0.0;
     }
+    let desired_yaw = horiz.x.atan2(-horiz.z);
+    let diff = shortest_angle_diff(ch.yaw, desired_yaw);
+    let max_turn = AIM_TURN_SPEED * dt;
+    let delta = diff.clamp(-max_turn, max_turn);
+    ch.yaw += delta;
+    if ch.kind == CharacterKind::Galatto && delta.abs() > 1e-5 {
+        // Durante la rotazione sul posto, muove i cingoli in proporzione all'arco percorso
+        const GALATTO_TREAD_CYCLE_DIST: f32 = 1.05;
+        const GALATTO_TRACK_HALF_GAUGE: f32 = 0.42;
+        let arc_local = delta.abs() * GALATTO_TRACK_HALF_GAUGE;
+        ch.walk_phase = (ch.walk_phase + arc_local / GALATTO_TREAD_CYCLE_DIST).rem_euclid(1.0);
+    }
+    (diff - delta).abs()
 }
 
 pub fn update_characters(
     characters: &mut [Character],
-    enabled_kinds: [bool; 3],
+    options: &[CharacterOptions; 3],
     dt: f32,
-    scale: f32,
     enemies: &[Enemy],
-    can_shoot: bool,
-    prefer_heavies: bool,
-    shot_interval_s: f32,
     rng: &mut SimpleRng,
 ) -> Vec<PachulShotRequest> {
     let dt = dt.clamp(0.0, 0.1);
-    let scale = scale.max(0.1);
-    let shot_interval_s = shot_interval_s.clamp(1.5, 30.0);
     let mut shots = Vec::new();
 
-    for ch in characters {
-        if !enabled_kinds[ch.kind.index()] {
+    // Snapshot posizioni/ingombri dei personaggi visibili per evitamento fluido durante la marcia
+    let mut snapshot: Vec<(Vec3, f32, bool)> = Vec::with_capacity(characters.len());
+    for ch in characters.iter() {
+        let opts = options[ch.kind.index()];
+        let rad = ch.kind.footprint_radius() * opts.scale.max(0.1);
+        snapshot.push((Vec3::new(ch.pos.x, 0.0, ch.pos.z), rad, opts.visible));
+    }
+
+    for (ch_idx, ch) in characters.iter_mut().enumerate() {
+        let opts = options[ch.kind.index()];
+        let scale = opts.scale.max(0.1);
+        let my_radius = ch.kind.footprint_radius() * scale;
+        let (min_r, max_r) = character_arena_bounds(my_radius);
+        let shot_interval_s = opts.shot_interval_s.clamp(1.5, 30.0);
+        if !opts.visible {
             ch.attack_state = PachulAttackState::None;
             continue;
         }
-        if !can_shoot {
+        if !opts.can_shoot {
             ch.attack_state = PachulAttackState::None;
+            lower_galatto_arm(ch, dt);
         } else {
             match ch.attack_state {
                 PachulAttackState::None => {
+                    lower_galatto_arm(ch, dt);
                     ch.shoot_cooldown -= dt;
                     if ch.shoot_cooldown <= 0.0 {
-                        if let Some(target) = pick_pachul_target(enemies, prefer_heavies, rng) {
+                        if let Some(target) = pick_pachul_target(enemies, opts.prefer_heavies, rng) {
                             ch.pos.y = 0.0;
-                            face_target_xz(ch, target.pos);
+                            let yaw_err = turn_toward_target_xz(ch, target.pos, dt);
+                            let arm_err = aim_galatto_arm_toward(ch, target.pos, scale, dt);
                             let aim_duration = rng.range_f32(0.92, 1.12);
                             ch.behavior = CharacterBehavior::Idle {
-                                remaining: aim_duration + 0.45,
+                                remaining: aim_duration + 0.65,
                             };
-                            ch.attack_state = PachulAttackState::Aiming {
-                                target_id: target.id,
-                                remaining: aim_duration,
-                                beam_origin: character_muzzle_origin(ch, scale),
-                                beam_end: target.pos,
-                            };
+                            if yaw_err <= AIM_ALIGN_TOLERANCE && arm_err <= AIM_ALIGN_TOLERANCE {
+                                ch.attack_state = PachulAttackState::Aiming {
+                                    target_id: target.id,
+                                    remaining: aim_duration,
+                                    beam_origin: character_muzzle_origin(ch, scale),
+                                    beam_end: target.pos,
+                                };
+                            } else {
+                                ch.attack_state = PachulAttackState::Turning {
+                                    target_id: target.id,
+                                    aim_duration,
+                                };
+                            }
                         } else {
                             // Nessun bersaglio adatto al momento: riprova più tardi
                             ch.shoot_cooldown = rng.range_f32(1.2, 2.8);
                         }
+                    }
+                }
+                PachulAttackState::Turning {
+                    target_id,
+                    aim_duration,
+                } => {
+                    if let Some(target) = enemies
+                        .iter()
+                        .find(|e| e.id == target_id && e.is_inside_dome())
+                    {
+                        ch.pos.y = 0.0;
+                        let yaw_err = turn_toward_target_xz(ch, target.pos, dt);
+                        let arm_err = aim_galatto_arm_toward(ch, target.pos, scale, dt);
+                        ch.behavior = CharacterBehavior::Idle {
+                            remaining: aim_duration + 0.55,
+                        };
+                        if yaw_err <= AIM_ALIGN_TOLERANCE && arm_err <= AIM_ALIGN_TOLERANCE {
+                            ch.attack_state = PachulAttackState::Aiming {
+                                target_id,
+                                remaining: aim_duration,
+                                beam_origin: character_muzzle_origin(ch, scale),
+                                beam_end: target.pos,
+                            };
+                        }
+                    } else {
+                        // Bersaglio perso mentre si stava girando: annulla lo sparo
+                        ch.attack_state = PachulAttackState::None;
+                        ch.shoot_cooldown = rng.range_f32(1.5, 3.0);
                     }
                 }
                 PachulAttackState::Aiming {
@@ -264,7 +812,8 @@ pub fn update_characters(
                         .find(|e| e.id == target_id && e.is_inside_dome())
                     {
                         ch.pos.y = 0.0;
-                        face_target_xz(ch, target.pos);
+                        let _ = turn_toward_target_xz(ch, target.pos, dt);
+                        let _ = aim_galatto_arm_toward(ch, target.pos, scale, dt);
                         let origin = character_muzzle_origin(ch, scale);
                         let next_rem = remaining - dt;
                         if next_rem <= 0.0 {
@@ -272,6 +821,7 @@ pub fn update_characters(
                             if dir.length_squared() > 0.5 {
                                 // Primo dei 2 colpi subito al termine del puntamento rosso
                                 shots.push(PachulShotRequest {
+                                    shooter: ch.kind,
                                     origin,
                                     dir,
                                     target_id,
@@ -313,13 +863,15 @@ pub fn update_characters(
                         .find(|e| e.id == target_id && e.is_inside_dome())
                     {
                         ch.pos.y = 0.0;
-                        face_target_xz(ch, target.pos);
+                        let _ = turn_toward_target_xz(ch, target.pos, dt);
+                        let _ = aim_galatto_arm_toward(ch, target.pos, scale, dt);
                         let next_delay = shot_delay - dt;
                         if next_delay <= 0.0 {
                             let origin = character_muzzle_origin(ch, scale);
                             let dir = pachul_lead_dir(origin, target);
                             if dir.length_squared() > 0.5 {
                                 shots.push(PachulShotRequest {
+                                    shooter: ch.kind,
                                     origin,
                                     dir,
                                     target_id,
@@ -353,21 +905,36 @@ pub fn update_characters(
                 }
             }
         }
+        ch.retarget_cooldown = (ch.retarget_cooldown - dt).max(0.0);
+        update_galatto_expression(ch, opts.expression_mode, dt, rng);
         match ch.behavior {
             CharacterBehavior::Idle { ref mut remaining } => {
                 *remaining -= dt;
                 // Piedi poggiati sul piano quando è fermo
                 ch.pos.y = 0.0;
+                if ch.kind == CharacterKind::Daryl {
+                    ch.leg_swing *= 1.0 - (dt * 10.0).min(1.0);
+                    if ch.leg_swing.abs() < 1e-3 {
+                        ch.leg_swing = 0.0;
+                    }
+                }
                 if *remaining <= 0.0 {
-                    let target = sample_dome_plane_target(rng, ch.pos);
+                    let other_obstacles: Vec<(Vec3, f32)> = snapshot
+                        .iter()
+                        .enumerate()
+                        .filter(|(idx, (_, _, vis))| *idx != ch_idx && *vis)
+                        .map(|(_, (pos, rad, _))| (*pos, *rad))
+                        .collect();
+                    let target =
+                        sample_dome_plane_target(rng, ch.pos, my_radius, &other_obstacles, None);
                     let speed = rng.range_f32(1.8, 3.2);
                     ch.behavior = CharacterBehavior::Wandering { target, speed };
                 }
             }
-            CharacterBehavior::Wandering { target, speed } => {
+            CharacterBehavior::Wandering { mut target, speed } => {
                 let pos_xz = Vec3::new(ch.pos.x, 0.0, ch.pos.z);
-                let to_target = target - pos_xz;
-                let dist = to_target.length();
+                let mut to_target = target - pos_xz;
+                let mut dist = to_target.length();
                 if dist <= 0.35 {
                     ch.pos.x = target.x;
                     ch.pos.z = target.z;
@@ -378,43 +945,194 @@ pub fn update_characters(
                     continue;
                 }
 
-                let mut dir = to_target / dist;
+                let desired_dir = to_target / dist;
 
-                // Evita di attraversare il centro (torretta / cupola interna)
+                // Rileva se un ostacolo blocca la rotta attuale: in tal caso non insiste in quella
+                // direzione, ma sceglie una nuova destinazione libera e si gira gradualmente.
+                let mut blocked_away: Option<Vec3> = None;
                 let r_center = pos_xz.length();
-                if r_center < PACHUL_MIN_RADIUS && r_center > 0.001 {
-                    let away = pos_xz / r_center;
-                    let push = ((PACHUL_MIN_RADIUS - r_center) / 2.0).clamp(0.0, 1.0);
-                    dir = (dir + away * (1.2 * push)).normalize_or_zero();
-                    if dir.length_squared() < 1e-4 {
-                        dir = away;
+                if r_center > 1e-4 {
+                    let outward = pos_xz / r_center;
+                    if r_center < min_r + 1.15 && (-outward).dot(desired_dir) > 0.20 {
+                        blocked_away = Some(outward);
+                    } else if r_center > max_r - 0.85 && outward.dot(desired_dir) > 0.25 {
+                        blocked_away = Some(-outward);
+                    }
+                }
+                if blocked_away.is_none() {
+                    for (j, &(other_pos, other_rad, other_vis)) in snapshot.iter().enumerate() {
+                        if j == ch_idx || !other_vis {
+                            continue;
+                        }
+                        let to_other = other_pos - pos_xz;
+                        let d = to_other.length();
+                        let block_dist = my_radius + other_rad + 1.05;
+                        if d < block_dist {
+                            let away = if d > 1e-4 {
+                                -to_other / d
+                            } else {
+                                let angle = ((ch_idx * 3 + j) as f32) * 2.0943951;
+                                Vec3::new(angle.cos(), 0.0, angle.sin())
+                            };
+                            let heading_into_other = d < my_radius + other_rad + 0.35
+                                || (-away).dot(desired_dir) > 0.25;
+                            if heading_into_other {
+                                blocked_away = Some(away);
+                                break;
+                            }
+                        }
                     }
                 }
 
-                let step = (speed * dt).min(dist);
-                let mut next_xz = pos_xz + dir * step;
-
-                // Mantieni comunque dentro la cupola esterna
-                let next_r = next_xz.length();
-                if next_r > PACHUL_MAX_RADIUS {
-                    next_xz = next_xz * (PACHUL_MAX_RADIUS / next_r);
+                if let Some(away) = blocked_away {
+                    if ch.retarget_cooldown <= 0.0 {
+                        let other_obstacles: Vec<(Vec3, f32)> = snapshot
+                            .iter()
+                            .enumerate()
+                            .filter(|(idx, (_, _, vis))| *idx != ch_idx && *vis)
+                            .map(|(_, (pos, rad, _))| (*pos, *rad))
+                            .collect();
+                        target = sample_dome_plane_target(
+                            rng,
+                            ch.pos,
+                            my_radius,
+                            &other_obstacles,
+                            Some(away),
+                        );
+                        ch.behavior = CharacterBehavior::Wandering { target, speed };
+                        ch.retarget_cooldown = 0.85;
+                        to_target = target - pos_xz;
+                        dist = to_target.length();
+                        if dist <= 0.35 {
+                            ch.pos.y = 0.0;
+                            continue;
+                        }
+                    }
                 }
 
+                let desired_dir = to_target / dist;
+                let mut dir = desired_dir;
+
+                // Leggero scorrimento tangenziale di sicurezza vicino al centro o ad altri personaggi
+                let center_avoid_r = min_r + 1.8;
+                if r_center < center_avoid_r && r_center > 0.001 {
+                    let away = pos_xz / r_center;
+                    let push = ((center_avoid_r - r_center) / 1.8).clamp(0.0, 1.0);
+                    let tang_l = Vec3::new(-away.z, 0.0, away.x);
+                    let tang = if tang_l.dot(desired_dir) >= 0.0 {
+                        tang_l
+                    } else {
+                        -tang_l
+                    };
+                    dir = (dir + away * (1.1 * push) + tang * (0.65 * push)).normalize_or_zero();
+                    if dir.length_squared() < 1e-4 {
+                        dir = tang;
+                    }
+                }
+                for (j, &(other_pos, other_rad, other_vis)) in snapshot.iter().enumerate() {
+                    if j == ch_idx || !other_vis {
+                        continue;
+                    }
+                    let min_sep = my_radius + other_rad + 0.25;
+                    let avoid_dist = min_sep + 1.6;
+                    let from_other = pos_xz - other_pos;
+                    let d = from_other.length();
+                    if d < avoid_dist {
+                        let away = if d > 1e-4 {
+                            from_other / d
+                        } else {
+                            let angle = ((ch_idx * 3 + j) as f32) * 2.0943951;
+                            Vec3::new(angle.cos(), 0.0, angle.sin())
+                        };
+                        let push = ((avoid_dist - d) / (avoid_dist - min_sep + 0.4)).clamp(0.0, 1.2);
+                        let tang_r = Vec3::new(-away.z, 0.0, away.x);
+                        let tang = if tang_r.dot(desired_dir) >= -0.15 {
+                            tang_r
+                        } else {
+                            -tang_r
+                        };
+                        dir = (dir + away * (1.1 * push) + tang * (0.75 * push)).normalize_or_zero();
+                        if dir.length_squared() < 1e-4 {
+                            dir = away;
+                        }
+                    }
+                }
+
+                // Rotazione graduale verso la direzione scelta (-Z forward)
+                let desired_yaw = dir.x.atan2(-dir.z);
+                let diff = shortest_angle_diff(ch.yaw, desired_yaw);
+                let max_turn = 4.2 * dt;
+                let delta_yaw = diff.clamp(-max_turn, max_turn);
+                ch.yaw += delta_yaw;
+
+                // Avanza nella direzione in cui il personaggio è effettivamente rivolto:
+                // se deve cambiare direzione in modo marcato, prima si gira sul posto poi riparte.
+                let forward = Vec3::new(ch.yaw.sin(), 0.0, -ch.yaw.cos());
+                let rem_angle = (diff - delta_yaw).abs();
+                let align = rem_angle.cos().clamp(0.0, 1.0);
+                let move_factor = if align < 0.35 {
+                    0.0
+                } else {
+                    (align - 0.35) / 0.65
+                };
+
+                let step = (speed * move_factor * dt).min(dist);
+                let mut next_xz = pos_xz + forward * step;
+
+                // Mantieni comunque tra cupola interna ed esterna tenendo conto dell'ingombro
+                let next_r = next_xz.length();
+                if next_r < min_r && next_r > 1e-4 {
+                    next_xz = next_xz * (min_r / next_r);
+                } else if next_r > max_r {
+                    next_xz = next_xz * (max_r / next_r);
+                }
+
+                let moved = (next_xz - pos_xz).length();
                 ch.pos.x = next_xz.x;
                 ch.pos.z = next_xz.z;
 
-                // Leggero rimbalzo di camminata proporzionato alla scala
-                ch.walk_phase = (ch.walk_phase + dt * speed * 4.5) % std::f32::consts::TAU;
-                ch.pos.y = 0.04 * scale * ch.walk_phase.sin().abs();
-
-                // Rotazione fluida verso la direzione di marcia (-Z forward)
-                let desired_yaw = dir.x.atan2(-dir.z);
-                let diff = shortest_angle_diff(ch.yaw, desired_yaw);
-                let max_turn = 5.5 * dt;
-                ch.yaw += diff.clamp(-max_turn, max_turn);
+                if ch.kind == CharacterKind::Galatto {
+                    // Galatto si muove su cingoli: resta sempre aderente al suolo senza saltellare
+                    // e avanza la fase dei cingoli restando ben sotto la soglia di aliasing temporale
+                    // (evita l'effetto ottico di rotazione all'indietro a 30-60 FPS).
+                    const GALATTO_TREAD_CYCLE_DIST: f32 = 1.05;
+                    const GALATTO_TRACK_HALF_GAUGE: f32 = 0.42;
+                    let tread_arc =
+                        moved / scale.max(0.8) + delta_yaw.abs() * GALATTO_TRACK_HALF_GAUGE;
+                    ch.walk_phase =
+                        (ch.walk_phase + tread_arc / GALATTO_TREAD_CYCLE_DIST).rem_euclid(1.0);
+                    ch.pos.y = 0.0;
+                } else if ch.kind == CharacterKind::Daryl {
+                    // Daryl cammina oscillando le gambe avanti/indietro senza saltellare
+                    const DARYL_LEG_SWING_MAX: f32 = 0.50; // ~28.6° avanti e indietro
+                    let stride_input = moved / scale + delta_yaw.abs() * 0.16;
+                    if stride_input > 1e-4 {
+                        ch.walk_phase =
+                            (ch.walk_phase + stride_input * 5.2).rem_euclid(std::f32::consts::TAU);
+                        let target_swing = DARYL_LEG_SWING_MAX * ch.walk_phase.sin();
+                        let blend = (dt * 14.0).min(1.0);
+                        ch.leg_swing += (target_swing - ch.leg_swing) * blend;
+                    } else {
+                        ch.leg_swing *= 1.0 - (dt * 10.0).min(1.0);
+                        if ch.leg_swing.abs() < 1e-3 {
+                            ch.leg_swing = 0.0;
+                        }
+                    }
+                    ch.pos.y = 0.0;
+                } else if moved > 1e-4 {
+                    // Pachul: leggero rimbalzo di camminata proporzionato alla scala (solo mentre avanza)
+                    ch.walk_phase = (ch.walk_phase + dt * speed * move_factor * 4.5)
+                        % std::f32::consts::TAU;
+                    ch.pos.y = 0.04 * scale * ch.walk_phase.sin().abs();
+                } else {
+                    ch.pos.y = 0.0;
+                }
             }
         }
     }
+
+    // Risoluzione rigida delle collisioni residue (personaggio-personaggio e arena)
+    resolve_character_collisions(characters, options);
 
     shots
 }
@@ -427,12 +1145,17 @@ mod tests {
     fn pachul_wanders_within_dome_plane() {
         let mut chars = default_characters();
         let mut rng = SimpleRng::from_time();
+        let mut opts = [CharacterOptions::default(); 3];
+        for o in &mut opts {
+            o.can_shoot = false;
+        }
         for _ in 0..600 {
-            update_characters(&mut chars, [true; 3], 0.04, 1.0, &[], false, true, 7.0, &mut rng);
+            update_characters(&mut chars, &opts, 0.04, &[], &mut rng);
             for ch in &chars {
                 let p = &ch.pos;
                 let r = Vec3::new(p.x, 0.0, p.z).length();
-                assert!(r <= PACHUL_MAX_RADIUS + 1e-3, "{} fuori cupola: {r}", ch.kind.label());
+                let (_, max_r) = character_arena_bounds(ch.kind.footprint_radius());
+                assert!(r <= max_r + 1e-3, "{} fuori cupola: {r}", ch.kind.label());
                 assert!(p.y >= 0.0, "{} sotto il piano: {}", ch.kind.label(), p.y);
             }
         }
@@ -453,9 +1176,10 @@ mod tests {
         let enemies = vec![striker, heavy];
         let mut chars = vec![default_characters().into_iter().next().unwrap()];
         chars[0].shoot_cooldown = 0.01;
+        let opts = [CharacterOptions::default(); 3];
 
         // 1) Inizia il puntamento laser rosso (nessun colpo immediato)
-        let s0 = update_characters(&mut chars, [true; 3], 0.04, 1.0, &enemies, true, true, 7.0, &mut rng);
+        let s0 = update_characters(&mut chars, &opts, 0.04, &enemies, &mut rng);
         assert!(s0.is_empty(), "Prima deve puntare con il laser rosso ~1s");
         assert!(
             chars[0].aim_laser_segment().is_some(),
@@ -465,12 +1189,14 @@ mod tests {
         // 2) Simula ~1.6 s: deve sparare esattamente 2 colpi verso la Corazzata (id = 2)
         let mut total_shots = Vec::new();
         for _ in 0..40 {
-            let s = update_characters(&mut chars, [true; 3], 0.04, 1.0, &enemies, true, true, 7.0, &mut rng);
+            let s = update_characters(&mut chars, &opts, 0.04, &enemies, &mut rng);
             total_shots.extend(s);
         }
         assert_eq!(total_shots.len(), 2, "Pachul deve sparare 2 colpi");
         assert!(
-            total_shots.iter().all(|s| s.target_id == 2),
+            total_shots
+                .iter()
+                .all(|s| s.target_id == 2 && s.shooter == CharacterKind::Pachul),
             "Pachul deve scegliere la Corazzata"
         );
         assert!(
@@ -489,13 +1215,17 @@ mod tests {
 
         let mut chars = vec![default_characters().into_iter().next().unwrap()];
         chars[0].shoot_cooldown = 0.01;
+        let opts = [CharacterOptions::default(); 3];
 
-        // Avvia il puntamento
-        let _ = update_characters(&mut chars, [true; 3], 0.04, 1.0, &[heavy], true, true, 7.0, &mut rng);
+        // Avvia il puntamento (con breve rotazione fluida verso il bersaglio)
+        let enemies = [heavy];
+        for _ in 0..4 {
+            let _ = update_characters(&mut chars, &opts, 0.04, &enemies, &mut rng);
+        }
         assert!(chars[0].aim_laser_segment().is_some());
 
         // Bersaglio perso prima del termine del secondo di puntamento
-        let shots = update_characters(&mut chars, [true; 3], 0.04, 1.0, &[], true, true, 7.0, &mut rng);
+        let shots = update_characters(&mut chars, &opts, 0.04, &[], &mut rng);
         assert!(shots.is_empty(), "Se perde il bersaglio non deve sparare");
         assert!(chars[0].aim_laser_segment().is_none());
     }
@@ -514,22 +1244,422 @@ mod tests {
             ch.shoot_cooldown = 0.01;
         }
 
-        // Disabilita Pachul, abilita solo Daryl e Galatto
-        let _ = update_characters(
-            &mut chars,
-            [false, true, true],
-            0.04,
-            1.0,
-            &[heavy],
-            true,
-            true,
-            7.0,
-            &mut rng,
-        );
+        // Disabilita Pachul, abilita solo Daryl e Galatto con scale diverse; lascia il tempo di girarsi fluidamente
+        let mut opts = [CharacterOptions::default(); 3];
+        opts[0].visible = false;
+        opts[1].scale = 1.0;
+        opts[2].scale = 2.0;
+        let enemies = [heavy];
+        for _ in 0..20 {
+            let _ = update_characters(&mut chars, &opts, 0.04, &enemies, &mut rng);
+        }
         assert!(chars[0].aim_laser_segment().is_none(), "Pachul disabilitato non deve puntare");
         let (daryl_orig, _) = chars[1].aim_laser_segment().expect("Daryl deve puntare");
         let (galatto_orig, _) = chars[2].aim_laser_segment().expect("Galatto deve puntare");
         assert!((daryl_orig.y - 1.24).abs() < 1e-3);
-        assert!((galatto_orig.y - 1.81).abs() < 1e-3);
+        // Galatto spara dalla punta del braccio sinistro sollevato (non più dal centro occhi a 1.81)
+        assert!(chars[2].arm_pitch > std::f32::consts::FRAC_PI_2);
+        let pivot = chars[2].galatto_left_arm_pivot_world(2.0);
+        let arm_len_world = GALATTO_LEFT_ARM_TIP_LEN * 2.0;
+        assert!(
+            (galatto_orig.distance(pivot) - arm_len_world).abs() < 1e-3,
+            "L'origine laser di Galatto deve coincidere con la punta del braccio sinistro"
+        );
+    }
+
+    #[test]
+    fn galatto_left_arm_splits_raises_emits_laser_and_lowers() {
+        use crate::mesh_asset::{load_galatto_asset, load_galatto_split_assets};
+        use crate::state::spawn_enemy_on_dome;
+
+        // 1) Lo scorporamento conserva il 100% dei triangoli senza perderne nessuno
+        let full = load_galatto_asset();
+        let (body, arm) = load_galatto_split_assets();
+        assert_eq!(
+            body.indices.len() + arm.indices.len(),
+            full.indices.len(),
+            "Corpo + braccio sinistro devono sommare esattamente tutti i triangoli di Galatto"
+        );
+        assert_eq!(
+            arm.indices.len() / 3,
+            124,
+            "Il braccio sinistro anatomico di Galatto deve avere esattamente 124 triangoli"
+        );
+
+        // 2) Il braccio parte a riposo (0), si solleva per mirare, emette dalla punta e torna giù
+        let mut rng = SimpleRng::from_time();
+        let mut heavy = spawn_enemy_on_dome(&mut rng, Vec3::ZERO, 77);
+        heavy.kind = EnemyKind::Heavy;
+        heavy.pos = Vec3::new(0.0, 14.0, -18.0);
+        let enemies = [heavy];
+
+        let mut chars = vec![Character::new(
+            CharacterKind::Galatto,
+            Vec3::new(0.0, 0.0, 12.0),
+            0.0,
+            0.01,
+        )];
+        let opts = [CharacterOptions::default(); 3];
+        assert_eq!(chars[0].arm_pitch, 0.0);
+
+        // Sollevamento fluido + puntamento
+        let mut saw_aim = false;
+        for _ in 0..25 {
+            let _ = update_characters(&mut chars, &opts, 0.04, &enemies, &mut rng);
+            if let Some((orig, _)) = chars[0].aim_laser_segment() {
+                saw_aim = true;
+                let pivot = chars[0].galatto_left_arm_pivot_world(1.0);
+                assert!((orig.distance(pivot) - GALATTO_LEFT_ARM_TIP_LEN).abs() < 1e-3);
+                // Deve essere spostato sul lato sinistro (-X) rispetto al centro occhi (x=0)
+                assert!(orig.x < -0.45, "Laser Galatto deve partire dal braccio sinistro, x={}", orig.x);
+                break;
+            }
+        }
+        assert!(saw_aim, "Galatto deve alzare il braccio sinistro e attivare il puntamento");
+
+        // Senza nemici, il braccio torna fluidamente a riposo (arm_pitch == 0.0)
+        for _ in 0..40 {
+            let _ = update_characters(&mut chars, &opts, 0.04, &[], &mut rng);
+        }
+        assert_eq!(chars[0].arm_pitch, 0.0, "Finito lo sparo il braccio deve tornare lungo il fianco");
+    }
+
+    #[test]
+    fn characters_turn_smoothly_without_snapping_when_targeting() {
+        use crate::state::spawn_enemy_on_dome;
+        let mut rng = SimpleRng::from_time();
+        let mut heavy = spawn_enemy_on_dome(&mut rng, Vec3::ZERO, 42);
+        heavy.kind = EnemyKind::Heavy;
+        heavy.pos = Vec3::new(0.0, 10.0, -20.0);
+
+        // Personaggio rivolto esattamente nella direzione opposta (+Z -> yaw = PI)
+        let ch = Character::new(CharacterKind::Galatto, Vec3::new(0.0, 0.0, 15.0), std::f32::consts::PI, 0.01);
+        let initial_yaw = ch.yaw;
+        let initial_phase = ch.walk_phase;
+        let mut chars = vec![ch];
+        let opts = [CharacterOptions::default(); 3];
+
+        let enemies = [heavy];
+        // Al primo frame non deve girarsi di scatto né attivare il laser all'indietro
+        let dt = 0.04;
+        let s0 = update_characters(&mut chars, &opts, dt, &enemies, &mut rng);
+        assert!(s0.is_empty());
+        let step_turn = shortest_angle_diff(initial_yaw, chars[0].yaw).abs();
+        assert!(
+            step_turn <= AIM_TURN_SPEED * dt + 1e-4 && step_turn > 0.05,
+            "Rotazione iniziale non fluida: {step_turn:.4} rad"
+        );
+        assert!(
+            chars[0].aim_laser_segment().is_none(),
+            "Il laser di puntamento non deve accendersi finché il personaggio è ancora voltato di spalle"
+        );
+        assert!(
+            (chars[0].walk_phase - initial_phase).abs() > 1e-4,
+            "Galatto deve far scorrere i cingoli mentre ruota sul posto"
+        );
+
+        // Dopo alcuni frame di rotazione fluida, si allinea e attiva il laser di puntamento
+        let mut aimed = false;
+        for _ in 0..25 {
+            let _ = update_characters(&mut chars, &opts, dt, &enemies, &mut rng);
+            if chars[0].aim_laser_segment().is_some() {
+                aimed = true;
+                break;
+            }
+        }
+        assert!(aimed, "Dopo la rotazione fluida il personaggio deve iniziare il puntamento");
+    }
+
+    #[test]
+    fn galatto_never_hops_and_advances_treads_only_when_moving() {
+        let mut rng = SimpleRng::from_time();
+        let mut galatto = Character::new(CharacterKind::Galatto, Vec3::new(3.0, 0.0, 14.0), 0.0, 10.0);
+        galatto.behavior = CharacterBehavior::Idle { remaining: 1.0 };
+        let initial_param = galatto.shader_anim_param();
+        assert!((2.0..3.0).contains(&initial_param));
+
+        let mut opts = [CharacterOptions::default(); 3];
+        opts[CharacterKind::Galatto.index()].scale = 1.5;
+        opts[CharacterKind::Galatto.index()].can_shoot = false;
+
+        // Da fermo: nessun movimento dei cingoli e y == 0
+        let mut chars = vec![galatto];
+        for _ in 0..10 {
+            update_characters(&mut chars, &opts, 0.04, &[], &mut rng);
+            assert_eq!(chars[0].pos.y, 0.0, "Galatto fermo deve restare a y = 0");
+            assert_eq!(
+                chars[0].shader_anim_param(),
+                initial_param,
+                "Da fermo i cingoli di Galatto non devono avanzare"
+            );
+        }
+
+        // In movimento: y resta sempre 0.0, leg_tuck == 0.0, fase cingoli avanza
+        chars[0].behavior = CharacterBehavior::Wandering {
+            target: Vec3::new(15.0, 0.0, 14.0),
+            speed: 2.5,
+        };
+        let mut prev_phase = chars[0].walk_phase;
+        let mut phase_changed = false;
+        for _ in 0..30 {
+            update_characters(&mut chars, &opts, 0.04, &[], &mut rng);
+            assert_eq!(chars[0].pos.y, 0.0, "Galatto non deve saltellare durante il movimento");
+            assert_eq!(chars[0].leg_tuck(), 0.0);
+            let param = chars[0].shader_anim_param();
+            assert!((2.0..3.0).contains(&param));
+            if (chars[0].walk_phase - prev_phase).abs() > 1e-4 {
+                phase_changed = true;
+            }
+            prev_phase = chars[0].walk_phase;
+        }
+        assert!(phase_changed, "I cingoli di Galatto devono avanzare durante il movimento");
+    }
+
+    #[test]
+    fn characters_never_overlap_head_on_or_when_scaled_up() {
+        let mut rng = SimpleRng::from_time();
+        let mut opts = [CharacterOptions::default(); 3];
+        for o in &mut opts {
+            o.can_shoot = false;
+        }
+        opts[CharacterKind::Pachul.index()].scale = 1.5;
+        opts[CharacterKind::Galatto.index()].scale = 2.0;
+
+        let mut pachul = Character::new(CharacterKind::Pachul, Vec3::new(10.0, 0.0, 12.0), 0.0, 10.0);
+        let mut galatto = Character::new(CharacterKind::Galatto, Vec3::new(18.0, 0.0, 12.0), 0.0, 10.0);
+        // Rotta frontale diretta l'uno verso la posizione dell'altro
+        pachul.behavior = CharacterBehavior::Wandering {
+            target: Vec3::new(18.0, 0.0, 12.0),
+            speed: 3.0,
+        };
+        galatto.behavior = CharacterBehavior::Wandering {
+            target: Vec3::new(10.0, 0.0, 12.0),
+            speed: 3.0,
+        };
+        let mut chars = vec![pachul, galatto];
+        let min_sum = CharacterKind::Pachul.footprint_radius() * 1.5
+            + CharacterKind::Galatto.footprint_radius() * 2.0;
+
+        for _ in 0..200 {
+            update_characters(&mut chars, &opts, 0.04, &[], &mut rng);
+            let d = Vec3::new(chars[0].pos.x, 0.0, chars[0].pos.z)
+                .distance(Vec3::new(chars[1].pos.x, 0.0, chars[1].pos.z));
+            assert!(
+                d >= min_sum - 1e-3,
+                "Compenetrazione tra Pachul e Galatto: distanza={d:.3} < {min_sum:.3}"
+            );
+        }
+
+        // Anche se scalati bruscamente da fermi, vengono separati subito
+        chars[0].behavior = CharacterBehavior::Idle { remaining: 5.0 };
+        chars[1].behavior = CharacterBehavior::Idle { remaining: 5.0 };
+        chars[0].pos = Vec3::new(14.0, 0.0, 12.0);
+        chars[1].pos = Vec3::new(15.0, 0.0, 12.0);
+        opts[CharacterKind::Pachul.index()].scale = 4.0;
+        opts[CharacterKind::Galatto.index()].scale = 4.0;
+        let big_sum = CharacterKind::Pachul.footprint_radius() * 4.0
+            + CharacterKind::Galatto.footprint_radius() * 4.0;
+        update_characters(&mut chars, &opts, 0.04, &[], &mut rng);
+        let d_after = Vec3::new(chars[0].pos.x, 0.0, chars[0].pos.z)
+            .distance(Vec3::new(chars[1].pos.x, 0.0, chars[1].pos.z));
+        assert!(
+            d_after >= big_sum - 1e-3,
+            "Personaggi scalati da fermi non separati: {d_after:.3} < {big_sum:.3}"
+        );
+    }
+
+    #[test]
+    fn characters_respect_inner_barrier_and_outer_dome_with_large_scale() {
+        let mut rng = SimpleRng::from_time();
+        let mut opts = [CharacterOptions::default(); 3];
+        opts[CharacterKind::Galatto.index()].scale = 5.0;
+        opts[CharacterKind::Galatto.index()].can_shoot = false;
+        let r_gal = CharacterKind::Galatto.footprint_radius() * 5.0;
+
+        // Spinto dentro la barriera centrale
+        let mut g_in = Character::new(CharacterKind::Galatto, Vec3::new(2.0, 0.0, 0.0), 0.0, 10.0);
+        g_in.behavior = CharacterBehavior::Wandering {
+            target: Vec3::new(-10.0, 0.0, 0.0),
+            speed: 3.0,
+        };
+        let mut chars = vec![g_in];
+        for _ in 0..40 {
+            update_characters(&mut chars, &opts, 0.04, &[], &mut rng);
+            let r = Vec3::new(chars[0].pos.x, 0.0, chars[0].pos.z).length();
+            assert!(
+                r >= BARRIER_RADIUS + r_gal,
+                "Galatto (5x) ha invaso la cupola interna: r={r:.3} < {:.3}",
+                BARRIER_RADIUS + r_gal
+            );
+        }
+
+        // Spinto oltre la cupola esterna
+        chars[0].pos = Vec3::new(DOME_RADIUS_XZ - 1.0, 0.0, 0.0);
+        chars[0].behavior = CharacterBehavior::Wandering {
+            target: Vec3::new(DOME_RADIUS_XZ + 10.0, 0.0, 0.0),
+            speed: 3.0,
+        };
+        update_characters(&mut chars, &opts, 0.04, &[], &mut rng);
+        let r_out = Vec3::new(chars[0].pos.x, 0.0, chars[0].pos.z).length();
+        assert!(
+            r_out <= DOME_RADIUS_XZ - r_gal,
+            "Galatto (5x) ha sfondato la cupola esterna: r={r_out:.3} > {:.3}",
+            DOME_RADIUS_XZ - r_gal
+        );
+    }
+
+    #[test]
+    fn character_retargets_and_turns_away_when_blocked_by_obstacle() {
+        let mut rng = SimpleRng::from_time();
+        let mut opts = [CharacterOptions::default(); 3];
+        for o in &mut opts {
+            o.can_shoot = false;
+        }
+
+        // Pachul marcia verso +X (yaw = PI/2), ma Daryl fermo gli blocca la strada subito davanti
+        let old_target = Vec3::new(22.0, 0.0, 12.0);
+        let mut pachul = Character::new(
+            CharacterKind::Pachul,
+            Vec3::new(10.0, 0.0, 12.0),
+            std::f32::consts::FRAC_PI_2,
+            10.0,
+        );
+        pachul.behavior = CharacterBehavior::Wandering {
+            target: old_target,
+            speed: 2.5,
+        };
+        let mut daryl = Character::new(CharacterKind::Daryl, Vec3::new(12.0, 0.0, 12.0), 0.0, 10.0);
+        daryl.behavior = CharacterBehavior::Idle { remaining: 20.0 };
+
+        let mut chars = vec![pachul, daryl];
+        let initial_yaw = chars[0].yaw;
+
+        // Al primo frame rileva l'ostacolo davanti: cambia destinazione e inizia a girarsi gradualmente
+        let dt = 0.04;
+        update_characters(&mut chars, &opts, dt, &[], &mut rng);
+        match chars[0].behavior {
+            CharacterBehavior::Wandering { target, .. } => {
+                assert!(
+                    target.distance(old_target) > 1.0,
+                    "Incontrando un ostacolo deve abbandonare la vecchia destinazione"
+                );
+            }
+            _ => panic!("Pachul dovrebbe scegliere una nuova direzione di marcia"),
+        }
+        let first_turn = shortest_angle_diff(initial_yaw, chars[0].yaw).abs();
+        assert!(
+            first_turn <= 4.2 * dt + 1e-4,
+            "La rotazione verso la nuova direzione deve essere graduale: {first_turn:.4}"
+        );
+
+        // Nei frame successivi si allontana da Daryl senza insistere né compenetrarlo
+        for _ in 0..40 {
+            update_characters(&mut chars, &opts, dt, &[], &mut rng);
+        }
+        let d_final = Vec3::new(chars[0].pos.x, 0.0, chars[0].pos.z)
+            .distance(Vec3::new(chars[1].pos.x, 0.0, chars[1].pos.z));
+        assert!(
+            d_final > 2.5,
+            "Pachul deve allontanarsi dall'ostacolo invece di insistere: dist={d_final:.2}"
+        );
+    }
+
+    #[test]
+    fn daryl_legs_split_and_swing_without_hopping() {
+        use crate::mesh_asset::{load_daryl_asset, load_daryl_split_assets};
+
+        let full = load_daryl_asset();
+        let (body, left_leg, right_leg) = load_daryl_split_assets();
+        assert_eq!(
+            body.indices.len() + left_leg.indices.len() + right_leg.indices.len(),
+            full.indices.len(),
+            "Corpo + gamba SX + gamba DX devono sommare tutti i triangoli di Daryl"
+        );
+        assert_eq!(left_leg.indices.len() / 3, 116);
+        assert_eq!(right_leg.indices.len() / 3, 116);
+
+        let mut rng = SimpleRng::from_time();
+        let mut daryl = Character::new(CharacterKind::Daryl, Vec3::new(-12.0, 0.0, -9.0), std::f32::consts::FRAC_PI_2, 10.0);
+        daryl.behavior = CharacterBehavior::Wandering {
+            target: Vec3::new(0.0, 0.0, -9.0),
+            speed: 2.6,
+        };
+        let mut chars = vec![daryl];
+        let mut opts = [CharacterOptions::default(); 3];
+        opts[CharacterKind::Daryl.index()].can_shoot = false;
+
+        let mut saw_pos = false;
+        let mut saw_neg = false;
+        for _ in 0..50 {
+            update_characters(&mut chars, &opts, 0.04, &[], &mut rng);
+            assert_eq!(chars[0].pos.y, 0.0, "Daryl non deve saltellare durante la marcia");
+            assert_eq!(chars[0].leg_tuck(), 0.0);
+            if chars[0].leg_swing > 0.15 {
+                saw_pos = true;
+            }
+            if chars[0].leg_swing < -0.15 {
+                saw_neg = true;
+            }
+        }
+        assert!(
+            saw_pos && saw_neg,
+            "Le gambe di Daryl devono oscillare sia avanti sia indietro"
+        );
+
+        // Da fermo le gambe tornano fluidamente a riposo (0.0)
+        chars[0].behavior = CharacterBehavior::Idle { remaining: 5.0 };
+        for _ in 0..30 {
+            update_characters(&mut chars, &opts, 0.04, &[], &mut rng);
+        }
+        assert_eq!(chars[0].leg_swing, 0.0, "Da fermo le gambe di Daryl devono tornare a riposo");
+    }
+
+    #[test]
+    fn galatto_expressions_cycle_and_celebrate() {
+        use crate::state::spawn_enemy_on_dome;
+        let mut rng = SimpleRng::from_time();
+        let mut galatto = Character::new(CharacterKind::Galatto, Vec3::new(3.0, 0.0, 14.0), 0.0, 10.0);
+        // Default a riposo = n.7 Seriosa (7 * 2 + 1 = 15.0)
+        assert_eq!(galatto.face_expr, GALATTO_FACE_CALM_SERIOUS);
+        assert!((galatto.galatto_face_code() - 15.0).abs() < 1e-4);
+        assert_eq!(CharacterKind::Galatto.expression_label(1), "1: Contenta");
+
+        // 1) Celebrazione (occhiolino o felice)
+        galatto.trigger_galatto_celebration(&mut rng);
+        assert!(matches!(
+            galatto.face_expr,
+            GALATTO_FACE_WINK_LEFT | GALATTO_FACE_WINK_RIGHT | GALATTO_FACE_HAPPY
+        ));
+        let mut chars = vec![galatto];
+        let mut opts = [CharacterOptions::default(); 3];
+        opts[CharacterKind::Galatto.index()].can_shoot = false;
+        update_characters(&mut chars, &opts, 0.25, &[], &mut rng);
+        assert!(
+            chars[0].galatto_face_code() >= 4.0,
+            "Codice espressione celebrazione non attivo: {}",
+            chars[0].galatto_face_code()
+        );
+
+        // 2) Espressione concentrata automatica durante la mira
+        let mut heavy = spawn_enemy_on_dome(&mut rng, Vec3::ZERO, 88);
+        heavy.kind = EnemyKind::Heavy;
+        heavy.pos = Vec3::new(3.0, 12.0, -18.0);
+        let enemies = [heavy];
+        opts[CharacterKind::Galatto.index()].can_shoot = true;
+        chars[0].shoot_cooldown = 0.01;
+        update_characters(&mut chars, &opts, 0.04, &enemies, &mut rng);
+        assert_eq!(chars[0].face_expr, GALATTO_FACE_FOCUSED);
+        assert!(chars[0].galatto_face_code() >= 8.0);
+
+        // 3) Modalità espressione fissa (es. 2 = Occhiolino SX, 7 = Seriosa, 8 = Occhi chiusi)
+        opts[CharacterKind::Galatto.index()].expression_mode = 7;
+        update_characters(&mut chars, &opts, 0.04, &enemies, &mut rng);
+        assert_eq!(chars[0].face_expr, GALATTO_FACE_CALM_SERIOUS);
+        assert!((chars[0].galatto_face_code() - (7.0 * 2.0 + 1.0)).abs() < 1e-4);
+
+        opts[CharacterKind::Galatto.index()].expression_mode = 8;
+        update_characters(&mut chars, &opts, 0.04, &enemies, &mut rng);
+        assert_eq!(chars[0].face_expr, GALATTO_FACE_BLINK);
+        assert!((chars[0].galatto_face_code() - (1.0 * 2.0 + 1.0)).abs() < 1e-4);
     }
 }

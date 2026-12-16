@@ -100,15 +100,38 @@ impl App {
         self.interstellar_road_height = saved.interstellar_road_height.clamp(1.0, 20.0);
         self.interstellar_asteroids_enabled = saved.interstellar_asteroids_enabled;
         self.interstellar_geometric_asteroids = saved.interstellar_geometric_asteroids;
-        self.show_pachul = saved.show_pachul;
-        self.show_daryl = saved.show_daryl;
-        self.show_galatto = saved.show_galatto;
+        if let Some(mut opts) = saved.character_options {
+            for (i, o) in opts.iter_mut().enumerate() {
+                o.scale = o.scale.clamp(0.3, 5.0);
+                o.shot_interval_s = o.shot_interval_s.clamp(2.0, 25.0);
+                o.camera_face_angle_deg = o.camera_face_angle_deg.clamp(-180.0, 180.0);
+                let max_expr = CharacterKind::ALL[i]
+                    .expression_choices()
+                    .last()
+                    .map(|(id, _)| *id)
+                    .unwrap_or(0);
+                o.expression_mode = o.expression_mode.min(max_expr);
+            }
+            self.character_options = opts;
+        } else {
+            let legacy_scale = saved.character_scale.clamp(0.3, 5.0);
+            let legacy_interval = saved.pachul_shot_interval_s.clamp(2.0, 25.0);
+            let visibles = [saved.show_pachul, saved.show_daryl, saved.show_galatto];
+            for (i, vis) in visibles.into_iter().enumerate() {
+                self.character_options[i] = CharacterOptions {
+                    visible: vis,
+                    scale: legacy_scale,
+                    can_shoot: saved.pachul_can_shoot,
+                    prefer_heavies: saved.pachul_prefer_heavies,
+                    shot_interval_s: legacy_interval,
+                    lock_camera_face: false,
+                    camera_face_angle_deg: 0.0,
+                    expression_mode: 0,
+                };
+            }
+        }
         self.pachul_camera_follow = saved.pachul_camera_follow;
         self.camera_follow_character = saved.camera_follow_character;
-        self.character_scale = saved.character_scale.clamp(0.3, 5.0);
-        self.pachul_can_shoot = saved.pachul_can_shoot;
-        self.pachul_prefer_heavies = saved.pachul_prefer_heavies;
-        self.pachul_shot_interval_s = saved.pachul_shot_interval_s.clamp(2.0, 25.0);
         self.show_barrier_dome = saved.show_barrier_dome;
         self.show_universe = saved.show_universe;
         self.universe_twinkle = saved.universe_twinkle;
@@ -333,9 +356,7 @@ impl App {
         self.player_fire_requests = [0, 0];
         self.player_hits = [0, 0];
         self.player_misses = [0, 0];
-        self.pachul_shots_fired = 0;
-        self.pachul_kills = 0;
-        self.pachul_heavies_killed = 0;
+        self.character_stats = [CharacterStats::default(); 3];
         self.match_phase = MatchPhase::Idle;
         self.match_ended_by_timeout = false;
         self.match_end_enemies_remaining = 0;
@@ -495,15 +516,21 @@ impl App {
             ground_glass_alpha_pct: self.ground_glass_alpha_pct.clamp(1.0, 70.0),
             show_enemy_droplines: self.show_enemy_droplines,
             show_aim_arc_guides: self.show_aim_arc_guides,
-            show_pachul: self.show_pachul,
-            show_daryl: self.show_daryl,
-            show_galatto: self.show_galatto,
+            show_pachul: self.character_options[0].visible,
+            show_daryl: self.character_options[1].visible,
+            show_galatto: self.character_options[2].visible,
             pachul_camera_follow: self.pachul_camera_follow,
             camera_follow_character: self.camera_follow_character,
-            character_scale: self.character_scale.clamp(0.3, 5.0),
-            pachul_can_shoot: self.pachul_can_shoot,
-            pachul_prefer_heavies: self.pachul_prefer_heavies,
-            pachul_shot_interval_s: self.pachul_shot_interval_s.clamp(2.0, 25.0),
+            character_scale: self.character_options[0].scale.clamp(0.3, 5.0),
+            pachul_can_shoot: self.character_options.iter().any(|o| o.can_shoot),
+            pachul_prefer_heavies: self.character_options[0].prefer_heavies,
+            pachul_shot_interval_s: self.character_options[0].shot_interval_s.clamp(2.0, 25.0),
+            character_options: Some(self.character_options.map(|mut o| {
+                o.scale = o.scale.clamp(0.3, 5.0);
+                o.shot_interval_s = o.shot_interval_s.clamp(2.0, 25.0);
+                o.camera_face_angle_deg = o.camera_face_angle_deg.clamp(-180.0, 180.0);
+                o
+            })),
             depth_lighting_fog: self.depth_lighting_fog,
             hide_scan_on_lock: self.hide_scan_on_lock,
             show_scan_tunnel: self.show_scan_tunnel,

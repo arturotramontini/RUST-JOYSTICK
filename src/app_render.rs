@@ -60,31 +60,46 @@ impl App {
         };
 
         let aspect = gpu.game_config.width as f32 / gpu.game_config.height.max(1) as f32;
-        let (mut eye_raw, mut target_local) = self.camera.eye_and_target(&self.player);
-        let character_enabled = [self.show_pachul, self.show_daryl, self.show_galatto];
-        let any_character_visible = character_enabled.iter().any(|&v| v);
-        if self.pachul_camera_follow && any_character_visible && !self.camera.first_person {
-            let followed = self
-                .characters
+        let any_character_visible = self.character_options.iter().any(|o| o.visible);
+        let followed_char = if self.pachul_camera_follow
+            && any_character_visible
+            && !self.camera.first_person
+        {
+            self.characters
                 .iter()
                 .find(|ch| {
-                    ch.kind == self.camera_follow_character && character_enabled[ch.kind.index()]
+                    ch.kind == self.camera_follow_character
+                        && self.character_options[ch.kind.index()].visible
                 })
                 .or_else(|| {
                     self.characters
                         .iter()
-                        .find(|ch| character_enabled[ch.kind.index()])
-                });
-            if let Some(ch) = followed {
-                let char_target = Vec3::new(
-                    ch.pos.x,
-                    ch.kind.camera_focus_y() * self.character_scale,
-                    ch.pos.z,
-                );
-                let delta = char_target - target_local;
-                target_local += delta;
-                eye_raw += delta;
+                        .find(|ch| self.character_options[ch.kind.index()].visible)
+                })
+        } else {
+            None
+        };
+        if let Some(ch) = followed_char {
+            let opts = self.character_options[ch.kind.index()];
+            if opts.lock_camera_face {
+                // 0° = camera frontale davanti alla faccia del personaggio; ruota il mondo seguendo `ch.yaw`
+                self.camera.yaw = (ch.yaw
+                    + std::f32::consts::PI
+                    + opts.camera_face_angle_deg.clamp(-180.0, 180.0).to_radians())
+                .rem_euclid(std::f32::consts::TAU);
             }
+        }
+        let (mut eye_raw, mut target_local) = self.camera.eye_and_target(&self.player);
+        if let Some(ch) = followed_char {
+            let char_scale = self.character_options[ch.kind.index()].scale;
+            let char_target = Vec3::new(
+                ch.pos.x,
+                ch.kind.camera_focus_y() * char_scale,
+                ch.pos.z,
+            );
+            let delta = char_target - target_local;
+            target_local += delta;
+            eye_raw += delta;
         }
         let route_elapsed = self.app_start_instant.elapsed().as_secs_f32();
         let route_yaw_d = self.interstellar_dest_yaw;
@@ -1060,7 +1075,13 @@ impl App {
             Vec::with_capacity(MAX_CHARACTER_INSTANCES);
         let mut daryl_mesh_instances: Vec<SphereInstance> =
             Vec::with_capacity(MAX_CHARACTER_INSTANCES);
+        let mut daryl_left_leg_mesh_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_CHARACTER_INSTANCES);
+        let mut daryl_right_leg_mesh_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_CHARACTER_INSTANCES);
         let mut galatto_mesh_instances: Vec<SphereInstance> =
+            Vec::with_capacity(MAX_CHARACTER_INSTANCES);
+        let mut galatto_left_arm_mesh_instances: Vec<SphereInstance> =
             Vec::with_capacity(MAX_CHARACTER_INSTANCES);
         let mut striker_mesh_instances: Vec<SphereInstance> =
             Vec::with_capacity(MAX_ENEMY_INSTANCES);
@@ -1654,7 +1675,8 @@ impl App {
         }
         if any_character_visible {
             for ch in &self.characters {
-                if !character_enabled[ch.kind.index()] {
+                let opts = self.character_options[ch.kind.index()];
+                if !opts.visible {
                     continue;
                 }
                 let target_vec = match ch.kind {
@@ -1664,14 +1686,34 @@ impl App {
                 };
                 if target_vec.len() < MAX_CHARACTER_INSTANCES {
                     target_vec.push(SphereInstance {
-                        pos_and_radius: [
-                            ch.pos.x,
-                            ch.pos.y,
-                            ch.pos.z,
-                            self.character_scale,
-                        ],
+                        pos_and_radius: [ch.pos.x, ch.pos.y, ch.pos.z, opts.scale],
                         color: [1.0, 1.0, 1.0, 1.0],
-                        yaw_and_pad: [ch.yaw, ch.leg_tuck(), 1.0, 0.0],
+                        yaw_and_pad: [ch.yaw, ch.shader_anim_param(), 1.0, ch.galatto_face_code()],
+                    });
+                }
+                if ch.kind == crate::characters::CharacterKind::Daryl
+                    && daryl_left_leg_mesh_instances.len() < MAX_CHARACTER_INSTANCES
+                {
+                    let (left_piv, right_piv) = ch.daryl_leg_pivots_world(opts.scale);
+                    daryl_left_leg_mesh_instances.push(SphereInstance {
+                        pos_and_radius: [left_piv.x, left_piv.y, left_piv.z, opts.scale],
+                        color: [1.0, 1.0, 1.0, 1.0],
+                        yaw_and_pad: [ch.yaw, 0.0, 1.0, ch.leg_swing],
+                    });
+                    daryl_right_leg_mesh_instances.push(SphereInstance {
+                        pos_and_radius: [right_piv.x, right_piv.y, right_piv.z, opts.scale],
+                        color: [1.0, 1.0, 1.0, 1.0],
+                        yaw_and_pad: [ch.yaw, 0.0, 1.0, -ch.leg_swing],
+                    });
+                }
+                if ch.kind == crate::characters::CharacterKind::Galatto
+                    && galatto_left_arm_mesh_instances.len() < MAX_CHARACTER_INSTANCES
+                {
+                    let pivot = ch.galatto_left_arm_pivot_world(opts.scale);
+                    galatto_left_arm_mesh_instances.push(SphereInstance {
+                        pos_and_radius: [pivot.x, pivot.y, pivot.z, opts.scale],
+                        color: [1.0, 1.0, 1.0, 1.0],
+                        yaw_and_pad: [ch.yaw, 0.0, 1.0, ch.arm_pitch],
                     });
                 }
             }
@@ -1698,11 +1740,32 @@ impl App {
                 bytemuck::cast_slice(&daryl_mesh_instances),
             );
         }
+        if !daryl_left_leg_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.daryl_left_leg_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&daryl_left_leg_mesh_instances),
+            );
+        }
+        if !daryl_right_leg_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.daryl_right_leg_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&daryl_right_leg_mesh_instances),
+            );
+        }
         if !galatto_mesh_instances.is_empty() {
             gpu.queue.write_buffer(
                 &gpu.galatto_mesh.instance_buffer,
                 0,
                 bytemuck::cast_slice(&galatto_mesh_instances),
+            );
+        }
+        if !galatto_left_arm_mesh_instances.is_empty() {
+            gpu.queue.write_buffer(
+                &gpu.galatto_left_arm_mesh.instance_buffer,
+                0,
+                bytemuck::cast_slice(&galatto_left_arm_mesh_instances),
             );
         }
         if !striker_mesh_instances.is_empty() {
@@ -1791,7 +1854,7 @@ impl App {
             let head = tail + laser.dir * vis_len;
             let col = if laser.owner == 0 {
                 [1.0, 0.0, 0.0, 1.0]
-            } else if laser.owner == PACHUL_LASER_OWNER {
+            } else if is_character_laser_owner(laser.owner) {
                 [0.25, 1.0, 0.35, 1.0]
             } else {
                 [0.0, 0.85, 1.0, 1.0]
@@ -1803,9 +1866,10 @@ impl App {
             });
         }
         // Laser magenta sottile di puntamento dei personaggi (~1 s prima della raffica da 2 colpi)
-        if any_character_visible && self.pachul_can_shoot {
+        if any_character_visible {
             for ch in &self.characters {
-                if !character_enabled[ch.kind.index()] {
+                let opts = self.character_options[ch.kind.index()];
+                if !opts.visible || !opts.can_shoot {
                     continue;
                 }
                 if cyl_instances.len() >= MAX_CYLINDER_INSTANCES {
@@ -2054,18 +2118,10 @@ impl App {
                 ground_glass_alpha_pct: &mut self.ground_glass_alpha_pct,
                 show_enemy_droplines: &mut self.show_enemy_droplines,
                 show_aim_arc_guides: &mut self.show_aim_arc_guides,
-                show_pachul: &mut self.show_pachul,
-                show_daryl: &mut self.show_daryl,
-                show_galatto: &mut self.show_galatto,
+                character_options: &mut self.character_options,
+                character_stats: self.character_stats,
                 pachul_camera_follow: &mut self.pachul_camera_follow,
                 camera_follow_character: &mut self.camera_follow_character,
-                character_scale: &mut self.character_scale,
-                pachul_can_shoot: &mut self.pachul_can_shoot,
-                pachul_prefer_heavies: &mut self.pachul_prefer_heavies,
-                pachul_shot_interval_s: &mut self.pachul_shot_interval_s,
-                pachul_shots_fired: self.pachul_shots_fired,
-                pachul_kills: self.pachul_kills,
-                pachul_heavies_killed: self.pachul_heavies_killed,
                 enemy_options: &mut self.enemy_options,
                 active_striker_trails_count: self.striker_trails.active_count(),
                 active_toxic_trails_count: self.toxic_trails.active_count(),
@@ -2652,7 +2708,10 @@ impl App {
             for (mesh, instances) in [
                 (&gpu.pachul_mesh, &pachul_mesh_instances),
                 (&gpu.daryl_mesh, &daryl_mesh_instances),
+                (&gpu.daryl_left_leg_mesh, &daryl_left_leg_mesh_instances),
+                (&gpu.daryl_right_leg_mesh, &daryl_right_leg_mesh_instances),
                 (&gpu.galatto_mesh, &galatto_mesh_instances),
+                (&gpu.galatto_left_arm_mesh, &galatto_left_arm_mesh_instances),
             ] {
                 if !instances.is_empty() {
                     pass.set_pipeline(&gpu.textured_mesh_pipeline);
@@ -2904,9 +2963,7 @@ impl App {
             self.player_fire_requests = [0, 0];
             self.player_hits = [0, 0];
             self.player_misses = [0, 0];
-            self.pachul_shots_fired = 0;
-            self.pachul_kills = 0;
-            self.pachul_heavies_killed = 0;
+            self.character_stats = [CharacterStats::default(); 3];
             self.enemies_shot_down = 0;
             self.enemies_barrier_destroyed = 0;
             self.enemies_retreated = 0;
@@ -2946,9 +3003,7 @@ impl App {
             self.player_fire_requests = [0, 0];
             self.player_hits = [0, 0];
             self.player_misses = [0, 0];
-            self.pachul_shots_fired = 0;
-            self.pachul_kills = 0;
-            self.pachul_heavies_killed = 0;
+            self.character_stats = [CharacterStats::default(); 3];
             self.enemies_shot_down = 0;
             self.enemies_barrier_destroyed = 0;
             self.enemies_retreated = 0;

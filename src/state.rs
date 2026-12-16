@@ -835,6 +835,8 @@ pub struct SavedState {
     pub pachul_prefer_heavies: bool,
     #[serde(default = "default_pachul_shot_interval_s")]
     pub pachul_shot_interval_s: f32,
+    #[serde(default)]
+    pub character_options: Option<[crate::characters::CharacterOptions; 3]>,
     #[serde(default = "default_true")]
     pub depth_lighting_fog: bool,
     #[serde(default)]
@@ -1018,6 +1020,7 @@ impl SavedState {
             pachul_can_shoot: true,
             pachul_prefer_heavies: true,
             pachul_shot_interval_s: 7.0,
+            character_options: None,
             depth_lighting_fog: true,
             hide_scan_on_lock: true,
             show_scan_tunnel: false,

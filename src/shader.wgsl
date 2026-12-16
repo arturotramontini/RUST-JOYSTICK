@@ -483,6 +483,8 @@ struct TexturedMeshVertexOutput {
     @location(4) fixed_color: f32,
     @location(5) local_pos: vec3<f32>,
     @location(6) scorch: f32,
+    @location(7) tread_phase: f32,
+    @location(8) face_code: f32,
 };
 
 @vertex
@@ -493,8 +495,9 @@ fn vs_textured_mesh(
     let center = inst.pos_and_radius.xyz;
     let scale = inst.pos_and_radius.w;
     let yaw = inst.yaw_and_pad.x;
-    let pitch = inst.yaw_and_pad.w;
-    let leg_tuck = clamp(inst.yaw_and_pad.y, 0.0, 1.0);
+    let is_tread_mode = inst.yaw_and_pad.y >= 1.5;
+    let pitch = select(inst.yaw_and_pad.w, 0.0, is_tread_mode);
+    let leg_tuck = select(clamp(inst.yaw_and_pad.y, 0.0, 1.0), 0.0, is_tread_mode);
     let leg_factor = clamp((0.30 - v.local_pos.y) / 0.30, 0.0, 1.0);
     let anim_local_pos = vec3<f32>(
         v.local_pos.x,
@@ -539,13 +542,284 @@ fn vs_textured_mesh(
     out.fixed_color = inst.yaw_and_pad.z;
     out.local_pos = v.local_pos;
     out.scorch = clamp(-inst.yaw_and_pad.y, 0.0, 1.0);
+    out.tread_phase = select(-1.0, inst.yaw_and_pad.y - 2.0, is_tread_mode);
+    out.face_code = select(0.0, inst.yaw_and_pad.w, is_tread_mode);
     return out;
+}
+
+// Simulazione procedurale del movimento dei cingoli di Galatto (tasselli + ruote motrici).
+// Le coordinate `local_pos` sono nello spazio locale post-rotazione 180° Y (-Z avanti).
+fn apply_galatto_treads(
+    raw_albedo: vec3<f32>,
+    local_pos: vec3<f32>,
+    uv: vec2<f32>,
+    tread_phase: f32,
+) -> vec3<f32> {
+    if (tread_phase < 0.0) {
+        return raw_albedo;
+    }
+    // Nella texture di Galatto i cingoli occupano esclusivamente u in [0.50, 1.00], v in [0.50, 0.75]
+    if (uv.x < 0.50 || uv.y < 0.50 || uv.y > 0.75) {
+        return raw_albedo;
+    }
+
+    let z_front = -0.310;
+    let z_back = 0.270;
+    let y_c = 0.070;
+    let r = 0.070;
+    let straight_len = z_back - z_front; // 0.580
+    let pi = 3.14159265;
+    let tau = 6.28318530;
+    let loop_len = 2.0 * straight_len + tau * r; // ~1.600
+
+    let y = local_pos.y;
+    let z = local_pos.z;
+
+    // Ascissa curvilinea `s` lungo l'anello chiuso del cingolo nel verso di marcia (-Z sopra, +Z sotto)
+    var s: f32 = 0.0;
+    if (z < z_front) {
+        let theta = atan2(z_front - z, y - y_c);
+        s = straight_len + r * clamp(theta, 0.0, pi);
+    } else if (z > z_back) {
+        let theta = atan2(z - z_back, y_c - y);
+        s = 2.0 * straight_len + pi * r + r * clamp(theta, 0.0, pi);
+    } else if (y >= y_c) {
+        s = z_back - z;
+    } else {
+        s = straight_len + pi * r + (z - z_front);
+    }
+
+    // 12 tasselli ben leggibili lungo l'anello, avanzamento sincronizzato (3 tasselli per giro di ruota)
+    // così da evitare l'effetto strobo/ruota-di-carro (aliasing temporale a 60 FPS).
+    let cleat_u = fract((s / loop_len) * 12.0 - tread_phase * 3.0);
+    let groove_mask = smoothstep(0.08, 0.16, cleat_u) * (1.0 - smoothstep(0.64, 0.74, cleat_u));
+    let bevel_hi = smoothstep(0.14, 0.20, cleat_u) * (1.0 - smoothstep(0.24, 0.34, cleat_u));
+
+    let abs_x = abs(local_pos.x);
+    let dist_from_center = abs(abs_x - 0.420);
+    let is_side_wall = dist_from_center > 0.126;
+
+    // Base metallica/gomma scura che mantiene la tonalità dei cingoli di Galatto
+    let base_col = mix(raw_albedo, vec3<f32>(0.18, 0.21, 0.25), 0.55);
+
+    if (!is_side_wall) {
+        // Superficie del battistrada (sopra, sotto, rulli anteriori e posteriori)
+        let center_rib = 1.0 - smoothstep(0.016, 0.026, dist_from_center);
+        let shade = 0.36 + 0.92 * groove_mask + 0.38 * bevel_hi + 0.14 * center_rib * groove_mask;
+        return base_col * shade;
+    }
+
+    // Pareti laterali del cingolo: fascia esterna con maglie scorrevoli + ruote motrici rotanti
+    let dy = y - y_c;
+    let dz_f = z - z_front;
+    let dz_b = z - z_back;
+    let dist_f = length(vec2<f32>(dz_f, dy));
+    let dist_b = length(vec2<f32>(dz_b, dy));
+    let dist_m1 = length(vec2<f32>(z - (-0.115), dy));
+    let dist_m2 = length(vec2<f32>(z - 0.075, dy));
+
+    // Distanza dal bordo esterno del cingolo sul fianco
+    var edge_dist: f32 = 0.0;
+    if (z < z_front) {
+        edge_dist = max(r - dist_f, 0.0);
+    } else if (z > z_back) {
+        edge_dist = max(r - dist_b, 0.0);
+    } else {
+        edge_dist = min(abs(y - 0.130), abs(y));
+    }
+
+    // Bordo del nastro cingolato visibile di profilo
+    if (edge_dist < 0.020) {
+        let rim_shade = 0.40 + 0.90 * groove_mask + 0.32 * bevel_hi;
+        return base_col * rim_shade;
+    }
+
+    // Ruote motrici anteriore e posteriore con raggi rotanti sincronizzati
+    let min_end_wheel = min(dist_f, dist_b);
+    if (min_end_wheel < 0.052) {
+        let dz_w = select(dz_b, dz_f, dist_f <= dist_b);
+        let ang = atan2(dy, dz_w) - tread_phase * tau;
+        let spoke = 0.5 + 0.5 * cos(3.0 * ang);
+        let ring = smoothstep(0.038, 0.044, min_end_wheel) * (1.0 - smoothstep(0.048, 0.052, min_end_wheel));
+        let hub = 1.0 - smoothstep(0.012, 0.018, min_end_wheel);
+        let spoke_band = smoothstep(0.015, 0.020, min_end_wheel) * (1.0 - smoothstep(0.038, 0.044, min_end_wheel));
+        let w_shade = 0.48 + 0.58 * spoke * spoke_band + 0.50 * ring + 0.55 * hub;
+        return base_col * w_shade;
+    }
+
+    // Due rulli intermedi di supporto con rotazione sincronizzata
+    let min_mid_wheel = min(dist_m1, dist_m2);
+    if (min_mid_wheel < 0.042) {
+        let dz_m = select(z - 0.075, z - (-0.115), dist_m1 <= dist_m2);
+        let ang = atan2(dy, dz_m) - tread_phase * tau;
+        let spoke = 0.5 + 0.5 * cos(3.0 * ang);
+        let hub = 1.0 - smoothstep(0.010, 0.015, min_mid_wheel);
+        let spoke_band = smoothstep(0.013, 0.018, min_mid_wheel) * (1.0 - smoothstep(0.034, 0.040, min_mid_wheel));
+        let w_shade = 0.46 + 0.48 * spoke * spoke_band + 0.45 * hub;
+        return base_col * w_shade;
+    }
+
+    // Telaio interno scuro tra i rulli
+    return base_col * 0.55;
+}
+
+// Espressioni facciali animate per Galatto (occhio SX, occhio DX e bocca indipendenti).
+// Codifica `face_code = expr_id * 2.0 + intensity`:
+// 1 = Blink, 2 = Occhiolino SX, 3 = Occhiolino DX, 4 = Concentrato (in mira),
+// 5 = Sorpreso ("O"), 6 = Felice (^ ^), 7 = Neutra seriosa ma non troppo.
+fn apply_galatto_face(
+    raw_albedo: vec3<f32>,
+    local_pos: vec3<f32>,
+    uv: vec2<f32>,
+    face_code: f32,
+) -> vec3<f32> {
+    if (face_code <= 0.001) {
+        return raw_albedo;
+    }
+    let expr_id = i32(floor(face_code * 0.5 + 0.0001));
+    let t = clamp(face_code - f32(expr_id) * 2.0, 0.0, 1.0);
+    if (expr_id <= 0 || t <= 0.001) {
+        return raw_albedo;
+    }
+
+    let plate_col = vec3<f32>(0.78, 0.81, 0.85);
+    let lid_col = vec3<f32>(0.68, 0.72, 0.77);
+    let dark_col = vec3<f32>(0.11, 0.14, 0.19);
+    let white_col = vec3<f32>(0.95, 0.97, 0.99);
+    let iris_col = vec3<f32>(0.15, 0.45, 0.78);
+
+    // 1) OCCHI: u in [0.51, 0.99], v in [0.01, 0.25]; local_pos.x < 0 = occhio SX, > 0 = occhio DX
+    if (uv.x > 0.51 && uv.y > 0.01 && uv.y < 0.25) {
+        let is_left_eye = local_pos.x < 0.0;
+        let ex = (uv.x - 0.75) / 0.23; // -1 = lato naso, +1 = lato esterno
+        let ey = (uv.y - 0.13) / 0.11; // -1 = alto, +1 = basso
+        let oval_r = length(vec2<f32>(ex * 0.92, ey * 0.96));
+        let inside_oval = 1.0 - smoothstep(0.84, 0.92, oval_r);
+
+        if (expr_id == 1) {
+            // Blink naturale: palpebra che scende dall'alto su entrambi gli occhi
+            let lid_y = mix(-0.98, 0.88, t);
+            let under_lid = 1.0 - smoothstep(lid_y - 0.08, lid_y + 0.04, ey);
+            let lash = smoothstep(lid_y - 0.12, lid_y - 0.04, ey)
+                * (1.0 - smoothstep(lid_y - 0.02, lid_y + 0.06, ey));
+            var col = mix(raw_albedo, lid_col, under_lid * inside_oval);
+            col = mix(col, dark_col, lash * inside_oval);
+            return col;
+        }
+
+        let wink_this_eye = (expr_id == 2 && is_left_eye)
+            || (expr_id == 3 && !is_left_eye)
+            || (expr_id == 6);
+        if (wink_this_eye) {
+            // Occhiolino di complicità o occhio felice (^): arco sorridente pulito sulla placca
+            let arc_y = 0.08 + 0.42 * ex * ex;
+            let arc_dist = abs(ey - arc_y);
+            let arc_mask = (1.0 - smoothstep(0.10, 0.17, arc_dist))
+                * (1.0 - smoothstep(0.68, 0.78, abs(ex)));
+            let target_col = mix(plate_col, dark_col, arc_mask);
+            return mix(raw_albedo, target_col, t * (1.0 - smoothstep(0.92, 0.99, oval_r)));
+        }
+
+        if (expr_id == 4) {
+            // Concentrato / in mira: sopracciglio inclinato verso il centro + leggero restringimento
+            let brow_y = -0.22 - 0.32 * ex;
+            let upper_lid = 1.0 - smoothstep(brow_y - 0.07, brow_y + 0.03, ey);
+            let brow_line = smoothstep(brow_y - 0.12, brow_y - 0.04, ey)
+                * (1.0 - smoothstep(brow_y - 0.01, brow_y + 0.07, ey));
+            var col = mix(raw_albedo, lid_col, upper_lid * inside_oval * t);
+            col = mix(col, dark_col, brow_line * inside_oval * t);
+            return col;
+        }
+
+        if (expr_id == 5) {
+            // Sorpreso: occhio spalancato con pupilla più piccola e centrata
+            let pupil_r = length(vec2<f32>(ex * 0.88, ey * 0.95));
+            let rim = smoothstep(0.80, 0.87, oval_r) * (1.0 - smoothstep(0.92, 0.97, oval_r));
+            let iris = 1.0 - smoothstep(0.32, 0.38, pupil_r);
+            let pupil = 1.0 - smoothstep(0.16, 0.21, pupil_r);
+            let spec = 1.0 - smoothstep(0.06, 0.10, length(vec2<f32>(ex + 0.10, ey + 0.10)));
+            var surp = mix(plate_col, white_col, inside_oval);
+            surp = mix(surp, iris_col, iris);
+            surp = mix(surp, dark_col, pupil);
+            surp = mix(surp, white_col, spec);
+            surp = mix(surp, dark_col, rim);
+            return mix(raw_albedo, surp, t);
+        }
+
+        if (expr_id == 7) {
+            // Neutra seriosa ma non troppo: palpebra superiore orizzontale leggermente abbassata, sguardo calmo
+            let lid_y = -0.44;
+            let upper_lid = 1.0 - smoothstep(lid_y - 0.06, lid_y + 0.04, ey);
+            let lid_edge = smoothstep(lid_y - 0.10, lid_y - 0.03, ey)
+                * (1.0 - smoothstep(lid_y - 0.01, lid_y + 0.06, ey));
+            var col = mix(raw_albedo, lid_col, upper_lid * inside_oval * t);
+            col = mix(col, dark_col, lid_edge * inside_oval * t);
+            return col;
+        }
+    }
+
+    // 2) BOCCA / SORRISO: u in [0.51, 0.99], v in [0.25, 0.49]
+    if (uv.x > 0.51 && uv.y > 0.25 && uv.y < 0.49) {
+        let mx = (uv.x - 0.75) / 0.23;
+        let my = (uv.y - 0.37) / 0.11;
+        // Ridisegna solo dentro il riquadro interno della bocca, preservando rivetti e mento blu
+        let inner_box = (1.0 - smoothstep(0.68, 0.75, abs(mx)))
+            * smoothstep(-0.66, -0.58, my)
+            * (1.0 - smoothstep(0.42, 0.50, my));
+        if (inner_box <= 0.001) {
+            return raw_albedo;
+        }
+
+        if (expr_id == 2 || expr_id == 3 || expr_id == 6) {
+            // Sorriso ampio e raggiante (occhiolino o felice)
+            let upper_curve = -0.32 + 0.24 * mx * mx;
+            let lower_curve = 0.34 - 0.56 * mx * mx;
+            let in_mouth = smoothstep(upper_curve - 0.04, upper_curve + 0.03, my)
+                * (1.0 - smoothstep(lower_curve - 0.03, lower_curve + 0.04, my))
+                * (1.0 - smoothstep(0.60, 0.67, abs(mx)));
+            let teeth = in_mouth * (1.0 - smoothstep(upper_curve + 0.12, upper_curve + 0.19, my));
+            var m_col = mix(plate_col, dark_col, in_mouth);
+            m_col = mix(m_col, white_col, teeth);
+            return mix(raw_albedo, m_col, t * inner_box);
+        }
+
+        if (expr_id == 4) {
+            // Concentrato / serio: linea orizzontale decisa da robot in mira
+            let bar = (1.0 - smoothstep(0.08, 0.13, abs(my + 0.04)))
+                * (1.0 - smoothstep(0.44, 0.50, abs(mx)));
+            let m_col = mix(plate_col, dark_col, bar);
+            return mix(raw_albedo, m_col, t * inner_box);
+        }
+
+        if (expr_id == 5) {
+            // Sorpreso: bocca a "O"
+            let o_r = length(vec2<f32>(mx / 0.28, (my + 0.06) / 0.38));
+            let o_fill = 1.0 - smoothstep(0.84, 0.96, o_r);
+            let o_inner = 1.0 - smoothstep(0.62, 0.74, o_r);
+            var m_col = mix(plate_col, dark_col, o_fill);
+            m_col = mix(m_col, vec3<f32>(0.05, 0.07, 0.10), o_inner);
+            return mix(raw_albedo, m_col, t * inner_box);
+        }
+
+        if (expr_id == 7) {
+            // Neutra seriosa ma non troppo: linea composta con un accenno di sorriso agli angoli
+            let curve_y = 0.02 - 0.22 * mx * mx;
+            let line = (1.0 - smoothstep(0.06, 0.11, abs(my - curve_y)))
+                * (1.0 - smoothstep(0.46, 0.54, abs(mx)));
+            let m_col = mix(plate_col, dark_col, line);
+            return mix(raw_albedo, m_col, t * inner_box);
+        }
+    }
+
+    return raw_albedo;
 }
 
 @fragment
 fn fs_textured_mesh(in: TexturedMeshVertexOutput) -> @location(0) vec4<f32> {
     let tex_col = textureSample(albedo_tex, albedo_sampler, in.uv);
-    let raw_albedo = tex_col.rgb * in.color.rgb;
+    let base_raw_albedo = tex_col.rgb * in.color.rgb;
+    let tread_albedo = apply_galatto_treads(base_raw_albedo, in.local_pos, in.uv, in.tread_phase);
+    let raw_albedo = apply_galatto_face(tread_albedo, in.local_pos, in.uv, in.face_code);
     let sc = apply_scorch(raw_albedo, in.local_pos, in.scorch);
     let albedo = sc.albedo;
     let alpha = tex_col.a * in.color.a;

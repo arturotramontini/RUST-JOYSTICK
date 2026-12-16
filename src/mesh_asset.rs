@@ -225,6 +225,144 @@ pub fn load_daryl_asset() -> TexturedMeshData {
     load_object_with_fallback("daryl", EMBED_OBJ, EMBED_PNG, Some(EMBED_JSON), true)
 }
 
+/// Scorpora le due gambe di Daryl (coscia, stinco, ginocchiera, fibbia e stivale) dal resto del
+/// corpo tramite componenti connesse dei triangoli e ricentra ciascuna gamba sul proprio giunto anca
+/// (`DARYL_LEFT_LEG_PIVOT` / `DARYL_RIGHT_LEG_PIVOT`) per oscillare avanti/indietro durante la marcia.
+pub fn load_daryl_split_assets() -> (TexturedMeshData, TexturedMeshData, TexturedMeshData) {
+    let full = load_daryl_asset();
+    let left_pivot = crate::characters::DARYL_LEFT_LEG_PIVOT;
+    let right_pivot = crate::characters::DARYL_RIGHT_LEG_PIVOT;
+    let tri_count = full.indices.len() / 3;
+
+    let mut pos_to_tris: std::collections::HashMap<(i32, i32, i32), Vec<usize>> =
+        std::collections::HashMap::new();
+    for ti in 0..tri_count {
+        for k in 0..3 {
+            let p = full.vertices[full.indices[ti * 3 + k] as usize].local_pos;
+            let key = (
+                (p[0] * 1000.0).round() as i32,
+                (p[1] * 1000.0).round() as i32,
+                (p[2] * 1000.0).round() as i32,
+            );
+            pos_to_tris.entry(key).or_default().push(ti);
+        }
+    }
+
+    // 0 = corpo, 1 = gamba sinistra (-X post-rotazione), 2 = gamba destra (+X post-rotazione)
+    let mut visited = vec![false; tri_count];
+    let mut tri_part = vec![0u8; tri_count];
+    let mut queue = std::collections::VecDeque::new();
+
+    for start in 0..tri_count {
+        if visited[start] {
+            continue;
+        }
+        visited[start] = true;
+        queue.push_back(start);
+        let mut comp = Vec::new();
+        let mut all_left = true;
+        let mut all_right = true;
+
+        while let Some(ti) = queue.pop_front() {
+            comp.push(ti);
+            for k in 0..3 {
+                let p = full.vertices[full.indices[ti * 3 + k] as usize].local_pos;
+                let in_y_z = p[1] < 0.49 && p[2] > -0.19 && p[2] < 0.13;
+                if !(in_y_z && p[0] < -0.025 && p[0] > -0.23) {
+                    all_left = false;
+                }
+                if !(in_y_z && p[0] > 0.025 && p[0] < 0.23) {
+                    all_right = false;
+                }
+                let key = (
+                    (p[0] * 1000.0).round() as i32,
+                    (p[1] * 1000.0).round() as i32,
+                    (p[2] * 1000.0).round() as i32,
+                );
+                if let Some(neighbors) = pos_to_tris.get(&key) {
+                    for &nt in neighbors {
+                        if !visited[nt] {
+                            visited[nt] = true;
+                            queue.push_back(nt);
+                        }
+                    }
+                }
+            }
+        }
+
+        let part = if all_left {
+            1
+        } else if all_right {
+            2
+        } else {
+            0
+        };
+        if part != 0 {
+            for ti in comp {
+                tri_part[ti] = part;
+            }
+        }
+    }
+
+    let mut verts: [Vec<TexturedMeshVertex>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    let mut indices: [Vec<u32>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    let mut maps: [std::collections::HashMap<u32, u32>; 3] = [
+        std::collections::HashMap::new(),
+        std::collections::HashMap::new(),
+        std::collections::HashMap::new(),
+    ];
+    let pivots = [glam::Vec3::ZERO, left_pivot, right_pivot];
+
+    for ti in 0..tri_count {
+        let p_idx = tri_part[ti] as usize;
+        let piv = pivots[p_idx];
+        for k in 0..3 {
+            let old_idx = full.indices[ti * 3 + k];
+            let new_idx = *maps[p_idx].entry(old_idx).or_insert_with(|| {
+                let mut v = full.vertices[old_idx as usize];
+                v.local_pos[0] -= piv.x;
+                v.local_pos[1] -= piv.y;
+                v.local_pos[2] -= piv.z;
+                let id = verts[p_idx].len() as u32;
+                verts[p_idx].push(v);
+                id
+            });
+            indices[p_idx].push(new_idx);
+        }
+    }
+
+    let [body_v, left_v, right_v] = verts;
+    let [body_i, left_i, right_i] = indices;
+    let body = TexturedMeshData {
+        vertices: body_v,
+        indices: body_i,
+        tex_rgba: full.tex_rgba.clone(),
+        tex_width: full.tex_width,
+        tex_height: full.tex_height,
+        linear_filter: full.linear_filter,
+        repeat_wrap: full.repeat_wrap,
+    };
+    let left_leg = TexturedMeshData {
+        vertices: left_v,
+        indices: left_i,
+        tex_rgba: full.tex_rgba.clone(),
+        tex_width: full.tex_width,
+        tex_height: full.tex_height,
+        linear_filter: full.linear_filter,
+        repeat_wrap: full.repeat_wrap,
+    };
+    let right_leg = TexturedMeshData {
+        vertices: right_v,
+        indices: right_i,
+        tex_rgba: full.tex_rgba,
+        tex_width: full.tex_width,
+        tex_height: full.tex_height,
+        linear_filter: full.linear_filter,
+        repeat_wrap: full.repeat_wrap,
+    };
+    (body, left_leg, right_leg)
+}
+
 /// Carica il personaggio `galatto` cercando prima in `RUST-TEXTURE/objects/galatto`,
 /// poi in `assets/objects/galatto` e infine usando la copia embedded nel binario.
 pub fn load_galatto_asset() -> TexturedMeshData {
@@ -233,6 +371,129 @@ pub fn load_galatto_asset() -> TexturedMeshData {
     const EMBED_JSON: &str = include_str!("../assets/objects/galatto/object.json");
 
     load_object_with_fallback("galatto", EMBED_OBJ, EMBED_PNG, Some(EMBED_JSON), true)
+}
+
+/// Scorpora il braccio sinistro anatomico di Galatto (`x < -0.415 && y > 0.40` nello spazio locale
+/// post-rotazione 180° Y) dal resto del corpo usando le componenti connesse dei triangoli, così
+/// nessun perno/cavo di collegamento viene tagliato a metà. I vertici del braccio vengono
+/// ricentrati sul giunto spalla `GALATTO_LEFT_ARM_PIVOT` per ruotare in elevazione come i cannoni.
+pub fn load_galatto_split_assets() -> (TexturedMeshData, TexturedMeshData) {
+    let full = load_galatto_asset();
+    let pivot = crate::characters::GALATTO_LEFT_ARM_PIVOT;
+    let tri_count = full.indices.len() / 3;
+
+    // Raggruppa i triangoli in componenti connesse tramite posizioni quantizzate al millimetro
+    let mut pos_to_tris: std::collections::HashMap<(i32, i32, i32), Vec<usize>> =
+        std::collections::HashMap::new();
+    for ti in 0..tri_count {
+        for k in 0..3 {
+            let p = full.vertices[full.indices[ti * 3 + k] as usize].local_pos;
+            let key = (
+                (p[0] * 1000.0).round() as i32,
+                (p[1] * 1000.0).round() as i32,
+                (p[2] * 1000.0).round() as i32,
+            );
+            pos_to_tris.entry(key).or_default().push(ti);
+        }
+    }
+
+    let mut visited = vec![false; tri_count];
+    let mut is_arm_tri = vec![false; tri_count];
+    let mut queue = std::collections::VecDeque::new();
+
+    for start in 0..tri_count {
+        if visited[start] {
+            continue;
+        }
+        visited[start] = true;
+        queue.push_back(start);
+        let mut comp = Vec::new();
+        let mut all_in_left_arm = true;
+
+        while let Some(ti) = queue.pop_front() {
+            comp.push(ti);
+            for k in 0..3 {
+                let p = full.vertices[full.indices[ti * 3 + k] as usize].local_pos;
+                if !(p[0] < -0.415 && p[1] > 0.40) {
+                    all_in_left_arm = false;
+                }
+                let key = (
+                    (p[0] * 1000.0).round() as i32,
+                    (p[1] * 1000.0).round() as i32,
+                    (p[2] * 1000.0).round() as i32,
+                );
+                if let Some(neighbors) = pos_to_tris.get(&key) {
+                    for &nt in neighbors {
+                        if !visited[nt] {
+                            visited[nt] = true;
+                            queue.push_back(nt);
+                        }
+                    }
+                }
+            }
+        }
+
+        if all_in_left_arm {
+            for ti in comp {
+                is_arm_tri[ti] = true;
+            }
+        }
+    }
+
+    let mut body_verts = Vec::new();
+    let mut body_indices = Vec::new();
+    let mut body_map: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+
+    let mut arm_verts = Vec::new();
+    let mut arm_indices = Vec::new();
+    let mut arm_map: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+
+    for ti in 0..tri_count {
+        let target_is_arm = is_arm_tri[ti];
+        for k in 0..3 {
+            let old_idx = full.indices[ti * 3 + k];
+            if target_is_arm {
+                let new_idx = *arm_map.entry(old_idx).or_insert_with(|| {
+                    let mut v = full.vertices[old_idx as usize];
+                    v.local_pos[0] -= pivot.x;
+                    v.local_pos[1] -= pivot.y;
+                    v.local_pos[2] -= pivot.z;
+                    let id = arm_verts.len() as u32;
+                    arm_verts.push(v);
+                    id
+                });
+                arm_indices.push(new_idx);
+            } else {
+                let new_idx = *body_map.entry(old_idx).or_insert_with(|| {
+                    let v = full.vertices[old_idx as usize];
+                    let id = body_verts.len() as u32;
+                    body_verts.push(v);
+                    id
+                });
+                body_indices.push(new_idx);
+            }
+        }
+    }
+
+    let body = TexturedMeshData {
+        vertices: body_verts,
+        indices: body_indices,
+        tex_rgba: full.tex_rgba.clone(),
+        tex_width: full.tex_width,
+        tex_height: full.tex_height,
+        linear_filter: full.linear_filter,
+        repeat_wrap: full.repeat_wrap,
+    };
+    let arm = TexturedMeshData {
+        vertices: arm_verts,
+        indices: arm_indices,
+        tex_rgba: full.tex_rgba,
+        tex_width: full.tex_width,
+        tex_height: full.tex_height,
+        linear_filter: full.linear_filter,
+        repeat_wrap: full.repeat_wrap,
+    };
+    (body, arm)
 }
 
 /// Carica l'oggetto `caccia_alieno` cercando prima in `RUST-TEXTURE/objects/caccia_alieno`,

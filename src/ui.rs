@@ -162,18 +162,10 @@ pub struct UiStateMut<'a> {
     pub ground_glass_alpha_pct: &'a mut f32,
     pub show_enemy_droplines: &'a mut bool,
     pub show_aim_arc_guides: &'a mut bool,
-    pub show_pachul: &'a mut bool,
-    pub show_daryl: &'a mut bool,
-    pub show_galatto: &'a mut bool,
+    pub character_options: &'a mut [crate::characters::CharacterOptions; 3],
+    pub character_stats: [crate::characters::CharacterStats; 3],
     pub pachul_camera_follow: &'a mut bool,
     pub camera_follow_character: &'a mut crate::characters::CharacterKind,
-    pub character_scale: &'a mut f32,
-    pub pachul_can_shoot: &'a mut bool,
-    pub pachul_prefer_heavies: &'a mut bool,
-    pub pachul_shot_interval_s: &'a mut f32,
-    pub pachul_shots_fired: u32,
-    pub pachul_kills: u32,
-    pub pachul_heavies_killed: u32,
     pub enemy_options: &'a mut EnemyOptions,
     pub active_striker_trails_count: usize,
     pub active_toxic_trails_count: usize,
@@ -1303,98 +1295,172 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
                 ui.add_space(6.0);
 
-                // Riquadro 2c: Personaggi alleati (Pachul, Daryl, Galatto)
-                let any_character_shown =
-                    *state.show_pachul || *state.show_daryl || *state.show_galatto;
+                // Riquadro 2c: Personaggi alleati (con un riquadro dedicato per ciascun personaggio)
                 egui::Frame::group(ui.style())
                     .fill(hud_group_fill())
                     .show(ui, |ui| {
                         egui::CollapsingHeader::new(
-                            egui::RichText::new("Personaggi (Pachul, Daryl, Galatto)")
+                            egui::RichText::new("Personaggi")
                                 .strong()
                                 .color(egui::Color32::from_rgb(135, 255, 165)),
                         )
                         .id_salt("pachul_character_box")
                         .default_open(true)
                         .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.checkbox(state.show_pachul, "Pachul")
-                                    .on_hover_text("Mostra Pachul sul piano interno alla cupola esterna.");
-                                ui.checkbox(state.show_daryl, "Daryl")
-                                    .on_hover_text("Mostra Daryl sul piano interno alla cupola esterna.");
-                                ui.checkbox(state.show_galatto, "Galatto")
-                                    .on_hover_text("Mostra Galatto sul piano interno alla cupola esterna.");
-                            });
-                            ui.add_enabled_ui(any_character_shown, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.label("Dim.:");
-                                    ui.add(
-                                        egui::Slider::new(state.character_scale, 0.3..=5.0)
-                                            .fixed_decimals(1)
-                                            .suffix("x"),
-                                    );
-                                });
-                                ui.horizontal(|ui| {
-                                    ui.checkbox(
-                                        state.pachul_camera_follow,
-                                        "Centra camera su",
-                                    )
-                                    .on_hover_text(
-                                        "Centra l'orbita della camera sul personaggio scelto invece che sulla torretta (in terza persona).",
-                                    );
-                                    ui.add_enabled_ui(*state.pachul_camera_follow, |ui| {
-                                        egui::ComboBox::from_id_salt("camera_follow_character_combo")
-                                            .selected_text(state.camera_follow_character.label())
-                                            .width(86.0)
-                                            .show_ui(ui, |ui| {
-                                                for kind in crate::characters::CharacterKind::ALL {
-                                                    ui.selectable_value(
-                                                        state.camera_follow_character,
-                                                        kind,
-                                                        kind.label(),
-                                                    );
-                                                }
-                                            });
-                                    });
-                                });
-                                ui.checkbox(
-                                    state.pachul_can_shoot,
-                                    "Spara ogni tanto (mira infallibile, 2 colpi)",
-                                )
-                                .on_hover_text(
-                                    "Quando ne hanno voglia, i personaggi puntano il bersaglio per ~1 s con un laser magenta; se non lo perdono sparano 2 colpi infallibili.",
-                                );
-                                ui.add_enabled_ui(*state.pachul_can_shoot, |ui| {
-                                    ui.horizontal(|ui| {
-                                        ui.add_space(12.0);
-                                        ui.checkbox(
-                                            state.pachul_prefer_heavies,
-                                            "Predilige le Corazzate",
+                            let sub_fill = egui::Color32::from_rgba_unmultiplied(18, 28, 36, 175);
+                            for kind in crate::characters::CharacterKind::ALL {
+                                let idx = kind.index();
+                                let opts = &mut state.character_options[idx];
+                                let stats = state.character_stats[idx];
+                                let title_col = match kind {
+                                    crate::characters::CharacterKind::Pachul => {
+                                        egui::Color32::from_rgb(140, 245, 175)
+                                    }
+                                    crate::characters::CharacterKind::Daryl => {
+                                        egui::Color32::from_rgb(135, 215, 255)
+                                    }
+                                    crate::characters::CharacterKind::Galatto => {
+                                        egui::Color32::from_rgb(255, 215, 130)
+                                    }
+                                };
+                                egui::Frame::group(ui.style())
+                                    .fill(sub_fill)
+                                    .show(ui, |ui| {
+                                        egui::CollapsingHeader::new(
+                                            egui::RichText::new(kind.label())
+                                                .strong()
+                                                .color(title_col),
                                         )
-                                        .on_hover_text(
-                                            "Sceglie prioritariamente le Corazzate dentro la cupola; se non ce ne sono punta solo raramente gli altri bersagli.",
-                                        );
+                                        .id_salt(("character_sub_box", idx))
+                                        .default_open(true)
+                                        .show(ui, |ui| {
+                                            let mut follow_this = *state.pachul_camera_follow
+                                                && *state.camera_follow_character == kind;
+                                            ui.horizontal(|ui| {
+                                                ui.checkbox(&mut opts.visible, "Mostra")
+                                                    .on_hover_text(format!(
+                                                        "Mostra {} sul piano interno alla cupola esterna.",
+                                                        kind.label()
+                                                    ));
+                                                ui.add_enabled_ui(opts.visible, |ui| {
+                                                    if ui
+                                                        .checkbox(&mut follow_this, "Centra camera")
+                                                        .on_hover_text(format!(
+                                                            "Centra l'orbita della camera su {} (in terza persona).",
+                                                            kind.label()
+                                                        ))
+                                                        .changed()
+                                                    {
+                                                        if follow_this {
+                                                            *state.pachul_camera_follow = true;
+                                                            *state.camera_follow_character = kind;
+                                                        } else {
+                                                            *state.pachul_camera_follow = false;
+                                                        }
+                                                    }
+                                                });
+                                            });
+                                            ui.add_enabled_ui(opts.visible && follow_this, |ui| {
+                                                ui.horizontal(|ui| {
+                                                    ui.add_space(12.0);
+                                                    ui.checkbox(
+                                                        &mut opts.lock_camera_face,
+                                                        "Blocca faccia a:",
+                                                    )
+                                                    .on_hover_text(
+                                                        "Se centrato, mantiene la faccia sempre a questa angolazione rispetto alla camera (0° = frontale), facendo ruotare il mondo attorno.",
+                                                    );
+                                                    ui.add_enabled_ui(opts.lock_camera_face, |ui| {
+                                                        ui.add(
+                                                            egui::DragValue::new(
+                                                                &mut opts.camera_face_angle_deg,
+                                                            )
+                                                            .range(-180.0..=180.0)
+                                                            .speed(1.0)
+                                                            .suffix("°"),
+                                                        );
+                                                    });
+                                                });
+                                            });
+                                            ui.add_enabled_ui(opts.visible, |ui| {
+                                                ui.horizontal(|ui| {
+                                                    ui.label("Dim.:");
+                                                    ui.add(
+                                                        egui::Slider::new(&mut opts.scale, 0.3..=5.0)
+                                                            .fixed_decimals(1)
+                                                            .suffix("x"),
+                                                    );
+                                                });
+                                                ui.horizontal(|ui| {
+                                                    ui.label("Espressione:");
+                                                    egui::ComboBox::from_id_salt((
+                                                        "character_expression_combo",
+                                                        idx,
+                                                    ))
+                                                    .selected_text(
+                                                        kind.expression_label(opts.expression_mode),
+                                                    )
+                                                    .width(126.0)
+                                                    .show_ui(ui, |ui| {
+                                                        for &(mode_id, label) in
+                                                            kind.expression_choices()
+                                                        {
+                                                            ui.selectable_value(
+                                                                &mut opts.expression_mode,
+                                                                mode_id,
+                                                                label,
+                                                            );
+                                                        }
+                                                    });
+                                                })
+                                                .response
+                                                .on_hover_text(
+                                                    "0 = espressioni automatiche decise dal programma; 1.. = mantiene fissa l'espressione scelta.",
+                                                );
+                                                ui.checkbox(
+                                                    &mut opts.can_shoot,
+                                                    "Spara ogni tanto (mira infallibile, 2 colpi)",
+                                                )
+                                                .on_hover_text(
+                                                    "Quando ne ha voglia, punta il bersaglio per ~1 s con un laser magenta; se non lo perde spara 2 colpi infallibili.",
+                                                );
+                                                ui.add_enabled_ui(opts.can_shoot, |ui| {
+                                                    ui.horizontal(|ui| {
+                                                        ui.add_space(12.0);
+                                                        ui.checkbox(
+                                                            &mut opts.prefer_heavies,
+                                                            "Predilige le Corazzate",
+                                                        )
+                                                        .on_hover_text(
+                                                            "Sceglie prioritariamente le Corazzate dentro la cupola; se non ce ne sono punta solo raramente gli altri bersagli.",
+                                                        );
+                                                    });
+                                                    ui.horizontal(|ui| {
+                                                        ui.add_space(12.0);
+                                                        ui.label("Frequenza media:");
+                                                        ui.add(
+                                                            egui::Slider::new(
+                                                                &mut opts.shot_interval_s,
+                                                                2.0..=25.0,
+                                                            )
+                                                            .fixed_decimals(1)
+                                                            .suffix(" s"),
+                                                        );
+                                                    });
+                                                });
+                                            });
+                                            ui.small(format!(
+                                                "Colpi: {}  |  Abbattuti: {} (Corazzate: {})",
+                                                stats.shots_fired,
+                                                stats.kills,
+                                                stats.heavies_killed
+                                            ));
+                                        });
                                     });
-                                    ui.horizontal(|ui| {
-                                        ui.add_space(12.0);
-                                        ui.label("Frequenza media:");
-                                        ui.add(
-                                            egui::Slider::new(
-                                                state.pachul_shot_interval_s,
-                                                2.0..=25.0,
-                                            )
-                                            .fixed_decimals(1)
-                                            .suffix(" s"),
-                                        );
-                                    });
-                                });
-                            });
-                            ui.small(format!(
-                                "Colpi: {}  |  Abbattuti: {} (Corazzate: {})",
-                                state.pachul_shots_fired,
-                                state.pachul_kills,
-                                state.pachul_heavies_killed
-                            ));
+                                if idx + 1 < crate::characters::CharacterKind::ALL.len() {
+                                    ui.add_space(4.0);
+                                }
+                            }
                         });
                     });
 
@@ -3965,7 +4031,7 @@ pub fn draw_minimap_square(
     for laser in lasers {
         let laser_col = if laser.owner == 0 {
             egui::Color32::from_rgb(255, 35, 35)
-        } else if laser.owner == crate::characters::PACHUL_LASER_OWNER {
+        } else if crate::characters::is_character_laser_owner(laser.owner) {
             egui::Color32::from_rgb(65, 255, 90)
         } else {
             egui::Color32::from_rgb(35, 220, 255)

@@ -290,11 +290,11 @@ impl App {
             self.camera.clamp_pitch();
         }
 
-        let any_character_visible = self.show_pachul || self.show_daryl || self.show_galatto;
         // Routing controlli separati per Giocatore 1 (slot 0, cannone sotto) e Giocatore 2 (slot 1, cannone sopra)
         self.lasers.retain(|l| {
-            if l.owner == PACHUL_LASER_OWNER {
-                any_character_visible && self.pachul_can_shoot
+            if let Some(kind) = character_kind_from_laser_owner(l.owner) {
+                let opts = self.character_options[kind.index()];
+                opts.visible && opts.can_shoot
             } else {
                 self.player_enabled
                     .get(l.owner as usize)
@@ -1314,7 +1314,8 @@ impl App {
                 }
             }
             if let Some(idx) = hit_enemy_idx {
-                if laser.owner != PACHUL_LASER_OWNER && self.match_phase != MatchPhase::Finished {
+                let laser_char_kind = character_kind_from_laser_owner(laser.owner);
+                if laser_char_kind.is_none() && self.match_phase != MatchPhase::Finished {
                     let owner = (laser.owner as usize).min(1);
                     self.player_hits[owner] += 1;
                 }
@@ -1335,7 +1336,7 @@ impl App {
                         self.audio_enabled && self.audio_hit_enabled,
                         self.audio_volume_pct * dist_gain * 0.45,
                     );
-                    if laser.owner != PACHUL_LASER_OWNER {
+                    if laser_char_kind.is_none() {
                         let owner_slot = (laser.owner as usize).min(1);
                         let hit_scale =
                             if self.player_devices[owner_slot] == ControlDevice::Joystick1 {
@@ -1353,7 +1354,7 @@ impl App {
                     let sparks =
                         spawn_disintegration_burst(&mut self.rng, hit_pos, [1.0, 0.86, 0.35], 5);
                     self.particles.extend(sparks);
-                    if laser.owner == PACHUL_LASER_OWNER {
+                    if laser_char_kind.is_some() {
                         continue;
                     }
                 } else {
@@ -1361,10 +1362,24 @@ impl App {
                     let enemy = self.enemies.remove(idx);
                     if self.match_phase != MatchPhase::Finished {
                         self.enemies_shot_down += 1;
-                        if laser.owner == PACHUL_LASER_OWNER {
-                            self.pachul_kills += 1;
+                        if let Some(ch_kind) = laser_char_kind {
+                            let st = &mut self.character_stats[ch_kind.index()];
+                            st.kills += 1;
                             if enemy.kind == EnemyKind::Heavy {
-                                self.pachul_heavies_killed += 1;
+                                st.heavies_killed += 1;
+                            }
+                            if ch_kind == CharacterKind::Galatto
+                                && self.character_options[CharacterKind::Galatto.index()]
+                                    .expression_mode
+                                    == 0
+                            {
+                                if let Some(galatto) = self
+                                    .characters
+                                    .iter_mut()
+                                    .find(|c| c.kind == CharacterKind::Galatto)
+                                {
+                                    galatto.trigger_galatto_celebration(&mut self.rng);
+                                }
                             }
                         } else {
                             let owner = (laser.owner as usize).min(1);
@@ -1379,7 +1394,7 @@ impl App {
                         self.audio_enabled && self.audio_hit_enabled,
                         self.audio_volume_pct * dist_gain,
                     );
-                    if laser.owner != PACHUL_LASER_OWNER {
+                    if laser_char_kind.is_none() {
                         let owner_slot = (laser.owner as usize).min(1);
                         let kill_scale =
                             if self.player_devices[owner_slot] == ControlDevice::Joystick1 {
@@ -1401,7 +1416,7 @@ impl App {
                         14,
                     );
                     self.particles.extend(burst);
-                    if laser.owner != PACHUL_LASER_OWNER {
+                    if laser_char_kind.is_none() {
                         let owner_slot = (laser.owner as usize).min(1);
                         if self.burst_remaining[owner_slot] > 0
                             && (self.player_burst_count[owner_slot] <= 6
@@ -1423,7 +1438,7 @@ impl App {
             let hit_dome =
                 ray_hit_dome(prev_pos, laser.dir).filter(|(t, _)| *t <= step + 0.08);
             if let Some((_, hit_pos)) = hit_dome {
-                if self.match_phase != MatchPhase::Finished && laser.owner != PACHUL_LASER_OWNER {
+                if self.match_phase != MatchPhase::Finished && !is_character_laser_owner(laser.owner) {
                     let owner = (laser.owner as usize).min(1);
                     self.player_misses[owner] += 1;
                 }
@@ -1441,7 +1456,7 @@ impl App {
             laser.pos = next_pos;
             if laser.ttl > 0.0 && laser.pos.y > -0.05 {
                 surviving_lasers.push(laser);
-            } else if self.match_phase != MatchPhase::Finished && laser.owner != PACHUL_LASER_OWNER {
+            } else if self.match_phase != MatchPhase::Finished && !is_character_laser_owner(laser.owner) {
                 let owner = (laser.owner as usize).min(1);
                 self.player_misses[owner] += 1;
             }
@@ -1729,17 +1744,12 @@ impl App {
             self.outer_dome_flicker_alpha = 14.0 / 255.0;
         }
 
-        let enabled_kinds = [self.show_pachul, self.show_daryl, self.show_galatto];
-        if enabled_kinds.iter().any(|&v| v) {
+        if self.character_options.iter().any(|o| o.visible) {
             let pachul_shots = update_characters(
                 &mut self.characters,
-                enabled_kinds,
+                &self.character_options,
                 dt,
-                self.character_scale,
                 &self.enemies,
-                self.pachul_can_shoot,
-                self.pachul_prefer_heavies,
-                self.pachul_shot_interval_s,
                 &mut self.rng,
             );
             for req in pachul_shots {
@@ -1747,7 +1757,7 @@ impl App {
                     break;
                 }
                 self.lasers.push(LaserShot {
-                    owner: PACHUL_LASER_OWNER,
+                    owner: character_laser_owner(req.shooter),
                     target_id: Some(req.target_id),
                     pos: req.origin,
                     dir: req.dir,
@@ -1756,7 +1766,7 @@ impl App {
                     ttl: 4.5,
                 });
                 if self.match_phase != MatchPhase::Finished {
-                    self.pachul_shots_fired += 1;
+                    self.character_stats[req.shooter.index()].shots_fired += 1;
                 }
                 self.audio.play(
                     SoundEffect::LaserBurst {

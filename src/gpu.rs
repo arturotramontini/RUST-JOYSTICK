@@ -19,7 +19,8 @@ use crate::mesh_asset::{
     load_caccia_alieno_asset, load_caccia_alieno_mh_asset, load_cannone_asset,
     load_cannone_mh_asset, load_cannone_rinculo_asset, load_cannone_rinculo_mh_asset,
     load_asteroide1_asset, load_asteroide2_asset, load_corazzato_alieno_asset,
-    load_corazzato_alieno_mh_asset, load_daryl_asset, load_galatto_asset, load_pachul_asset,
+    load_corazzato_alieno_mh_asset, load_daryl_split_assets, load_galatto_split_assets,
+    load_pachul_asset,
     load_sonda_aliena_asset,
     load_sonda_aliena_mh_asset, load_torretta_asset, load_torretta_mh_asset, GpuTexturedMesh,
     TexturedMeshVertex,
@@ -133,7 +134,10 @@ pub struct GpuState {
     pub cannon_recoil_mesh_mh: GpuTexturedMesh,
     pub pachul_mesh: GpuTexturedMesh,
     pub daryl_mesh: GpuTexturedMesh,
+    pub daryl_left_leg_mesh: GpuTexturedMesh,
+    pub daryl_right_leg_mesh: GpuTexturedMesh,
     pub galatto_mesh: GpuTexturedMesh,
+    pub galatto_left_arm_mesh: GpuTexturedMesh,
     pub enemy_octa_vertex_buffer: wgpu::Buffer,
     pub enemy_octa_index_buffer: wgpu::Buffer,
     pub enemy_octa_index_count: u32,
@@ -1596,23 +1600,48 @@ impl GpuState {
             MAX_CHARACTER_INSTANCES,
         );
 
-        let daryl_asset = load_daryl_asset();
+        let (daryl_body_asset, daryl_left_leg_asset, daryl_right_leg_asset) =
+            load_daryl_split_assets();
         let daryl_mesh = GpuTexturedMesh::from_asset(
             &device,
             &queue,
             &ground_bind_group_layout,
             "daryl",
-            &daryl_asset,
+            &daryl_body_asset,
+            MAX_CHARACTER_INSTANCES,
+        );
+        let daryl_left_leg_mesh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "daryl_left_leg",
+            &daryl_left_leg_asset,
+            MAX_CHARACTER_INSTANCES,
+        );
+        let daryl_right_leg_mesh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "daryl_right_leg",
+            &daryl_right_leg_asset,
             MAX_CHARACTER_INSTANCES,
         );
 
-        let galatto_asset = load_galatto_asset();
+        let (galatto_body_asset, galatto_left_arm_asset) = load_galatto_split_assets();
         let galatto_mesh = GpuTexturedMesh::from_asset(
             &device,
             &queue,
             &ground_bind_group_layout,
             "galatto",
-            &galatto_asset,
+            &galatto_body_asset,
+            MAX_CHARACTER_INSTANCES,
+        );
+        let galatto_left_arm_mesh = GpuTexturedMesh::from_asset(
+            &device,
+            &queue,
+            &ground_bind_group_layout,
+            "galatto_left_arm",
+            &galatto_left_arm_asset,
             MAX_CHARACTER_INSTANCES,
         );
 
@@ -1776,7 +1805,10 @@ impl GpuState {
             cannon_recoil_mesh_mh,
             pachul_mesh,
             daryl_mesh,
+            daryl_left_leg_mesh,
+            daryl_right_leg_mesh,
             galatto_mesh,
+            galatto_left_arm_mesh,
             enemy_octa_vertex_buffer,
             enemy_octa_index_buffer,
             enemy_octa_index_count,
