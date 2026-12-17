@@ -381,6 +381,7 @@ impl App {
         });
         let mut manual_aim_active = [world_turned_turret; 2];
         let mut manual_pitch_active = [false; 2];
+        let mut sharp_manual_turn = [false; 2];
         for slot in 0..2 {
             if !self.player_enabled[slot] || (self.camera.first_person && slot != fps_slot) {
                 self.burst_remaining[slot] = 0;
@@ -390,6 +391,9 @@ impl App {
                 // Modalità First Person Shoot: cannone selezionato (G1 o G2) con DualSense (Stick DX o SX)
                 let aim_x = (rx + lx).clamp(-1.0, 1.0);
                 let aim_y = (ry + ly).clamp(-1.0, 1.0);
+                if aim_x.hypot(aim_y) >= 0.72 {
+                    sharp_manual_turn[slot] = true;
+                }
                 let turret_turned = aim_x.abs() > 0.0 || aim_y.abs() > 0.0;
                 if self.is_multishot_active(slot) && !fire_requested[slot] && turret_turned {
                     self.cancel_multishot(slot);
@@ -437,6 +441,17 @@ impl App {
                 }
                 ControlDevice::Trackpad => tp_dx.abs() > 0.0 || tp_dy.abs() > 0.0,
                 ControlDevice::MagicMouse => mm_dx.abs() > 0.0 || mm_dy.abs() > 0.0,
+                ControlDevice::None | ControlDevice::Joystick2 => false,
+            };
+            sharp_manual_turn[slot] = match self.player_devices[slot] {
+                ControlDevice::Joystick1 => rx.hypot(ry) >= 0.72,
+                ControlDevice::Mouse => mouse_dx.hypot(mouse_dy) >= 14.0,
+                ControlDevice::Keyboard => {
+                    !self.input.sprint
+                        && self.input.kb_smooth_x.hypot(self.input.kb_smooth_y) >= 0.85
+                }
+                ControlDevice::Trackpad => tp_dx.hypot(tp_dy) >= 14.0,
+                ControlDevice::MagicMouse => mm_dx.hypot(mm_dy) >= 14.0,
                 ControlDevice::None | ControlDevice::Joystick2 => false,
             };
             // Se il tasto sparo è rilasciato e giro la torretta, termina il multisparo e ricalcola i bersagli
@@ -525,6 +540,10 @@ impl App {
         let manual_fire_just_pressed = [
             fire_requested[0] && !self.prev_fire_requested[0],
             fire_requested[1] && !self.prev_fire_requested[1],
+        ];
+        let manual_fire_just_released = [
+            self.prev_fire_requested[0] && !fire_requested[0],
+            self.prev_fire_requested[1] && !fire_requested[1],
         ];
         self.prev_fire_requested = fire_requested;
 
@@ -771,8 +790,67 @@ impl App {
             let max_pitch = PlayerState::max_pitch_for(slot);
             let aim_dir = self.player.cannon_dir(slot);
             let aim_origin = self.player.cannon_tip(slot);
-            let scan_scale = self.player_scan_scale[slot].min(4) as f32;
-            let totally_manual = self.player_scan_scale[slot] == 0 && !self.player_auto[slot];
+            let no_pyramid = is_no_pyramid_mode(self.player_scan_scale[slot]);
+            let is_target_mode =
+                self.player_scan_scale[slot] == SCAN_SCALE_TARGET_MODE && !self.player_auto[slot];
+            let scan_scale = if no_pyramid {
+                0.0
+            } else {
+                self.player_scan_scale[slot].min(4) as f32
+            };
+            let totally_manual = no_pyramid && !self.player_auto[slot];
+            self.sticky_release_cooldown[slot] = (self.sticky_release_cooldown[slot] - dt).max(0.0);
+            if !is_target_mode {
+                self.sticky_target_id[slot] = None;
+            } else {
+                // Modalità Target: sgancia solo al rilascio del tasto di sparo o su brusca variazione di mira
+                if (manual_fire_just_released[slot] || sharp_manual_turn[slot])
+                    && self.sticky_target_id[slot].is_some()
+                {
+                    self.sticky_target_id[slot] = None;
+                    self.sticky_release_cooldown[slot] = 0.35;
+                }
+                // Verifica che l'eventuale bersaglio agganciato sia ancora vivo e dentro la cupola
+                if let Some(tid) = self.sticky_target_id[slot] {
+                    let still_valid = self
+                        .enemies
+                        .iter()
+                        .any(|e| e.id == tid && e.is_inside_dome());
+                    if !still_valid {
+                        self.sticky_target_id[slot] = None;
+                    }
+                }
+                // Ricerca manuale: appena il mirino magenta (zona 2×) prende un bersaglio, lo aggancia
+                if self.sticky_target_id[slot].is_none()
+                    && self.sticky_release_cooldown[slot] <= 0.0
+                {
+                    let mut best_hit: Option<(u64, f32)> = None;
+                    for enemy in &self.enemies {
+                        if !enemy.is_inside_dome() {
+                            continue;
+                        }
+                        let to_e = enemy.pos - aim_origin;
+                        let proj = to_e.dot(aim_dir);
+                        if proj <= 0.1 {
+                            continue;
+                        }
+                        let perp = (to_e - aim_dir * proj).length();
+                        if perp <= manual_effective_hit_radius(enemy.radius)
+                            && best_hit.is_none_or(|(_, bp)| proj < bp)
+                        {
+                            best_hit = Some((enemy.id, proj));
+                        }
+                    }
+                    if let Some((tid, _)) = best_hit {
+                        self.sticky_target_id[slot] = Some(tid);
+                    }
+                }
+            }
+            let sticky_target_idx = self.sticky_target_id[slot].and_then(|tid| {
+                self.enemies
+                    .iter()
+                    .position(|e| e.id == tid && e.is_inside_dome())
+            });
             let locked_idx = resolved_locked[slot];
             let other_locked_idx = resolved_locked[1 - slot];
             let multishot_busy = self.is_multishot_active(slot);
@@ -805,6 +883,9 @@ impl App {
             };
             let auto_target_idx = if multishot_busy {
                 None
+            } else if let Some(s_idx) = sticky_target_idx {
+                // Modalità Target: mantiene in mira il bersaglio agganciato manualmente dal mirino magenta
+                Some(s_idx)
             } else if let Some(p_idx) = prio_idx {
                 // Minaccia ravvicinata entro 2x cupola interna: priorità assoluta verso il più vicino
                 Some(p_idx)
@@ -852,7 +933,9 @@ impl App {
             };
 
             if let Some(idx) = auto_target_idx {
-                if !manual_aim_active[slot] {
+                let sticky_tracking =
+                    sticky_target_idx == Some(idx) && !sharp_manual_turn[slot];
+                if !manual_aim_active[slot] || sticky_tracking {
                     let to_enemy =
                         (self.enemies[idx].pos - self.player.cannon_base(slot)).normalize_or_zero();
                     let desired_yaw = to_enemy.x.atan2(-to_enemy.z);
@@ -869,7 +952,10 @@ impl App {
                         - std::f32::consts::PI;
                     let mut pitch_err = desired_pitch - cur_pitch;
 
-                    let (yaw_speed, pitch_speed, gain) = if locked_idx.is_none() && prio_idx.is_none() {
+                    let (yaw_speed, pitch_speed, gain) = if sticky_tracking {
+                        // Modalità Target: inseguimento pronto e tenace del bersaglio catturato
+                        ((4.2 * rot_mult).max(1.4), (3.4 * rot_mult).max(1.1), 10.5)
+                    } else if locked_idx.is_none() && prio_idx.is_none() {
                         if self.player_auto[slot] {
                             // Automatico (AI): sniffer variabile 0.1x..0.4x della velocità normale;
                             // se sta liberando un bersaglio già lockato dall'altro cannone, si sposta via più prontamente
@@ -1283,7 +1369,7 @@ impl App {
                 self.multishot_target_id[slot] = None;
                 self.multishot_shot_ids[slot].clear();
                 let centered_ok = !self.player_fire_only_centered[slot]
-                    || if self.player_scan_scale[slot] == 0 {
+                    || if is_no_pyramid_mode(self.player_scan_scale[slot]) {
                         has_manual_hit_enemy_in_dome(
                             self.player.cannon_tip(slot),
                             self.player.cannon_dir(slot),
@@ -1326,7 +1412,7 @@ impl App {
                         .is_some())
                 || (!in_multishot
                     && self.player_fire_only_centered[slot]
-                    && !if self.player_scan_scale[slot] == 0 {
+                    && !if is_no_pyramid_mode(self.player_scan_scale[slot]) {
                         has_manual_hit_enemy_in_dome(
                             self.player.cannon_tip(slot),
                             self.player.cannon_dir(slot),
@@ -1472,7 +1558,7 @@ impl App {
 
             // 1. Impatto sul nemico (solo per bersagli entrati dentro la cupola esterna)
             let is_manual_no_lock = !is_character_laser_owner(laser.owner)
-                && self.player_scan_scale[(laser.owner as usize).min(1)] == 0;
+                && is_no_pyramid_mode(self.player_scan_scale[(laser.owner as usize).min(1)]);
             let mut hit_enemy_idx = None;
             for (idx, enemy) in self.enemies.iter().enumerate() {
                 if !enemy.is_inside_dome() {

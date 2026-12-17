@@ -66,8 +66,8 @@ use crate::state::{
     find_locked_enemy_with_score,
     find_nearest_ahead_enemy, generate_universe_deepsky, generate_universe_stars,
     generate_visible_spawn_origin, has_centered_enemy_in_dome, has_manual_hit_enemy_in_dome,
-    help_md_path, list_saved_match_names, manual_effective_hit_radius, named_state_json_path,
-    ray_hit_dome,
+    help_md_path, is_no_pyramid_mode, list_saved_match_names, manual_effective_hit_radius,
+    named_state_json_path, ray_hit_dome,
     sanitize_save_name, segment_hits_sphere, smooth_axis,
     spawn_disintegration_burst, spawn_enemy_deep_space_with_kind, state_json_path,
     step_toward_delta,
@@ -81,7 +81,8 @@ use crate::state::{
     MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES, MAX_ENEMY_INSTANCES, MAX_HEAVIES_IN_DOME,
     MAX_HEX_FILL_VERTICES,
     MAX_OUTLINE_VERTICES, MAX_UNIVERSE_DEEPSKY, MAX_UNIVERSE_STARS, MAX_ZOOM_DIST,
-    MIN_NOSE_PITCH_RAD, MIN_ZOOM_DIST, ROLLING_WINDOW, TARGET_FPS, UNIVERSE_BASE_RADIUS,
+    MIN_NOSE_PITCH_RAD, MIN_ZOOM_DIST, ROLLING_WINDOW, SCAN_SCALE_TARGET_MODE, TARGET_FPS,
+    UNIVERSE_BASE_RADIUS,
     UNIVERSE_GALAXY_COUNT, UNIVERSE_NEBULA_COUNT, UNIVERSE_STAR_COUNT,
 };
 use crate::ui::{
@@ -135,6 +136,9 @@ struct App {
     enemies: Vec<Enemy>,
     next_enemy_id: u64,
     locked_enemy_id: [Option<u64>; 2],
+    /// Bersaglio "appiccicoso" mantenuto in modalità `Target` (ricerca manuale + aggancio tenace).
+    sticky_target_id: [Option<u64>; 2],
+    sticky_release_cooldown: [f32; 2],
     enemy_spawn_timer: f32,
     radar_angle: f32,
     particles: Vec<BurstParticle>,
@@ -403,6 +407,8 @@ impl App {
             enemies: Vec::new(),
             next_enemy_id: 1,
             locked_enemy_id: [None, None],
+            sticky_target_id: [None, None],
+            sticky_release_cooldown: [0.0, 0.0],
             enemy_spawn_timer: 0.6,
             radar_angle: 0.0,
             particles: Vec::new(),
@@ -622,12 +628,20 @@ impl App {
         let origins = [player.cannon_tip(0), player.cannon_tip(1)];
         let dirs = [player.cannon_dir(0), player.cannon_dir(1)];
         let scales = [
-            player_scan_scale[0].min(4) as f32,
-            player_scan_scale[1].min(4) as f32,
+            if is_no_pyramid_mode(player_scan_scale[0]) {
+                0.0
+            } else {
+                player_scan_scale[0].min(4) as f32
+            },
+            if is_no_pyramid_mode(player_scan_scale[1]) {
+                0.0
+            } else {
+                player_scan_scale[1].min(4) as f32
+            },
         ];
         let can_lock = [
-            active_slots[0] && sight_active[0] && player_scan_scale[0] > 0,
-            active_slots[1] && sight_active[1] && player_scan_scale[1] > 0,
+            active_slots[0] && sight_active[0] && !is_no_pyramid_mode(player_scan_scale[0]),
+            active_slots[1] && sight_active[1] && !is_no_pyramid_mode(player_scan_scale[1]),
         ];
 
         // Verifica se ciascuno slot ha ancora nella piramide il bersaglio agganciato al frame precedente

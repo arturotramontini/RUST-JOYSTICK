@@ -808,6 +808,14 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                                 .on_hover_text(
                                                     "Nessuna area di intercettazione: mira totalmente manuale senza alcun automatismo di aggancio al bersaglio.",
                                                 );
+                                            ui.selectable_value(
+                                                my_scan_scale,
+                                                crate::state::SCAN_SCALE_TARGET_MODE,
+                                                "Target",
+                                            )
+                                            .on_hover_text(
+                                                "Ricerca totalmente manuale (nessuna piramide): appena il mirino magenta aggancia un bersaglio lo mantiene in mira finché non viene abbattuto, non rilasci il tasto di sparo o non esegui una brusca variazione di mira.",
+                                            );
                                             for n in 1_u8..=4 {
                                                 ui.selectable_value(
                                                     my_scan_scale,

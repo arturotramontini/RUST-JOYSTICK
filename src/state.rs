@@ -64,11 +64,20 @@ pub const ENEMY_LOCK_TAN: f32 = 0.2475; // ~13.9° (base 2x) -> ~11 m di raggio 
 pub const ENEMY_LOCK_MIN_HALF_SIDE: f32 = 1.90; // Semi-lato minimo vicino alla cupola interna (base 2x)
 pub const ENEMY_HIT_RADIUS: f32 = 0.95;
 /// Moltiplicatore (2×) della zona efficace d'impatto e del cerchio/riquadro magenta
-/// in modalità "Nessuna" area di intercettazione (manuale senza aggancio automatico).
+/// in modalità "Nessuna" o "Target" (ricerca manuale senza piramide).
 pub const MANUAL_HIT_ZONE_MULT: f32 = 2.0;
+/// Valore di `player_scan_scale` per la modalità `Target` (ricerca totalmente manuale,
+/// ma una volta che il mirino magenta aggancia il bersaglio lo mantiene in mira
+/// fino al rilascio dello sparo o a una brusca variazione di direzione/rotazione).
+pub const SCAN_SCALE_TARGET_MODE: u8 = 5;
+
+/// Restituisce `true` se la modalità non usa la piramide di intercettazione (`Nessuna` o `Target`).
+pub const fn is_no_pyramid_mode(scan_scale: u8) -> bool {
+    scan_scale == 0 || scan_scale == SCAN_SCALE_TARGET_MODE
+}
 
 /// Raggio della zona efficace in cui un colpo abbatte/colpisce il bersaglio
-/// in modalità "Nessuna" area di intercettazione (`scan_scale == 0`).
+/// in modalità senza piramide (`Nessuna` o `Target`).
 pub fn manual_effective_hit_radius(enemy_radius: f32) -> f32 {
     (enemy_radius + 0.50).max(ENEMY_HIT_RADIUS) * MANUAL_HIT_ZONE_MULT
 }

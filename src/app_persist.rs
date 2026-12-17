@@ -81,8 +81,8 @@ impl App {
             crate::state::sanitize_burst_count(saved.p2_burst_count),
         ];
         self.player_scan_scale = [
-            saved.p1_scan_scale.min(4),
-            saved.p2_scan_scale.min(4),
+            saved.p1_scan_scale.min(SCAN_SCALE_TARGET_MODE),
+            saved.p2_scan_scale.min(SCAN_SCALE_TARGET_MODE),
         ];
         self.player_multishot = [saved.p1_multishot.min(100), saved.p2_multishot.min(100)];
 
@@ -338,6 +338,9 @@ impl App {
         self.heavy_trails.clear();
         self.toxic_trails.clear();
         self.locked_enemy_id = [None, None];
+        self.sticky_target_id = [None, None];
+        self.sticky_release_cooldown = [0.0, 0.0];
+        self.prev_fire_requested = [false, false];
         self.enemy_spawn_timer = 0.6;
         self.radar_angle = 0.0;
         self.enemies_shot_down = 0;
@@ -755,6 +758,9 @@ impl App {
         self.heavy_trails.clear();
         self.toxic_trails.clear();
         self.locked_enemy_id = [None, None];
+        self.sticky_target_id = [None, None];
+        self.sticky_release_cooldown = [0.0, 0.0];
+        self.prev_fire_requested = [false, false];
         self.burst_remaining = [0, 0];
         self.multishot_remaining = [0, 0];
         self.multishot_target_id = [None, None];

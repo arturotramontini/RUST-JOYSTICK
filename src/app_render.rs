@@ -756,7 +756,11 @@ impl App {
             } else {
                 (self.player.cannon_tip(slot), self.player.cannon_dir(slot))
             };
-            let scan_scale = self.player_scan_scale[slot].min(4) as f32;
+            let scan_scale = if is_no_pyramid_mode(self.player_scan_scale[slot]) {
+                0.0
+            } else {
+                self.player_scan_scale[slot].min(4) as f32
+            };
             if scan_scale <= 0.0 {
                 continue;
             }
@@ -839,7 +843,11 @@ impl App {
                 (sight_start, beam_dir)
             };
             let s_col = sight_colors[slot];
-            let scan_scale = self.player_scan_scale[slot].min(4) as f32;
+            let scan_scale = if is_no_pyramid_mode(self.player_scan_scale[slot]) {
+                0.0
+            } else {
+                self.player_scan_scale[slot].min(4) as f32
+            };
             let slot_locked = locked_idx[slot];
             let dome_hit = ray_hit_dome(cone_origin, cone_dir);
             let beam_dome_hit = if multishot_active[slot] {
@@ -967,25 +975,35 @@ impl App {
                     });
                 }
             } else if scan_scale == 0.0 {
-                // Modalità "nessun aggancio" (totalmente manuale): nessun lock automatico,
-                // ma evidenzia con un cerchio magenta la zona efficace di impatto quando un bersaglio
-                // si trova esattamente sulla linea di tiro del cannone.
-                let mut manual_hit: Option<(usize, f32)> = None;
-                for (idx, enemy) in self.enemies.iter().enumerate() {
-                    if !enemy.is_inside_dome() {
-                        continue;
-                    }
-                    let to_e = enemy.pos - sight_start;
-                    let proj = to_e.dot(beam_dir);
-                    if proj <= 0.1 {
-                        continue;
-                    }
-                    let perp = (to_e - beam_dir * proj).length();
-                    let eff_hit_r = manual_effective_hit_radius(enemy.radius);
-                    if perp <= eff_hit_r
-                        && manual_hit.is_none_or(|(_, best_proj)| proj < best_proj)
-                    {
-                        manual_hit = Some((idx, proj));
+                // Modalità "Nessuna" o "Target" (senza piramide): evidenzia con un cerchio magenta
+                // la zona efficace 2× d'impatto; in modalità Target mostra il bersaglio mantenuto in mira.
+                let sticky_idx = if self.player_scan_scale[slot] == SCAN_SCALE_TARGET_MODE {
+                    self.sticky_target_id[slot].and_then(|tid| {
+                        self.enemies
+                            .iter()
+                            .position(|e| e.id == tid && e.is_inside_dome())
+                    })
+                } else {
+                    None
+                };
+                let mut manual_hit: Option<(usize, f32)> = sticky_idx.map(|idx| (idx, 0.0));
+                if manual_hit.is_none() {
+                    for (idx, enemy) in self.enemies.iter().enumerate() {
+                        if !enemy.is_inside_dome() {
+                            continue;
+                        }
+                        let to_e = enemy.pos - sight_start;
+                        let proj = to_e.dot(beam_dir);
+                        if proj <= 0.1 {
+                            continue;
+                        }
+                        let perp = (to_e - beam_dir * proj).length();
+                        let eff_hit_r = manual_effective_hit_radius(enemy.radius);
+                        if perp <= eff_hit_r
+                            && manual_hit.is_none_or(|(_, best_proj)| proj < best_proj)
+                        {
+                            manual_hit = Some((idx, proj));
+                        }
                     }
                 }
                 if let Some((idx, _)) = manual_hit {
