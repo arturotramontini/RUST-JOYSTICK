@@ -147,6 +147,9 @@ pub struct UiStateMut<'a> {
     pub interstellar_ship_align: &'a mut bool,
     pub interstellar_speed: &'a mut f32,
     pub interstellar_route_markers: &'a mut bool,
+    pub interstellar_route_ref_points: &'a mut bool,
+    pub interstellar_ref_ns_pct: &'a mut f32,
+    pub interstellar_ref_we_pct: &'a mut f32,
     pub interstellar_road_color: &'a mut String,
     pub interstellar_road_height: &'a mut f32,
     pub interstellar_asteroids_enabled: &'a mut bool,
@@ -1415,7 +1418,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                                 })
                                                 .response
                                                 .on_hover_text(
-                                                    "0 = espressioni automatiche decise dal programma; 1.. = mantiene fissa l'espressione scelta.",
+                                                    "0 = automatico (Galatto: Seriosa fuori schermo, cambia espressione in sequenza ogni volta che entra davanti allo schermo entro ±45°); 1.. = mantiene fissa l'espressione scelta.",
                                                 );
                                                 ui.checkbox(
                                                     &mut opts.can_shoot,
@@ -1601,6 +1604,36 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         ui.add_space(12.0);
                         ui.checkbox(state.interstellar_ship_align, "Adatta astronave alla rotta");
                     });
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.checkbox(
+                            state.interstellar_route_ref_points,
+                            "Punti riferimento rotta (N/E/S/O)",
+                        )
+                        .on_hover_text(
+                            "Mostra i 4 punti di riferimento (Nord blu, Est rosso, Sud giallo, Ovest verde) sul piano base e sulla strada visibile, con le 4 linee perpendicolari di collegamento.",
+                        );
+                    });
+                    if *state.interstellar_route_ref_points {
+                        ui.horizontal(|ui| {
+                            ui.add_space(24.0);
+                            ui.label("Distanza N–S:");
+                            ui.add(
+                                egui::Slider::new(state.interstellar_ref_ns_pct, 10.0..=100.0)
+                                    .fixed_decimals(0)
+                                    .suffix("%"),
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.add_space(24.0);
+                            ui.label("Distanza O–E:");
+                            ui.add(
+                                egui::Slider::new(state.interstellar_ref_we_pct, 10.0..=100.0)
+                                    .fixed_decimals(0)
+                                    .suffix("%"),
+                            );
+                        });
+                    }
                     ui.horizontal(|ui| {
                         ui.add_space(12.0);
                         ui.checkbox(state.interstellar_route_markers, "Strada e meta");

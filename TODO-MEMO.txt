@@ -1,5 +1,7 @@
 # TODO / MEMO — RUST-JOYSTICK
 
-- 
+-  
 quando salvo partita , se non c'è un nome , usa un modello fatto così: "partita-AAAA-MM-GG-HH-MM-SS.json"
 dove i placeholder sono anno,mese,giorno,ora,minuto,secondi.
+-fatto
+

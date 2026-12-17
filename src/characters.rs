@@ -14,6 +14,10 @@ pub const GALATTO_LEFT_ARM_TIP_LEN: f32 = 0.87;
 pub const DARYL_LEFT_LEG_PIVOT: Vec3 = Vec3::new(-0.125, 0.460, 0.0);
 pub const DARYL_RIGHT_LEG_PIVOT: Vec3 = Vec3::new(0.125, 0.460, 0.0);
 
+/// Angolo orizzontale massimo (`±gradi`) entro cui un personaggio è considerato
+/// rivolto con la parte anteriore verso lo schermo del display.
+pub const CHARACTER_FACING_SCREEN_DEG: f32 = 45.0;
+
 /// Espressioni facciali animate di Galatto (codificate in `yaw_and_pad.w` dello shader).
 pub const GALATTO_FACE_NEUTRAL: u8 = 0;
 pub const GALATTO_FACE_BLINK: u8 = 1;
@@ -23,6 +27,19 @@ pub const GALATTO_FACE_FOCUSED: u8 = 4;
 pub const GALATTO_FACE_SURPRISED: u8 = 5;
 pub const GALATTO_FACE_HAPPY: u8 = 6;
 pub const GALATTO_FACE_CALM_SERIOUS: u8 = 7;
+
+/// Sequenza ciclica di espressioni mostrate da Galatto ogni volta che entra nell'angolo
+/// frontale davanti allo schermo (`±CHARACTER_FACING_SCREEN_DEG`).
+/// Esclude `GALATTO_FACE_CALM_SERIOUS` perché è l'espressione mantenuta quando non guarda lo schermo.
+pub const GALATTO_SCREEN_EXPR_CYCLE: [u8; 7] = [
+    GALATTO_FACE_NEUTRAL,    // 1: Contenta
+    GALATTO_FACE_WINK_LEFT,  // 2: Occhiolino SX
+    GALATTO_FACE_WINK_RIGHT, // 3: Occhiolino DX
+    GALATTO_FACE_FOCUSED,    // 4: Concentrato
+    GALATTO_FACE_SURPRISED,  // 5: Sorpreso
+    GALATTO_FACE_HAPPY,      // 6: Felice
+    GALATTO_FACE_BLINK,      // 8: Occhi chiusi
+];
 
 fn default_true() -> bool {
     true
@@ -225,7 +242,10 @@ pub struct Character {
     pub face_expr: u8,
     pub face_timer: f32,
     pub face_duration: f32,
-    pub next_face_cooldown: f32,
+    /// `true` se al frame precedente la parte anteriore era rivolta verso lo schermo (`±CHARACTER_FACING_SCREEN_DEG`).
+    pub was_facing_screen: bool,
+    /// Indice della prossima espressione in `GALATTO_SCREEN_EXPR_CYCLE` al prossimo ingresso davanti allo schermo.
+    pub screen_expr_cursor: usize,
     pub behavior: CharacterBehavior,
     pub walk_phase: f32,
     pub target_speed: f32,
@@ -258,7 +278,8 @@ impl Character {
             },
             face_timer: 0.0,
             face_duration: 0.0,
-            next_face_cooldown: 2.2,
+            was_facing_screen: false,
+            screen_expr_cursor: 0,
             behavior: CharacterBehavior::Idle { remaining: 2.0 },
             walk_phase: 0.0,
             target_speed: 2.2,
@@ -266,6 +287,79 @@ impl Character {
             shoot_cooldown,
             retarget_cooldown: 0.0,
             attack_state: PachulAttackState::None,
+        }
+    }
+
+    /// Versore orizzontale (piano XZ) della parte anteriore (faccia) del personaggio.
+    pub fn forward_xz(&self) -> Vec3 {
+        Vec3::new(self.yaw.sin(), 0.0, -self.yaw.cos())
+    }
+
+    /// Restituisce `true` se la parte anteriore del personaggio è rivolta verso lo schermo/camera
+    /// (`camera_eye`) entro un angolo orizzontale di `±max_angle_deg` gradi.
+    pub fn is_facing_camera(&self, camera_eye: Vec3, max_angle_deg: f32) -> bool {
+        let to_cam = Vec3::new(camera_eye.x - self.pos.x, 0.0, camera_eye.z - self.pos.z);
+        let len_sq = to_cam.length_squared();
+        if len_sq < 1e-6 {
+            return false;
+        }
+        let to_cam_dir = to_cam / len_sq.sqrt();
+        let cos_thresh = max_angle_deg.clamp(0.0, 180.0).to_radians().cos();
+        self.forward_xz().dot(to_cam_dir) >= cos_thresh
+    }
+
+    /// Aggiorna l'espressione facciale di Galatto in base alla modalità scelta e all'orientamento rispetto allo schermo:
+    /// - `expression_mode > 0`: mantiene fissa l'espressione selezionata dall'utente.
+    /// - `expression_mode == 0`: fuori da `±CHARACTER_FACING_SCREEN_DEG` mantiene sempre `Seriosa`;
+    ///   ogni volta che entra nell'angolo davanti allo schermo passa alla prossima espressione della sequenza
+    ///   `GALATTO_SCREEN_EXPR_CYCLE` (ciclando 1..N) e la mantiene finché resta davanti allo schermo.
+    pub fn update_galatto_screen_expression(&mut self, camera_eye: Vec3, expression_mode: u8) {
+        if self.kind != CharacterKind::Galatto {
+            return;
+        }
+        if expression_mode > 0 {
+            self.was_facing_screen = false;
+            self.face_expr = galatto_fixed_expr_from_mode(expression_mode);
+            self.face_duration = 1.0;
+            self.face_timer = 0.5;
+            return;
+        }
+        let facing_now = self.is_facing_camera(camera_eye, CHARACTER_FACING_SCREEN_DEG);
+        if facing_now {
+            if !self.was_facing_screen {
+                self.was_facing_screen = true;
+                let expr = GALATTO_SCREEN_EXPR_CYCLE
+                    [self.screen_expr_cursor % GALATTO_SCREEN_EXPR_CYCLE.len()];
+                self.screen_expr_cursor =
+                    (self.screen_expr_cursor + 1) % GALATTO_SCREEN_EXPR_CYCLE.len();
+                self.face_expr = expr;
+            }
+            // Mantiene piena intensità per tutto il tempo in cui resta rivolto verso lo schermo
+            self.face_duration = 1.0;
+            self.face_timer = 0.5;
+        } else {
+            self.was_facing_screen = false;
+            self.face_expr = GALATTO_FACE_CALM_SERIOUS;
+            self.face_duration = 0.0;
+            self.face_timer = 0.0;
+        }
+    }
+
+    /// Numero dell'espressione corrente coerente con l'elenco UI (`1..=8` per Galatto, `1` per Pachul/Daryl).
+    pub fn current_expression_number(&self) -> u8 {
+        if self.kind != CharacterKind::Galatto {
+            return 1;
+        }
+        match self.face_expr {
+            GALATTO_FACE_NEUTRAL => 1,
+            GALATTO_FACE_WINK_LEFT => 2,
+            GALATTO_FACE_WINK_RIGHT => 3,
+            GALATTO_FACE_FOCUSED => 4,
+            GALATTO_FACE_SURPRISED => 5,
+            GALATTO_FACE_HAPPY => 6,
+            GALATTO_FACE_CALM_SERIOUS => 7,
+            GALATTO_FACE_BLINK => 8,
+            _ => 1,
         }
     }
 
@@ -327,25 +421,6 @@ impl Character {
             (elapsed / ramp).clamp(0.0, 1.0).min((rem / ramp).clamp(0.0, 1.0))
         };
         (self.face_expr as f32) * 2.0 + intensity
-    }
-
-    /// Attiva un'espressione di complicità (occhiolino o sorriso felice) dopo un abbattimento di Galatto.
-    pub fn trigger_galatto_celebration(&mut self, rng: &mut SimpleRng) {
-        if self.kind != CharacterKind::Galatto {
-            return;
-        }
-        let roll = rng.range_f32(0.0, 1.0);
-        let (expr, dur) = if roll < 0.40 {
-            (GALATTO_FACE_WINK_LEFT, 1.75)
-        } else if roll < 0.80 {
-            (GALATTO_FACE_WINK_RIGHT, 1.75)
-        } else {
-            (GALATTO_FACE_HAPPY, 1.95)
-        };
-        self.face_expr = expr;
-        self.face_duration = dur;
-        self.face_timer = dur;
-        self.next_face_cooldown = rng.range_f32(3.0, 5.2);
     }
 
     /// Posizione mondo del giunto spalla del braccio sinistro di Galatto (stessa convenzione di `vs_textured_mesh`).
@@ -618,81 +693,33 @@ fn lower_galatto_arm(ch: &mut Character, dt: f32) {
     ch.arm_pitch = (ch.arm_pitch - GALATTO_ARM_LOWER_SPEED * dt).max(0.0);
 }
 
-/// Aggiorna le espressioni facciali di Galatto:
-/// - `expression_mode == 0`: automatiche (concentrato in mira, battito di ciglia, occhiolino, ecc.)
-/// - `expression_mode >= 1`: mantiene fissa l'espressione selezionata dall'utente.
-fn update_galatto_expression(ch: &mut Character, expression_mode: u8, dt: f32, rng: &mut SimpleRng) {
+fn galatto_fixed_expr_from_mode(expression_mode: u8) -> u8 {
+    match expression_mode {
+        1 => GALATTO_FACE_NEUTRAL,
+        2 => GALATTO_FACE_WINK_LEFT,
+        3 => GALATTO_FACE_WINK_RIGHT,
+        4 => GALATTO_FACE_FOCUSED,
+        5 => GALATTO_FACE_SURPRISED,
+        6 => GALATTO_FACE_HAPPY,
+        7 => GALATTO_FACE_CALM_SERIOUS,
+        8 => GALATTO_FACE_BLINK,
+        _ => GALATTO_FACE_NEUTRAL,
+    }
+}
+
+/// Applica l'eventuale espressione fissa di Galatto (`expression_mode >= 1`).
+/// Quando `expression_mode == 0`, l'espressione è gestita da `Character::update_galatto_screen_expression`
+/// in base all'orientamento rispetto allo schermo (`±CHARACTER_FACING_SCREEN_DEG`).
+fn update_galatto_expression(ch: &mut Character, expression_mode: u8, _dt: f32, _rng: &mut SimpleRng) {
     if ch.kind != CharacterKind::Galatto {
         return;
     }
     if expression_mode > 0 {
-        let fixed_expr = match expression_mode {
-            1 => GALATTO_FACE_NEUTRAL,
-            2 => GALATTO_FACE_WINK_LEFT,
-            3 => GALATTO_FACE_WINK_RIGHT,
-            4 => GALATTO_FACE_FOCUSED,
-            5 => GALATTO_FACE_SURPRISED,
-            6 => GALATTO_FACE_HAPPY,
-            7 => GALATTO_FACE_CALM_SERIOUS,
-            8 => GALATTO_FACE_BLINK,
-            _ => GALATTO_FACE_NEUTRAL,
-        };
-        ch.face_expr = fixed_expr;
+        ch.was_facing_screen = false;
+        ch.face_expr = galatto_fixed_expr_from_mode(expression_mode);
         ch.face_duration = 1.0;
         // 0.5 -> intensità piena (1.0) per tutte le espressioni, compreso Blink (sin(PI*0.5) = 1.0)
         ch.face_timer = 0.5;
-        return;
-    }
-    let is_attacking = !matches!(ch.attack_state, PachulAttackState::None);
-    if is_attacking {
-        if ch.face_expr != GALATTO_FACE_FOCUSED {
-            ch.face_expr = GALATTO_FACE_FOCUSED;
-            ch.face_duration = 1.0;
-            ch.face_timer = 0.84;
-        } else {
-            // Mantieni l'espressione concentrata attiva per tutta la durata della mira/raffica
-            ch.face_timer = (ch.face_timer - dt).max(0.35);
-            let elapsed = ch.face_duration - ch.face_timer;
-            if elapsed < 0.16 {
-                ch.face_timer = (ch.face_timer - dt).max(0.35);
-            }
-        }
-        return;
-    }
-
-    // In modalità Auto, lo stato di riposo predefinito di Galatto è l'espressione n.7 (Seriosa)
-    let is_resting_default =
-        ch.face_expr == GALATTO_FACE_CALM_SERIOUS && ch.face_duration <= 0.0;
-    if !is_resting_default {
-        ch.face_timer -= dt;
-        if ch.face_timer <= 0.0 {
-            ch.face_expr = GALATTO_FACE_CALM_SERIOUS;
-            ch.face_timer = 0.0;
-            ch.face_duration = 0.0;
-            ch.next_face_cooldown = rng.range_f32(2.0, 4.6);
-        }
-        return;
-    }
-
-    ch.next_face_cooldown -= dt;
-    if ch.next_face_cooldown <= 0.0 {
-        let roll = rng.range_f32(0.0, 1.0);
-        let (expr, dur) = if roll < 0.30 {
-            (GALATTO_FACE_BLINK, 0.24)
-        } else if roll < 0.44 {
-            (GALATTO_FACE_WINK_LEFT, rng.range_f32(1.45, 1.95))
-        } else if roll < 0.58 {
-            (GALATTO_FACE_WINK_RIGHT, rng.range_f32(1.45, 1.95))
-        } else if roll < 0.74 {
-            (GALATTO_FACE_NEUTRAL, rng.range_f32(1.70, 2.50))
-        } else if roll < 0.88 {
-            (GALATTO_FACE_HAPPY, rng.range_f32(1.50, 2.05))
-        } else {
-            (GALATTO_FACE_SURPRISED, rng.range_f32(1.30, 1.75))
-        };
-        ch.face_expr = expr;
-        ch.face_duration = dur;
-        ch.face_timer = dur;
     }
 }
 
@@ -1647,50 +1674,53 @@ mod tests {
     }
 
     #[test]
-    fn galatto_expressions_cycle_and_celebrate() {
-        use crate::state::spawn_enemy_on_dome;
+    fn galatto_expressions_cycle_on_screen_entry_and_fixed_modes() {
         let mut rng = SimpleRng::from_time();
-        let mut galatto = Character::new(CharacterKind::Galatto, Vec3::new(3.0, 0.0, 14.0), 0.0, 10.0);
+        let mut galatto = Character::new(CharacterKind::Galatto, Vec3::new(0.0, 0.0, 0.0), 0.0, 10.0);
         // Default a riposo = n.7 Seriosa (7 * 2 + 1 = 15.0)
         assert_eq!(galatto.face_expr, GALATTO_FACE_CALM_SERIOUS);
         assert!((galatto.galatto_face_code() - 15.0).abs() < 1e-4);
         assert_eq!(CharacterKind::Galatto.expression_label(1), "1: Contenta");
 
-        // 1) Celebrazione (occhiolino o felice)
-        galatto.trigger_galatto_celebration(&mut rng);
-        assert!(matches!(
-            galatto.face_expr,
-            GALATTO_FACE_WINK_LEFT | GALATTO_FACE_WINK_RIGHT | GALATTO_FACE_HAPPY
-        ));
+        // Camera davanti a Galatto (yaw = 0 -> forward = (0, 0, -1))
+        let eye_front = Vec3::new(0.0, 2.0, -10.0);
+        // Camera a 40° (dentro ±45°)
+        let eye_inside_45 = Vec3::new(40.0_f32.to_radians().sin() * 10.0, 2.0, -40.0_f32.to_radians().cos() * 10.0);
+        // Camera a 60° (fuori ±45°)
+        let eye_outside_45 = Vec3::new(60.0_f32.to_radians().sin() * 10.0, 2.0, -60.0_f32.to_radians().cos() * 10.0);
+
+        // Fuori angolo -> Seriosa
+        galatto.update_galatto_screen_expression(eye_outside_45, 0);
+        assert_eq!(galatto.face_expr, GALATTO_FACE_CALM_SERIOUS);
+
+        // Cicla tutte le N espressioni in sequenza, poi ricomincia dalla n.1
+        for cycle in 0..2 {
+            for &expected_expr in &GALATTO_SCREEN_EXPR_CYCLE {
+                // Entra nell'angolo -> mostra la prossima espressione
+                galatto.update_galatto_screen_expression(eye_front, 0);
+                assert_eq!(
+                    galatto.face_expr, expected_expr,
+                    "ciclo {cycle}: attesa espressione {expected_expr}"
+                );
+                // Resta nell'angolo (anche spostandosi entro ±45°) -> mantiene la stessa espressione
+                galatto.update_galatto_screen_expression(eye_inside_45, 0);
+                assert_eq!(galatto.face_expr, expected_expr);
+                // Esce dall'angolo -> torna Seriosa
+                galatto.update_galatto_screen_expression(eye_outside_45, 0);
+                assert_eq!(galatto.face_expr, GALATTO_FACE_CALM_SERIOUS);
+            }
+        }
+
+        // Modalità espressione fissa (es. 7 = Seriosa, 8 = Occhi chiusi)
         let mut chars = vec![galatto];
         let mut opts = [CharacterOptions::default(); 3];
-        opts[CharacterKind::Galatto.index()].can_shoot = false;
-        update_characters(&mut chars, &opts, 0.25, &[], &mut rng);
-        assert!(
-            chars[0].galatto_face_code() >= 4.0,
-            "Codice espressione celebrazione non attivo: {}",
-            chars[0].galatto_face_code()
-        );
-
-        // 2) Espressione concentrata automatica durante la mira
-        let mut heavy = spawn_enemy_on_dome(&mut rng, Vec3::ZERO, 88);
-        heavy.kind = EnemyKind::Heavy;
-        heavy.pos = Vec3::new(3.0, 12.0, -18.0);
-        let enemies = [heavy];
-        opts[CharacterKind::Galatto.index()].can_shoot = true;
-        chars[0].shoot_cooldown = 0.01;
-        update_characters(&mut chars, &opts, 0.04, &enemies, &mut rng);
-        assert_eq!(chars[0].face_expr, GALATTO_FACE_FOCUSED);
-        assert!(chars[0].galatto_face_code() >= 8.0);
-
-        // 3) Modalità espressione fissa (es. 2 = Occhiolino SX, 7 = Seriosa, 8 = Occhi chiusi)
         opts[CharacterKind::Galatto.index()].expression_mode = 7;
-        update_characters(&mut chars, &opts, 0.04, &enemies, &mut rng);
+        update_characters(&mut chars, &opts, 0.04, &[], &mut rng);
         assert_eq!(chars[0].face_expr, GALATTO_FACE_CALM_SERIOUS);
         assert!((chars[0].galatto_face_code() - (7.0 * 2.0 + 1.0)).abs() < 1e-4);
 
         opts[CharacterKind::Galatto.index()].expression_mode = 8;
-        update_characters(&mut chars, &opts, 0.04, &enemies, &mut rng);
+        update_characters(&mut chars, &opts, 0.04, &[], &mut rng);
         assert_eq!(chars[0].face_expr, GALATTO_FACE_BLINK);
         assert!((chars[0].galatto_face_code() - (1.0 * 2.0 + 1.0)).abs() < 1e-4);
     }

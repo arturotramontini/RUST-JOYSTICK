@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "name": "daryl",
-  "generator": "rust-texture v1.0.2",
+  "generator": "rust-texture v1.0.3",
   "mesh_file": "mesh.obj",
   "material_file": "material.mtl",
   "texture_file": "texture.png",
@@ -22,8 +22,8 @@
     "forward": "+Z",
     "unit": "meter"
   },
-  "vertex_count": 4076,
-  "triangle_count": 3200,
+  "vertex_count": 4341,
+  "triangle_count": 3700,
   "bounds": {
     "min": [
       -0.54,
@@ -32,13 +32,13 @@
     ],
     "max": [
       0.418215,
-      1.7872169,
-      0.258
+      1.7622169,
+      0.26
     ],
     "size": [
       0.958215,
-      1.7872169,
-      0.694
+      1.7622169,
+      0.696
     ]
   },
   "anchors": {

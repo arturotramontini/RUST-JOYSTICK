@@ -152,13 +152,17 @@ impl App {
             let lat_dir = (h_right * half_w + l_up * bank_m).normalize_or_zero();
             (tang, lat_dir, half_w)
         };
-        // Proiezione dei punti estremi del piano (±62 m Nord/Sud e ±62 m Ovest/Est) sulla strada
-        let dt_plane = 62.0 / (72.0 + 260.0);
-        let p_south = route_base_curve((route_t_c - dt_plane).max(0.0));
-        let p_north = route_base_curve((route_t_c + dt_plane).min(1.0));
+        // Proiezione dei punti estremi del piano (±62 m scalati N/S e O/E) sulla strada
+        let ref_ns_dist = 62.0 * (self.interstellar_ref_ns_pct.clamp(10.0, 100.0) / 100.0);
+        let ref_we_dist = 62.0 * (self.interstellar_ref_we_pct.clamp(10.0, 100.0) / 100.0);
+        let dt_plane = ref_ns_dist / (72.0 + 260.0);
+        let route_t_south = (route_t_c - dt_plane).max(0.0);
+        let route_t_north = (route_t_c + dt_plane).min(1.0);
+        let p_south = route_base_curve(route_t_south);
+        let p_north = route_base_curve(route_t_north);
         let (_tang_tc, lat_tc, _hw_tc) = route_cross(route_t_c);
-        let p_west = route_base_curve(route_t_c) - lat_tc * 62.0;
-        let p_east = route_base_curve(route_t_c) + lat_tc * 62.0;
+        let p_west = route_base_curve(route_t_c) - lat_tc * ref_we_dist;
+        let p_east = route_base_curve(route_t_c) + lat_tc * ref_we_dist;
         let route_plane_fwd = (p_north - p_south).normalize_or_zero();
         let route_v_lat = (p_east - p_west).normalize_or_zero();
         let route_plane_up = route_v_lat.cross(route_plane_fwd).normalize_or_zero();
@@ -1540,6 +1544,75 @@ impl App {
                 }
             }
 
+            if self.interstellar_route_ref_points {
+                let road_h = self.interstellar_road_height.clamp(1.0, 20.0);
+                let p_north_road =
+                    p_north - route_plane_up * (road_h * (1.0 - route_t_north.powi(3)));
+                let p_south_road =
+                    p_south - route_plane_up * (road_h * (1.0 - route_t_south.powi(3)));
+                let drop_tc = route_plane_up * (road_h * (1.0 - route_t_c.powi(3)));
+                let p_west_road = p_west - drop_tc;
+                let p_east_road = p_east - drop_tc;
+
+                let base_pts = [
+                    road_inv_rot * p_north,
+                    road_inv_rot * p_east,
+                    road_inv_rot * p_south,
+                    road_inv_rot * p_west,
+                ];
+                let road_pts = [
+                    road_inv_rot * p_north_road,
+                    road_inv_rot * p_east_road,
+                    road_inv_rot * p_south_road,
+                    road_inv_rot * p_west_road,
+                ];
+
+                // Nord = blu, Est = rosso, Sud = giallo, Ovest = verde (trasparenza 50%)
+                let ref_cols: [[f32; 4]; 4] = [
+                    [0.20, 0.45, 1.00, 0.50],
+                    [1.00, 0.25, 0.25, 0.50],
+                    [1.00, 0.90, 0.15, 0.50],
+                    [0.20, 0.95, 0.35, 0.50],
+                ];
+
+                let mut push_dot = |center: Vec3, r: f32, color: [f32; 4]| {
+                    let top = (center + Vec3::Y * r).to_array();
+                    let bot = (center - Vec3::Y * r).to_array();
+                    let px = (center + Vec3::X * r).to_array();
+                    let nx = (center - Vec3::X * r).to_array();
+                    let pz = (center + Vec3::Z * r).to_array();
+                    let nz = (center - Vec3::Z * r).to_array();
+                    let tris = [
+                        (top, px, pz),
+                        (top, pz, nx),
+                        (top, nx, nz),
+                        (top, nz, px),
+                        (bot, pz, px),
+                        (bot, nx, pz),
+                        (bot, nz, nx),
+                        (bot, px, nz),
+                    ];
+                    for (a, b, c) in tris {
+                        hex_fill_verts.push(LineVertex { world_pos: a, color });
+                        hex_fill_verts.push(LineVertex { world_pos: b, color });
+                        hex_fill_verts.push(LineVertex { world_pos: c, color });
+                    }
+                };
+
+                for i in 0..4 {
+                    push_dot(base_pts[i], 0.55, ref_cols[i]);
+                    push_dot(road_pts[i], 0.50, ref_cols[i]);
+                    outline_verts.push(LineVertex {
+                        world_pos: base_pts[i].to_array(),
+                        color: ref_cols[i],
+                    });
+                    outline_verts.push(LineVertex {
+                        world_pos: road_pts[i].to_array(),
+                        color: ref_cols[i],
+                    });
+                }
+            }
+
             const STAR_COUNT: usize = 220;
             const Z_SPAN: f32 = 960.0;
             const Z_HALF: f32 = 480.0;
@@ -1674,11 +1747,12 @@ impl App {
             );
         }
         if any_character_visible {
-            for ch in &self.characters {
+            for ch in &mut self.characters {
                 let opts = self.character_options[ch.kind.index()];
                 if !opts.visible {
                     continue;
                 }
+                ch.update_galatto_screen_expression(eye, opts.expression_mode);
                 let target_vec = match ch.kind {
                     crate::characters::CharacterKind::Pachul => &mut pachul_mesh_instances,
                     crate::characters::CharacterKind::Daryl => &mut daryl_mesh_instances,
@@ -1866,24 +1940,44 @@ impl App {
             });
         }
         // Laser magenta sottile di puntamento dei personaggi (~1 s prima della raffica da 2 colpi)
+        // e linea orizzontale sotto il personaggio quando la sua parte anteriore è rivolta verso lo schermo (±45°)
+        let mut facing_expr_labels: Vec<(Vec3, u8)> = Vec::new();
         if any_character_visible {
             for ch in &self.characters {
                 let opts = self.character_options[ch.kind.index()];
-                if !opts.visible || !opts.can_shoot {
+                if !opts.visible {
                     continue;
                 }
-                if cyl_instances.len() >= MAX_CYLINDER_INSTANCES {
-                    break;
+                if opts.can_shoot && cyl_instances.len() < MAX_CYLINDER_INSTANCES {
+                    if let Some((origin, target_pos)) = ch.aim_laser_segment() {
+                        let mid = (origin + target_pos) * 0.5;
+                        let dist_cam = (mid - eye).length();
+                        let beam_r = (dist_cam * 0.00055).max(0.003);
+                        cyl_instances.push(CylinderInstance {
+                            start_and_radius: [origin.x, origin.y, origin.z, beam_r],
+                            end_and_pad: [target_pos.x, target_pos.y, target_pos.z, -beam_r],
+                            color: [1.0, 0.08, 0.92, 1.0],
+                        });
+                    }
                 }
-                if let Some((origin, target_pos)) = ch.aim_laser_segment() {
-                    let mid = (origin + target_pos) * 0.5;
-                    let dist_cam = (mid - eye).length();
-                    let beam_r = (dist_cam * 0.00055).max(0.003);
+                if ch.is_facing_camera(eye, crate::characters::CHARACTER_FACING_SCREEN_DEG)
+                    && cyl_instances.len() < MAX_CYLINDER_INSTANCES
+                {
+                    let to_cam_xz =
+                        Vec3::new(eye.x - ch.pos.x, 0.0, eye.z - ch.pos.z).normalize_or_zero();
+                    let screen_right_xz = Vec3::new(to_cam_xz.z, 0.0, -to_cam_xz.x);
+                    let half_len = ch.kind.footprint_radius() * opts.scale.max(0.1) * 0.95;
+                    let base = Vec3::new(ch.pos.x, 0.035, ch.pos.z);
+                    let start = base - screen_right_xz * half_len;
+                    let end = base + screen_right_xz * half_len;
+                    let dist_cam = (base - eye).length();
+                    let line_r = (dist_cam * 0.0022).clamp(0.018, 0.09);
                     cyl_instances.push(CylinderInstance {
-                        start_and_radius: [origin.x, origin.y, origin.z, beam_r],
-                        end_and_pad: [target_pos.x, target_pos.y, target_pos.z, -beam_r],
-                        color: [1.0, 0.08, 0.92, 1.0],
+                        start_and_radius: [start.x, start.y, start.z, line_r],
+                        end_and_pad: [end.x, end.y, end.z, -line_r],
+                        color: [1.0, 0.92, 0.18, 1.0],
                     });
+                    facing_expr_labels.push((end, ch.current_expression_number()));
                 }
             }
         }
@@ -2103,6 +2197,9 @@ impl App {
                 interstellar_ship_align: &mut self.interstellar_ship_align,
                 interstellar_speed: &mut self.interstellar_speed,
                 interstellar_route_markers: &mut self.interstellar_route_markers,
+                interstellar_route_ref_points: &mut self.interstellar_route_ref_points,
+                interstellar_ref_ns_pct: &mut self.interstellar_ref_ns_pct,
+                interstellar_ref_we_pct: &mut self.interstellar_ref_we_pct,
                 interstellar_road_color: &mut self.interstellar_road_color,
                 interstellar_road_height: &mut self.interstellar_road_height,
                 interstellar_asteroids_enabled: &mut self.interstellar_asteroids_enabled,
@@ -2303,6 +2400,44 @@ impl App {
                         egui::FontId::proportional(24.0),
                         egui::Color32::from_rgb(120, 230, 255),
                     );
+                }
+                if !facing_expr_labels.is_empty() {
+                    let sr = ctx.screen_rect();
+                    let painter = ctx.layer_painter(egui::LayerId::new(
+                        egui::Order::Foreground,
+                        egui::Id::new("character_facing_expr_labels"),
+                    ));
+                    let font = egui::FontId::proportional(16.0);
+                    let text_col = egui::Color32::from_rgb(255, 235, 46);
+                    let shadow_col = egui::Color32::from_rgba_unmultiplied(0, 0, 0, 200);
+                    for &(world_end, expr_num) in &facing_expr_labels {
+                        let clip = view_proj * world_end.extend(1.0);
+                        if clip.w > 1e-4 {
+                            let ndc = clip.truncate() / clip.w;
+                            if (0.0..=1.0).contains(&ndc.z)
+                                && ndc.x.abs() <= 1.15
+                                && ndc.y.abs() <= 1.15
+                            {
+                                let sx = sr.left() + (ndc.x * 0.5 + 0.5) * sr.width() + 6.0;
+                                let sy = sr.top() + (0.5 - ndc.y * 0.5) * sr.height();
+                                let label = expr_num.to_string();
+                                painter.text(
+                                    egui::pos2(sx + 1.0, sy + 1.0),
+                                    egui::Align2::LEFT_CENTER,
+                                    &label,
+                                    font.clone(),
+                                    shadow_col,
+                                );
+                                painter.text(
+                                    egui::pos2(sx, sy),
+                                    egui::Align2::LEFT_CENTER,
+                                    &label,
+                                    font.clone(),
+                                    text_col,
+                                );
+                            }
+                        }
+                    }
                 }
                 if self.show_exit_confirm {
                     let (act, cancel) = draw_exit_confirm_modal(ctx, true);

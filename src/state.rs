@@ -305,6 +305,10 @@ fn default_interstellar_road_height() -> f32 {
     15.0
 }
 
+fn default_interstellar_ref_pct() -> f32 {
+    100.0
+}
+
 fn default_ground_glass_alpha_pct() -> f32 {
     10.0
 }
@@ -838,6 +842,12 @@ pub struct SavedState {
     pub interstellar_speed: f32,
     #[serde(default = "default_true")]
     pub interstellar_route_markers: bool,
+    #[serde(default)]
+    pub interstellar_route_ref_points: bool,
+    #[serde(default = "default_interstellar_ref_pct")]
+    pub interstellar_ref_ns_pct: f32,
+    #[serde(default = "default_interstellar_ref_pct")]
+    pub interstellar_ref_we_pct: f32,
     #[serde(default = "default_interstellar_road_color")]
     pub interstellar_road_color: String,
     #[serde(default = "default_interstellar_road_height")]
@@ -1045,6 +1055,9 @@ impl SavedState {
             interstellar_ship_align: false,
             interstellar_speed: 63.0,
             interstellar_route_markers: true,
+            interstellar_route_ref_points: false,
+            interstellar_ref_ns_pct: 100.0,
+            interstellar_ref_we_pct: 100.0,
             interstellar_road_color: "#1d2570ff".to_string(),
             interstellar_road_height: 2.0,
             interstellar_asteroids_enabled: false,

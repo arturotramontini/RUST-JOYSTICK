@@ -1368,19 +1368,6 @@ impl App {
                             if enemy.kind == EnemyKind::Heavy {
                                 st.heavies_killed += 1;
                             }
-                            if ch_kind == CharacterKind::Galatto
-                                && self.character_options[CharacterKind::Galatto.index()]
-                                    .expression_mode
-                                    == 0
-                            {
-                                if let Some(galatto) = self
-                                    .characters
-                                    .iter_mut()
-                                    .find(|c| c.kind == CharacterKind::Galatto)
-                                {
-                                    galatto.trigger_galatto_celebration(&mut self.rng);
-                                }
-                            }
                         } else {
                             let owner = (laser.owner as usize).min(1);
                             self.player_scores[owner] += enemy.value;

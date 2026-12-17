@@ -96,6 +96,9 @@ impl App {
         self.interstellar_ship_align = saved.interstellar_ship_align;
         self.interstellar_speed = saved.interstellar_speed.clamp(0.0, 100.0);
         self.interstellar_route_markers = saved.interstellar_route_markers;
+        self.interstellar_route_ref_points = saved.interstellar_route_ref_points;
+        self.interstellar_ref_ns_pct = saved.interstellar_ref_ns_pct.clamp(10.0, 100.0);
+        self.interstellar_ref_we_pct = saved.interstellar_ref_we_pct.clamp(10.0, 100.0);
         self.interstellar_road_color = saved.interstellar_road_color.clone();
         self.interstellar_road_height = saved.interstellar_road_height.clamp(1.0, 20.0);
         self.interstellar_asteroids_enabled = saved.interstellar_asteroids_enabled;
@@ -503,6 +506,9 @@ impl App {
             interstellar_ship_align: self.interstellar_ship_align,
             interstellar_speed: self.interstellar_speed,
             interstellar_route_markers: self.interstellar_route_markers,
+            interstellar_route_ref_points: self.interstellar_route_ref_points,
+            interstellar_ref_ns_pct: self.interstellar_ref_ns_pct.clamp(10.0, 100.0),
+            interstellar_ref_we_pct: self.interstellar_ref_we_pct.clamp(10.0, 100.0),
             interstellar_road_color: self.interstellar_road_color.clone(),
             interstellar_road_height: self.interstellar_road_height.clamp(1.0, 20.0),
             interstellar_asteroids_enabled: self.interstellar_asteroids_enabled,
