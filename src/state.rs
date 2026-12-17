@@ -63,6 +63,15 @@ pub const BARRIER_RADIUS: f32 = 4.5;
 pub const ENEMY_LOCK_TAN: f32 = 0.2475; // ~13.9° (base 2x) -> ~11 m di raggio diagonale quadrato/piramide sulla cupola
 pub const ENEMY_LOCK_MIN_HALF_SIDE: f32 = 1.90; // Semi-lato minimo vicino alla cupola interna (base 2x)
 pub const ENEMY_HIT_RADIUS: f32 = 0.95;
+/// Moltiplicatore (2×) della zona efficace d'impatto e del cerchio/riquadro magenta
+/// in modalità "Nessuna" area di intercettazione (manuale senza aggancio automatico).
+pub const MANUAL_HIT_ZONE_MULT: f32 = 2.0;
+
+/// Raggio della zona efficace in cui un colpo abbatte/colpisce il bersaglio
+/// in modalità "Nessuna" area di intercettazione (`scan_scale == 0`).
+pub fn manual_effective_hit_radius(enemy_radius: f32) -> f32 {
+    (enemy_radius + 0.50).max(ENEMY_HIT_RADIUS) * MANUAL_HIT_ZONE_MULT
+}
 
 // Cupola esterna: diametro = 90% del lato del piano (90 m -> raggio 45 m), altezza 65% del raggio (~29.25 m)
 pub const DOME_RADIUS_XZ: f32 = 50.0 * 0.90;
@@ -766,6 +775,8 @@ pub struct SavedState {
     pub camera_distance: f32,
     pub first_person: bool,
     #[serde(default)]
+    pub fps_cannon_slot: u8,
+    #[serde(default)]
     pub swap_sticks: bool,
     #[serde(default)]
     pub invert_cannon_y: bool,
@@ -1028,6 +1039,7 @@ impl SavedState {
             camera_pitch: 0.20559491,
             camera_distance: 74.20146,
             first_person: false,
+            fps_cannon_slot: 0,
             swap_sticks: false,
             invert_cannon_y: false,
             rotate_turret_with_world: false,
@@ -2438,6 +2450,8 @@ pub struct CameraState {
     pub roll: f32,
     pub distance: f32,
     pub first_person: bool,
+    /// Cannone usato in 1ª persona: `0` = Cannone 1 (G1, inferiore), `1` = Cannone 2 (G2, superiore).
+    pub fps_cannon_slot: u8,
     /// Offset del centro scena in coordinate schermo NDC (`[x, y]` in `-0.85..=0.85`),
     /// regolabile col joystick tenendo premuto Quadrato + Stick SX.
     pub screen_offset: [f32; 2],
@@ -2457,6 +2471,7 @@ impl Default for CameraState {
             roll: 0.0,
             distance: 90.47695,
             first_person: false,
+            fps_cannon_slot: 0,
             screen_offset: default_camera_screen_offset(),
             fps_zoom: 0.0,
             fps_recoil_kick: 0.0,
@@ -2476,7 +2491,12 @@ impl CameraState {
         }
     }
 
-    /// Passa tra 3ª persona e 1ª persona (Gunner FPS su G1) preservando il pitch 3ª persona.
+    /// Indice del cannone selezionato per la 1ª persona (`0` = G1, `1` = G2).
+    pub fn fps_slot(&self) -> usize {
+        (self.fps_cannon_slot as usize).min(1)
+    }
+
+    /// Passa tra 3ª persona e 1ª persona (Gunner FPS sul cannone selezionato) preservando il pitch 3ª persona.
     pub fn set_first_person(&mut self, enabled: bool, player: &PlayerState) {
         if self.first_person == enabled {
             return;
@@ -2486,7 +2506,7 @@ impl CameraState {
         self.fps_recoil_kick = 0.0;
         if enabled {
             self.saved_third_person_pitch = Some(self.pitch);
-            self.sync_from_g1(player);
+            self.sync_from_fps_cannon(player);
         } else {
             self.pitch = self
                 .saved_third_person_pitch
@@ -2496,11 +2516,12 @@ impl CameraState {
         }
     }
 
-    /// Mantiene camera e cannone G1 allineati 1:1 in modalità FPS.
-    pub fn sync_from_g1(&mut self, player: &PlayerState) {
+    /// Mantiene camera e cannone FPS selezionato allineati 1:1 in modalità FPS.
+    pub fn sync_from_fps_cannon(&mut self, player: &PlayerState) {
         if self.first_person {
-            self.yaw = player.cannon_yaw(0);
-            self.pitch = -player.cannon_pitch(0);
+            let slot = self.fps_slot();
+            self.yaw = player.cannon_yaw(slot);
+            self.pitch = -player.cannon_pitch(slot);
             self.clamp_pitch();
         }
     }
@@ -2514,24 +2535,47 @@ impl CameraState {
         }
     }
 
-    /// Calcola posizione occhio e vettore `up` locale della postazione gunner G1 in 1ª persona.
+    /// Calcola posizione occhio e vettore `up` locale della postazione gunner in 1ª persona
+    /// per il cannone selezionato (`fps_slot()`).
     pub fn fps_eye_and_basis(&self, player: &PlayerState) -> (Vec3, Vec3, Vec3) {
-        let yaw = player.cannon_yaw(0);
-        let pitch = (player.cannon_pitch(0) + self.fps_recoil_kick.clamp(0.0, 1.0) * 0.016)
-            .clamp(-85.0_f32.to_radians(), 85.0_f32.to_radians());
+        let slot = self.fps_slot();
+        let yaw = player.cannon_yaw(slot);
+        let max_pitch = if slot == 0 {
+            85.0_f32.to_radians()
+        } else {
+            89.0_f32.to_radians()
+        };
+        let pitch = (player.cannon_pitch(slot) + self.fps_recoil_kick.clamp(0.0, 1.0) * 0.016)
+            .clamp(-85.0_f32.to_radians(), max_pitch);
         let (sy, cy) = yaw.sin_cos();
         let (sp, cp) = pitch.sin_cos();
         let fwd = Vec3::new(sy * cp, sp, -cy * cp).normalize();
         let local_up = Vec3::new(-sy * sp, cp, cy * sp).normalize();
-        let base = player.cannon_base(0);
+        let base = player.cannon_base(slot);
         let (eye_up, eye_fwd) = if player.use_turret_mesh {
             let s = player.turret_mesh_scale();
-            (0.76 * s, 0.12 * player.nose_front_len())
+            (0.56 * s, 0.12 * player.nose_front_len())
         } else {
-            (2.25 * player.nose_radius(), 0.10 * player.nose_front_len())
+            (1.75 * player.nose_radius(), 0.10 * player.nose_front_len())
         };
         let eye = base + local_up * eye_up + fwd * eye_fwd;
-        (eye, fwd, local_up)
+        // Convergenza (boresight) dell'asse ottico FPS sulla linea di tiro reale del cannone
+        // al centro della zona di ingaggio (24 m), così il bersaglio colpibile cade al centro del mirino.
+        const FPS_BORESIGHT_DIST: f32 = 24.0;
+        let conv_target = base + fwd * FPS_BORESIGHT_DIST;
+        let cam_fwd = (conv_target - eye).normalize_or_zero();
+        let cam_fwd = if cam_fwd.length_squared() > 0.5 {
+            cam_fwd
+        } else {
+            fwd
+        };
+        let cam_right = cam_fwd.cross(local_up).normalize_or_zero();
+        let cam_up = if cam_right.length_squared() > 0.5 {
+            cam_right.cross(cam_fwd).normalize()
+        } else {
+            local_up
+        };
+        (eye, cam_fwd, cam_up)
     }
 
     //--------------------------------------
@@ -3884,6 +3928,24 @@ pub fn scan_pyramid_half_side(proj: f32, scan_scale: f32) -> f32 {
 //
 //blk
 //--------------------------------------
+/// Verifica se almeno un avversario dentro la cupola esterna rientra nella zona efficace
+/// allargata (`manual_effective_hit_radius`, 2×) usata in modalità "Nessuna" area di intercettazione.
+pub fn has_manual_hit_enemy_in_dome(origin: Vec3, dir: Vec3, enemies: &[Enemy]) -> bool {
+    enemies.iter().any(|e| {
+        if !e.is_inside_dome() {
+            return false;
+        }
+        let to_e = e.pos - origin;
+        let proj = to_e.dot(dir);
+        if proj <= 0.1 {
+            return false;
+        }
+        let hit_r = manual_effective_hit_radius(e.radius);
+        let perp_sq = (to_e - dir * proj).length_squared();
+        perp_sq <= hit_r * hit_r
+    })
+}
+
 /// Verifica se almeno un avversario dentro la cupola esterna è centrato lungo il raggio `(origin, dir)`
 /// (stesso criterio del cerchio rosso `#FF0000FF` del laser-mirino: `proj > 0.1` e distanza perpendicolare `<= enemy.radius`).
 pub fn has_centered_enemy_in_dome(origin: Vec3, dir: Vec3, enemies: &[Enemy]) -> bool {
@@ -3912,6 +3974,9 @@ pub fn find_enemy_on_meridian(
     scan_scale: f32,
     exclude_idx: Option<usize>,
 ) -> Option<usize> {
+    if scan_scale <= 0.0 {
+        return None;
+    }
     let horiz_fwd = Vec3::new(yaw.sin(), 0.0, -yaw.cos());
     let horiz_right = Vec3::new(yaw.cos(), 0.0, yaw.sin());
     let mut best: Option<(usize, f32)> = None;
@@ -3955,7 +4020,7 @@ pub fn enemy_lock_score(
     enemy: &Enemy,
     scan_scale: f32,
 ) -> Option<f32> {
-    if !enemy.is_inside_dome() {
+    if scan_scale <= 0.0 || !enemy.is_inside_dome() {
         return None;
     }
     let (right_d, up_d) = cannon_aim_basis(dir);
@@ -4005,6 +4070,9 @@ pub fn find_locked_enemy_with_score(
     scan_scale: f32,
     exclude_id: Option<u64>,
 ) -> Option<(usize, f32)> {
+    if scan_scale <= 0.0 {
+        return None;
+    }
     let (right_d, up_d) = cannon_aim_basis(dir);
     let mut best: Option<(usize, f32)> = None;
     for (i, enemy) in enemies.iter().enumerate() {

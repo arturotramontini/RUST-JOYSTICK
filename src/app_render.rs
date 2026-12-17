@@ -336,8 +336,11 @@ impl App {
         let mut cannon_mesh_instances: Vec<SphereInstance> = Vec::with_capacity(4);
         let mut cannon_recoil_mesh_instances: Vec<SphereInstance> = Vec::with_capacity(4);
         let mut cyl_instances = Vec::new();
+        let fps_slot = self.camera.fps_slot();
         let active_slots = if self.camera.first_person {
-            [self.player_enabled[0], false]
+            let mut a = [false; 2];
+            a[fps_slot] = self.player_enabled[fps_slot];
+            a
         } else {
             [
                 self.player_enabled[0]
@@ -493,13 +496,14 @@ impl App {
                     bytemuck::cast_slice(&arrow_verts),
                 );
             }
-        } else if self.player_enabled[0] {
-            // Modalità First Person Shoot: mostra la bocca del cannone G1 in basso con rinculo fisico allo sparo
+        } else if self.player_enabled[fps_slot] {
+            // Modalità First Person Shoot: mostra il cannone selezionato (G1 o G2) con rinculo fisico allo sparo;
+            // se la camera è allontanata con lo zoom, disegna anche la torretta sottostante per coerenza visiva.
             let nose_alpha = (self.nose_alpha_pct / 100.0).clamp(0.1, 1.0);
-            let dir = self.player.cannon_dir(0);
-            let recoil_frac = (self.cannon_recoil_timer[0] / 0.065).clamp(0.0, 1.0);
+            let dir = self.player.cannon_dir(fps_slot);
+            let recoil_frac = (self.cannon_recoil_timer[fps_slot] / 0.065).clamp(0.0, 1.0);
             let recoil_shift = recoil_frac * 0.14 * self.player.nose_front_len();
-            let base = self.player.cannon_base(0) - dir * recoil_shift;
+            let base = self.player.cannon_base(fps_slot) - dir * recoil_shift;
             if self.use_turret_mesh {
                 let mesh_scale = self.player.turret_mesh_scale();
                 let (turret_rgb, turret_shade) = if self.turret_dark_color {
@@ -507,7 +511,7 @@ impl App {
                 } else {
                     ([1.0, 1.0, 1.0], 2.0_f32)
                 };
-                let is_recoiling = self.cannon_recoil_timer[0] > 0.0;
+                let is_recoiling = self.cannon_recoil_timer[fps_slot] > 0.0;
                 let cannon_rgb = if self.turret_dark_color {
                     if is_recoiling {
                         [0.52, 0.50, 0.52]
@@ -521,10 +525,10 @@ impl App {
                     pos_and_radius: [base.x, base.y, base.z, mesh_scale],
                     color: [cannon_rgb[0], cannon_rgb[1], cannon_rgb[2], nose_alpha],
                     yaw_and_pad: [
-                        self.player.cannon_yaw(0),
+                        self.player.cannon_yaw(fps_slot),
                         0.0,
                         if is_recoiling { 3.0 } else { turret_shade },
-                        self.player.cannon_pitch(0),
+                        self.player.cannon_pitch(fps_slot),
                     ],
                 };
                 if is_recoiling {
@@ -539,10 +543,15 @@ impl App {
                 let start = base;
                 let body_end = base + dir * (front_len - cone_len);
                 let tip = base + dir * front_len;
+                let body_col = if fps_slot == 0 {
+                    [1.0, 0.45, 0.15, nose_alpha]
+                } else {
+                    [0.16, 0.72, 0.94, nose_alpha]
+                };
                 cyl_instances.push(CylinderInstance {
                     start_and_radius: [start.x, start.y, start.z, nose_radius],
                     end_and_pad: [body_end.x, body_end.y, body_end.z, nose_radius],
-                    color: [1.0, 0.45, 0.15, nose_alpha],
+                    color: body_col,
                 });
                 open_cyl_count = cyl_instances.len();
                 cyl_instances.push(CylinderInstance {
@@ -747,7 +756,10 @@ impl App {
             } else {
                 (self.player.cannon_tip(slot), self.player.cannon_dir(slot))
             };
-            let scan_scale = self.player_scan_scale[slot].clamp(1, 4) as f32;
+            let scan_scale = self.player_scan_scale[slot].min(4) as f32;
+            if scan_scale <= 0.0 {
+                continue;
+            }
             let bit = 1_u8 << slot;
             for (idx, enemy) in self.enemies.iter().enumerate() {
                 if enemy_lock_score(cone_origin, cone_dir, enemy, scan_scale).is_some() {
@@ -827,7 +839,7 @@ impl App {
                 (sight_start, beam_dir)
             };
             let s_col = sight_colors[slot];
-            let scan_scale = self.player_scan_scale[slot].clamp(1, 4) as f32;
+            let scan_scale = self.player_scan_scale[slot].min(4) as f32;
             let slot_locked = locked_idx[slot];
             let dome_hit = ray_hit_dome(cone_origin, cone_dir);
             let beam_dome_hit = if multishot_active[slot] {
@@ -837,9 +849,9 @@ impl App {
             };
             crosshair_world_pos[slot] = beam_dome_hit.map(|(_, hp)| hp);
 
-            // Visibilità del cono/piramide controllata direttamente da "Nascondi piramide" (si/no),
+            // Visibilità del cono/piramide controllata da "Area intercettazione" (> 0) e "Nascondi piramide",
             // con luminosità modulata in base alla distanza del bersaglio più vicino nel cono
-            if !self.hide_scan_on_lock {
+            if scan_scale > 0.0 && !self.hide_scan_on_lock {
                 let bit = 1_u8 << slot;
                 let nearest_dist = self
                     .enemies
@@ -877,7 +889,7 @@ impl App {
                     );
                 }
             }
-            if sight_active[slot] && self.show_scan_target_slice {
+            if scan_scale > 0.0 && sight_active[slot] && self.show_scan_target_slice {
                 let slice_idx =
                     slot_locked.or_else(|| find_nearest_ahead_enemy(cone_origin, cone_dir, &self.enemies));
                 if let Some(s_idx) = slice_idx {
@@ -953,6 +965,69 @@ impl App {
                         world_pos: p1.to_array(),
                         color: tick_col,
                     });
+                }
+            } else if scan_scale == 0.0 {
+                // Modalità "nessun aggancio" (totalmente manuale): nessun lock automatico,
+                // ma evidenzia con un cerchio magenta la zona efficace di impatto quando un bersaglio
+                // si trova esattamente sulla linea di tiro del cannone.
+                let mut manual_hit: Option<(usize, f32)> = None;
+                for (idx, enemy) in self.enemies.iter().enumerate() {
+                    if !enemy.is_inside_dome() {
+                        continue;
+                    }
+                    let to_e = enemy.pos - sight_start;
+                    let proj = to_e.dot(beam_dir);
+                    if proj <= 0.1 {
+                        continue;
+                    }
+                    let perp = (to_e - beam_dir * proj).length();
+                    let eff_hit_r = manual_effective_hit_radius(enemy.radius);
+                    if perp <= eff_hit_r
+                        && manual_hit.is_none_or(|(_, best_proj)| proj < best_proj)
+                    {
+                        manual_hit = Some((idx, proj));
+                    }
+                }
+                if let Some((idx, _)) = manual_hit {
+                    centered_idx[slot] = Some(idx);
+                    let enemy = &self.enemies[idx];
+                    let e_pos = enemy.pos;
+                    let to_cam = (eye - e_pos).normalize_or_zero();
+                    let up_ref = if to_cam.y.abs() > 0.92 { Vec3::Z } else { Vec3::Y };
+                    let right_v = to_cam.cross(up_ref).normalize_or_zero();
+                    let up_v = right_v.cross(to_cam).normalize_or_zero();
+                    let hit_r = manual_effective_hit_radius(enemy.radius);
+                    let magenta_col = [1.0, 0.10, 0.92, 1.0];
+                    const CIRCLE_SEGMENTS: usize = 24;
+                    for ring_r in [hit_r, hit_r * 1.10] {
+                        for i in 0..CIRCLE_SEGMENTS {
+                            let a0 = (i as f32 / CIRCLE_SEGMENTS as f32) * std::f32::consts::TAU;
+                            let a1 = ((i + 1) as f32 / CIRCLE_SEGMENTS as f32)
+                                * std::f32::consts::TAU;
+                            let p0 = e_pos + (right_v * a0.cos() + up_v * a0.sin()) * ring_r;
+                            let p1 = e_pos + (right_v * a1.cos() + up_v * a1.sin()) * ring_r;
+                            outline_verts.push(LineVertex {
+                                world_pos: p0.to_array(),
+                                color: magenta_col,
+                            });
+                            outline_verts.push(LineVertex {
+                                world_pos: p1.to_array(),
+                                color: magenta_col,
+                            });
+                        }
+                    }
+                    for dir_v in [right_v, -right_v, up_v, -up_v] {
+                        let p0 = e_pos + dir_v * (hit_r * 0.85);
+                        let p1 = e_pos + dir_v * (hit_r * 1.38);
+                        outline_verts.push(LineVertex {
+                            world_pos: p0.to_array(),
+                            color: magenta_col,
+                        });
+                        outline_verts.push(LineVertex {
+                            world_pos: p1.to_array(),
+                            color: magenta_col,
+                        });
+                    }
                 }
             }
 
@@ -2004,8 +2079,8 @@ impl App {
             let head = tail + laser.dir * vis_len;
             let col = if laser.owner == 0 {
                 [1.0, 0.0, 0.0, 1.0]
-            } else if is_character_laser_owner(laser.owner) {
-                [0.25, 1.0, 0.35, 1.0]
+            } else if let Some(char_kind) = character_kind_from_laser_owner(laser.owner) {
+                self.character_options[char_kind.index()].shot_laser_color()
             } else {
                 [0.0, 0.85, 1.0, 1.0]
             };
@@ -2015,7 +2090,8 @@ impl App {
                 color: col,
             });
         }
-        // Laser magenta sottile di puntamento dei personaggi (~1 s prima della raffica da 2 colpi)
+        // Laser sottile di puntamento dei personaggi (~1 s prima della raffica da 2 colpi:
+        // magenta per i personaggi 'buoni', blu per i 'villain')
         // e linea orizzontale sotto il personaggio quando la sua parte anteriore è rivolta verso lo schermo (±45°)
         let mut facing_expr_labels: Vec<(Vec3, u8)> = Vec::new();
         if any_character_visible {
@@ -2032,7 +2108,7 @@ impl App {
                         cyl_instances.push(CylinderInstance {
                             start_and_radius: [origin.x, origin.y, origin.z, beam_r],
                             end_and_pad: [target_pos.x, target_pos.y, target_pos.z, -beam_r],
-                            color: [1.0, 0.08, 0.92, 1.0],
+                            color: opts.aim_beam_color(),
                         });
                     }
                 }
@@ -2466,13 +2542,13 @@ impl App {
                 if self.camera.first_person {
                     let (fps_eye, fps_fwd, fps_up) = self.camera.fps_eye_and_basis(&self.player);
                     let fps_right = fps_fwd.cross(fps_up).normalize_or_zero();
-                    let recoil_frac = (self.cannon_recoil_timer[0] / 0.065)
+                    let recoil_frac = (self.cannon_recoil_timer[fps_slot] / 0.065)
                         .max(self.camera.fps_recoil_kick)
                         .clamp(0.0, 1.0);
                     draw_fps_hud_overlay(
                         ctx,
-                        self.player.cannon_yaw(0),
-                        self.player.cannon_pitch(0),
+                        self.player.cannon_yaw(fps_slot),
+                        self.player.cannon_pitch(fps_slot),
                         self.camera.fps_zoom,
                         recoil_frac,
                         view_proj,
@@ -2481,9 +2557,9 @@ impl App {
                         fps_right,
                         fps_up,
                         &self.enemies,
-                        locked_idx[0],
-                        centered_idx[0],
-                        char_fire_blocked_full[0],
+                        locked_idx[fps_slot],
+                        centered_idx[fps_slot],
+                        char_fire_blocked_full[fps_slot],
                         self.close_threat_present,
                         self.prealarm_threat_present,
                     );

@@ -203,7 +203,7 @@ impl App {
             if st.circle && !self.prev_circle {
                 self.player = PlayerState::default();
                 self.camera.roll = 0.0;
-                self.camera.sync_from_g1(&self.player);
+                self.camera.sync_from_fps_cannon(&self.player);
             }
             if self.camera.first_person {
                 let target_zoom = if st.l2 {
@@ -288,12 +288,13 @@ impl App {
             mouse_fire
         };
 
+        let fps_slot = self.camera.fps_slot();
         // Rileva subito lo stato del tasto sparo per ciascuno slot
         let mut fire_requested = [false; 2];
         if self.camera.first_person {
-            // Modalità First Person Shoot: solo G1 con DualSense (R1 / R2)
-            if self.player_enabled[0] {
-                fire_requested[0] = pad_r1;
+            // Modalità First Person Shoot: cannone selezionato (G1 o G2) con DualSense (R1 / R2)
+            if self.player_enabled[fps_slot] {
+                fire_requested[fps_slot] = pad_r1;
             }
         } else {
             #[allow(clippy::needless_range_loop)]
@@ -381,32 +382,42 @@ impl App {
         let mut manual_aim_active = [world_turned_turret; 2];
         let mut manual_pitch_active = [false; 2];
         for slot in 0..2 {
-            if !self.player_enabled[slot] || (self.camera.first_person && slot == 1) {
+            if !self.player_enabled[slot] || (self.camera.first_person && slot != fps_slot) {
                 self.burst_remaining[slot] = 0;
                 continue;
             }
-            if self.camera.first_person && slot == 0 {
-                // Modalità First Person Shoot: solo G1 con DualSense (Stick DX o SX, con precisione ridotta in zoom L2)
+            if self.camera.first_person && slot == fps_slot {
+                // Modalità First Person Shoot: cannone selezionato (G1 o G2) con DualSense (Stick DX o SX)
                 let aim_x = (rx + lx).clamp(-1.0, 1.0);
                 let aim_y = (ry + ly).clamp(-1.0, 1.0);
                 let turret_turned = aim_x.abs() > 0.0 || aim_y.abs() > 0.0;
-                if self.is_multishot_active(0) && !fire_requested[0] && turret_turned {
-                    self.cancel_multishot(0);
+                if self.is_multishot_active(slot) && !fire_requested[slot] && turret_turned {
+                    self.cancel_multishot(slot);
                 }
-                let slot_ms_active = self.is_multishot_active(0);
+                let slot_ms_active = self.is_multishot_active(slot);
                 if !slot_ms_active && turret_turned {
                     let zoom_sens = 1.0 - 0.55 * self.camera.fps_zoom.clamp(0.0, 1.0);
                     let cannon_ay = if self.invert_cannon_y { -aim_y } else { aim_y };
-                    let fps_max_pitch = 80.0_f32.to_radians();
-                    let next_yaw = self.player.cannon_yaw(0) + aim_x * 2.4 * rot_mult * zoom_sens * dt;
-                    let next_pitch = (self.player.cannon_pitch(0)
+                    let fps_max_pitch = if slot == 0 {
+                        80.0_f32.to_radians()
+                    } else {
+                        89.0_f32.to_radians()
+                    };
+                    let next_yaw =
+                        self.player.cannon_yaw(slot) + aim_x * 2.4 * rot_mult * zoom_sens * dt;
+                    let next_pitch = (self.player.cannon_pitch(slot)
                         - cannon_ay * 1.8 * rot_mult * zoom_sens * dt)
                         .clamp(MIN_NOSE_PITCH_RAD, fps_max_pitch);
-                    self.player.facing_yaw = next_yaw;
-                    self.player.nose_pitch = next_pitch;
-                    manual_aim_active[0] = true;
+                    if slot == 0 {
+                        self.player.facing_yaw = next_yaw;
+                        self.player.nose_pitch = next_pitch;
+                    } else {
+                        self.player.cannon2_yaw = next_yaw;
+                        self.player.cannon2_pitch = next_pitch;
+                    }
+                    manual_aim_active[slot] = true;
                     if aim_y.abs() > 0.0 {
-                        manual_pitch_active[0] = true;
+                        manual_pitch_active[slot] = true;
                     }
                 }
                 continue;
@@ -612,7 +623,9 @@ impl App {
         // Aggancio mirino esclusivo (se un cannone ha già lockato un bersaglio, l'altro lo evita
         // e si sposta fuori per cercarne un altro, evitando di sparare due volte allo stesso bersaglio)
         let active_slots = if self.camera.first_person {
-            [self.player_enabled[0], false]
+            let mut a = [false; 2];
+            a[fps_slot] = self.player_enabled[fps_slot];
+            a
         } else {
             [
                 self.player_enabled[0]
@@ -758,7 +771,8 @@ impl App {
             let max_pitch = PlayerState::max_pitch_for(slot);
             let aim_dir = self.player.cannon_dir(slot);
             let aim_origin = self.player.cannon_tip(slot);
-            let scan_scale = self.player_scan_scale[slot].clamp(1, 4) as f32;
+            let scan_scale = self.player_scan_scale[slot].min(4) as f32;
+            let totally_manual = self.player_scan_scale[slot] == 0 && !self.player_auto[slot];
             let locked_idx = resolved_locked[slot];
             let other_locked_idx = resolved_locked[1 - slot];
             let multishot_busy = self.is_multishot_active(slot);
@@ -768,8 +782,9 @@ impl App {
             }
             self.auto_prev_locked[slot] = locked_idx.is_some();
 
-            let use_sniffer = self.player_sniffer[slot] || self.player_auto[slot];
-            let use_auto_elev = !self.player_auto[slot] && self.player_auto_elevation[slot];
+            let use_sniffer = (!totally_manual && self.player_sniffer[slot]) || self.player_auto[slot];
+            let use_auto_elev =
+                !totally_manual && !self.player_auto[slot] && self.player_auto_elevation[slot];
             let meridian_target_idx = if use_auto_elev && !multishot_busy {
                 find_enemy_on_meridian(
                     self.player.cannon_base(slot),
@@ -782,8 +797,12 @@ impl App {
             } else {
                 None
             };
-            let prio_idx = self.auto_priority_id[slot]
-                .and_then(|pid| self.enemies.iter().position(|e| e.id == pid));
+            let prio_idx = if totally_manual {
+                None
+            } else {
+                self.auto_priority_id[slot]
+                    .and_then(|pid| self.enemies.iter().position(|e| e.id == pid))
+            };
             let auto_target_idx = if multishot_busy {
                 None
             } else if let Some(p_idx) = prio_idx {
@@ -1264,11 +1283,19 @@ impl App {
                 self.multishot_target_id[slot] = None;
                 self.multishot_shot_ids[slot].clear();
                 let centered_ok = !self.player_fire_only_centered[slot]
-                    || has_centered_enemy_in_dome(
-                        self.player.cannon_tip(slot),
-                        self.player.cannon_dir(slot),
-                        &self.enemies,
-                    );
+                    || if self.player_scan_scale[slot] == 0 {
+                        has_manual_hit_enemy_in_dome(
+                            self.player.cannon_tip(slot),
+                            self.player.cannon_dir(slot),
+                            &self.enemies,
+                        )
+                    } else {
+                        has_centered_enemy_in_dome(
+                            self.player.cannon_tip(slot),
+                            self.player.cannon_dir(slot),
+                            &self.enemies,
+                        )
+                    };
                 if fire_requested[slot]
                     && centered_ok
                     && self.burst_remaining[slot] == 0
@@ -1299,11 +1326,19 @@ impl App {
                         .is_some())
                 || (!in_multishot
                     && self.player_fire_only_centered[slot]
-                    && !has_centered_enemy_in_dome(
-                        self.player.cannon_tip(slot),
-                        self.player.cannon_dir(slot),
-                        &self.enemies,
-                    ));
+                    && !if self.player_scan_scale[slot] == 0 {
+                        has_manual_hit_enemy_in_dome(
+                            self.player.cannon_tip(slot),
+                            self.player.cannon_dir(slot),
+                            &self.enemies,
+                        )
+                    } else {
+                        has_centered_enemy_in_dome(
+                            self.player.cannon_tip(slot),
+                            self.player.cannon_dir(slot),
+                            &self.enemies,
+                        )
+                    });
             if char_blocked {
                 if in_multishot {
                     self.cancel_multishot(slot);
@@ -1344,7 +1379,7 @@ impl App {
                 // Mostra brevemente la mesh `cannone_rinculo` (canna arretrata + fiamma laser)
                 let rate_mult = if self.player_double_fire_rate[slot] { 0.5 } else { 1.0 };
                 self.cannon_recoil_timer[slot] = 0.065 * rate_mult;
-                if self.camera.first_person && slot == 0 {
+                if self.camera.first_person && slot == fps_slot {
                     self.camera.fps_recoil_kick = 1.0;
                 }
                 let muzzle_fx = crate::state::spawn_muzzle_flash_and_smoke(
@@ -1366,7 +1401,7 @@ impl App {
                     self.audio_volume_pct,
                 );
                 if self.player_devices[slot] == ControlDevice::Joystick1
-                    || (self.camera.first_person && slot == 0)
+                    || (self.camera.first_person && slot == fps_slot)
                 {
                     self.haptics
                         .trigger_laser(&self.haptics_options, self.player_shot_sound[slot]);
@@ -1391,13 +1426,13 @@ impl App {
             }
         }
 
-        // Mantiene la camera FPS sempre agganciata 1:1 al cannone G1 (anche dopo Sniffer/AI/Multisparo)
-        self.camera.sync_from_g1(&self.player);
+        // Mantiene la camera FPS sempre agganciata 1:1 al cannone selezionato (anche dopo Sniffer/AI/Multisparo)
+        self.camera.sync_from_fps_cannon(&self.player);
 
         // Feedback DualSense LOCK: scatta quando il bersaglio agganciato dal cannone su Joystick1
         // è centrato dal laser-mirino (cerchio rosso #FF0000FF, pronto per sparare)
-        let joy_slot = if self.camera.first_person && self.player_enabled[0] {
-            Some(0)
+        let joy_slot = if self.camera.first_person && self.player_enabled[fps_slot] {
+            Some(fps_slot)
         } else {
             (0..2).find(|&s| {
                 self.player_enabled[s] && self.player_devices[s] == ControlDevice::Joystick1
@@ -1436,12 +1471,18 @@ impl App {
             laser.ttl -= dt;
 
             // 1. Impatto sul nemico (solo per bersagli entrati dentro la cupola esterna)
+            let is_manual_no_lock = !is_character_laser_owner(laser.owner)
+                && self.player_scan_scale[(laser.owner as usize).min(1)] == 0;
             let mut hit_enemy_idx = None;
             for (idx, enemy) in self.enemies.iter().enumerate() {
                 if !enemy.is_inside_dome() {
                     continue;
                 }
-                let hit_r = (enemy.radius + 0.50).max(ENEMY_HIT_RADIUS);
+                let hit_r = if is_manual_no_lock {
+                    manual_effective_hit_radius(enemy.radius)
+                } else {
+                    (enemy.radius + 0.50).max(ENEMY_HIT_RADIUS)
+                };
                 if segment_hits_sphere(prev_pos, seg_end, enemy.pos, hit_r) {
                     hit_enemy_idx = Some(idx);
                     break;
@@ -1866,11 +1907,20 @@ impl App {
         }
 
         if self.character_options.iter().any(|o| o.visible) {
+            let mut cannon_rays = Vec::with_capacity(2);
+            for slot in 0..2 {
+                let active =
+                    self.player_enabled[slot] && (!self.camera.first_person || slot == fps_slot);
+                if active {
+                    cannon_rays.push((self.player.cannon_tip(slot), self.player.cannon_dir(slot)));
+                }
+            }
             let pachul_shots = update_characters(
                 &mut self.characters,
                 &self.character_options,
                 dt,
                 &self.enemies,
+                &cannon_rays,
                 &mut self.rng,
             );
             for req in pachul_shots {

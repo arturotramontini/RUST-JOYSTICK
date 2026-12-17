@@ -804,6 +804,10 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                         });
                                         ui.horizontal(|ui| {
                                             ui.label("Area intercettazione:");
+                                            ui.selectable_value(my_scan_scale, 0_u8, "Nessuna")
+                                                .on_hover_text(
+                                                    "Nessuna area di intercettazione: mira totalmente manuale senza alcun automatismo di aggancio al bersaglio.",
+                                                );
                                             for n in 1_u8..=4 {
                                                 ui.selectable_value(
                                                     my_scan_scale,
@@ -1337,11 +1341,16 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                         egui::Color32::from_rgb(255, 215, 130)
                                     }
                                 };
+                                let header_label = if opts.is_villain {
+                                    format!("{} (Villain)", kind.label())
+                                } else {
+                                    kind.label().to_string()
+                                };
                                 egui::Frame::group(ui.style())
                                     .fill(sub_fill)
                                     .show(ui, |ui| {
                                         egui::CollapsingHeader::new(
-                                            egui::RichText::new(kind.label())
+                                            egui::RichText::new(header_label)
                                                 .strong()
                                                 .color(title_col),
                                         )
@@ -1373,6 +1382,19 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                                         }
                                                     }
                                                 });
+                                                let villain_label_col = if opts.is_villain {
+                                                    egui::Color32::from_rgb(95, 165, 255)
+                                                } else {
+                                                    ui.visuals().text_color()
+                                                };
+                                                ui.checkbox(
+                                                    &mut opts.is_villain,
+                                                    egui::RichText::new("Villain")
+                                                        .color(villain_label_col),
+                                                )
+                                                .on_hover_text(
+                                                    "Definisce il personaggio come 'villain': nemico delle navi spaziali (sonde, caccia, corazzate), emette un raggio blu invece che magenta. Per ora non spara ai personaggi 'buoni'.",
+                                                );
                                             });
                                             ui.add_enabled_ui(opts.visible && follow_this, |ui| {
                                                 ui.horizontal(|ui| {
@@ -1435,9 +1457,11 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                                     &mut opts.can_shoot,
                                                     "Spara ogni tanto (mira infallibile, 2 colpi)",
                                                 )
-                                                .on_hover_text(
-                                                    "Quando ne ha voglia, punta il bersaglio per ~1 s con un laser magenta; se non lo perde spara 2 colpi infallibili.",
-                                                );
+                                                .on_hover_text(if opts.is_villain {
+                                                    "Villain: quando ne ha voglia, punta una nave nemica per ~1 s con un raggio blu; se non la perde spara 2 colpi infallibili (per ora non spara ai personaggi 'buoni')."
+                                                } else {
+                                                    "Quando ne ha voglia, punta il bersaglio per ~1 s con un laser magenta; se non lo perde spara 2 colpi infallibili."
+                                                });
                                                 ui.add_enabled_ui(opts.can_shoot, |ui| {
                                                     ui.horizontal(|ui| {
                                                         ui.add_space(12.0);
@@ -1859,14 +1883,15 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 );
 
                 ui.add_space(4.0);
+                let fps_slot_tag = if state.camera.fps_slot() == 0 { "G1" } else { "G2" };
                 let (view_text, view_bg) = if state.camera.first_person {
                     (
-                        " Vista: 1ª Persona (FPS — G1) ",
+                        format!(" Vista: 1ª Persona (FPS — {fps_slot_tag}) "),
                         egui::Color32::from_rgb(35, 130, 65),
                     )
                 } else {
                     (
-                        " Vista: 3ª Persona ",
+                        " Vista: 3ª Persona ".to_string(),
                         egui::Color32::from_rgb(165, 45, 45),
                     )
                 };
@@ -1880,14 +1905,31 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         .fill(view_bg),
                     )
                     .on_hover_text(
-                        "Passa tra 3ª Persona e 1ª Persona (First Person Shoot, solo G1 + DualSense). Scorciatoia: Triangolo o V/C.",
+                        "Passa tra 3ª Persona e 1ª Persona (First Person Shoot su Cannone 1 o Cannone 2). Scorciatoia: Triangolo o V/C.",
                     )
                     .clicked()
                 {
+                    let slot = state.camera.fps_slot();
+                    if !state.camera.first_person {
+                        state.player_enabled[slot] = true;
+                    }
                     state
                         .camera
                         .set_first_person(!state.camera.first_person, state.player);
                 }
+                ui.horizontal(|ui| {
+                    ui.label("Cannone 1ª persona:");
+                    let mut selected = state.camera.fps_cannon_slot.min(1);
+                    let c1 = ui.radio_value(&mut selected, 0, "Cannone 1 (G1)");
+                    let c2 = ui.radio_value(&mut selected, 1, "Cannone 2 (G2)");
+                    if c1.changed() || c2.changed() {
+                        state.camera.fps_cannon_slot = selected;
+                        if state.camera.first_person {
+                            state.player_enabled[selected as usize] = true;
+                            state.camera.sync_from_fps_cannon(state.player);
+                        }
+                    }
+                });
 
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -4980,23 +5022,110 @@ pub fn draw_fps_hud_overlay(
         hud_bright,
     );
 
-    // 3) Scala elevazione (pitch) a destra dell'arco cockpit
+    // 3) Due scale verticali di elevazione (alzo) simmetriche ai lati del cannone
+    // (stile analogo alla barra bussola in alto al centro, con tacche scorrevoli e puntatore)
     let pitch_deg = pitch_rad.to_degrees();
-    let pitch_x = center.x + arc_r - 12.0;
-    painter.text(
-        egui::pos2(pitch_x, center.y),
-        egui::Align2::RIGHT_CENTER,
-        format!("{pitch_deg:+.0}°"),
-        egui::FontId::monospace(13.0),
-        hud_bright,
-    );
+    let pitch_display = if pitch_deg.abs() < 0.5 { 0.0 } else { pitch_deg };
+    let pitch_text = if pitch_display > 0.0 {
+        format!("+{:.0}°", pitch_display.round())
+    } else {
+        format!("{:.0}°", pitch_display.round())
+    };
+    let pitch_offset_x = (arc_r * 0.56).clamp(115.0, 240.0);
+    let pitch_half_h = (sr.height() * 0.20).clamp(95.0, 185.0);
+    let pitch_span_deg = 35.0_f32; // ±35° visibili sulla scala verticale
+    let px_per_pitch_deg = pitch_half_h / pitch_span_deg;
+    let p_start_tick = (((pitch_deg - pitch_span_deg) / 5.0).floor() as i32 * 5).max(-15);
+    let p_end_tick = (((pitch_deg + pitch_span_deg) / 5.0).ceil() as i32 * 5).min(90);
+
+    for side in [-1.0_f32, 1.0_f32] {
+        let bar_x = center.x + side * pitch_offset_x;
+        // Linea verticale principale della scala alzo
+        painter.line_segment(
+            [
+                egui::pos2(bar_x, center.y - pitch_half_h),
+                egui::pos2(bar_x, center.y + pitch_half_h),
+            ],
+            egui::Stroke::new(1.2_f32, hud_dim),
+        );
+        // Tacche graduate ogni 5° (tacche principali ed etichette ogni 10°, orizzonte 0° evidenziato)
+        for deg in (p_start_tick..=p_end_tick).step_by(5) {
+            let diff = deg as f32 - pitch_deg;
+            let y = center.y - diff * px_per_pitch_deg;
+            if y < center.y - pitch_half_h || y > center.y + pitch_half_h {
+                continue;
+            }
+            let is_horizon = deg == 0;
+            let major = deg % 10 == 0;
+            let tick_w = if is_horizon {
+                11.0
+            } else if major {
+                8.5
+            } else {
+                4.5
+            };
+            painter.line_segment(
+                [egui::pos2(bar_x, y), egui::pos2(bar_x + side * tick_w, y)],
+                egui::Stroke::new(
+                    if is_horizon {
+                        2.0_f32
+                    } else if major {
+                        1.5_f32
+                    } else {
+                        1.0_f32
+                    },
+                    if is_horizon { hud_bright } else { hud_base },
+                ),
+            );
+            if major {
+                let align = if side < 0.0 {
+                    egui::Align2::RIGHT_CENTER
+                } else {
+                    egui::Align2::LEFT_CENTER
+                };
+                painter.text(
+                    egui::pos2(bar_x + side * (tick_w + 4.0), y),
+                    align,
+                    format!("{deg}°"),
+                    egui::FontId::monospace(11.0),
+                    hud_bright,
+                );
+            }
+        }
+        // Indicatore triangolare centrale rivolto verso la scala + lettura numerica dell'alzo
+        let inner = -side;
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                egui::pos2(bar_x + inner * 2.0, center.y),
+                egui::pos2(bar_x + inner * 9.0, center.y - 5.0),
+                egui::pos2(bar_x + inner * 9.0, center.y + 5.0),
+            ],
+            hud_bright,
+            egui::Stroke::NONE,
+        ));
+        let val_align = if side < 0.0 {
+            egui::Align2::LEFT_CENTER
+        } else {
+            egui::Align2::RIGHT_CENTER
+        };
+        painter.text(
+            egui::pos2(bar_x + inner * 12.0, center.y),
+            val_align,
+            &pitch_text,
+            egui::FontId::monospace(12.0),
+            hud_bright,
+        );
+    }
 
     // 4) Mirino centrale dinamico (Crosshair)
     let is_char_blocked = blocked_char.is_some();
     let is_centered = !is_char_blocked && centered_idx.is_some();
     let is_locked = !is_char_blocked && locked_idx.is_some();
+    let is_manual_hit = is_centered && !is_locked;
     let cross_col = if is_char_blocked {
         egui::Color32::from_rgb(255, 165, 35)
+    } else if is_manual_hit {
+        egui::Color32::from_rgb(255, 45, 235)
     } else if is_centered {
         egui::Color32::from_rgb(255, 55, 55)
     } else if is_locked {
@@ -5121,9 +5250,16 @@ pub fn draw_fps_hud_overlay(
                 if ndc.x.abs() <= 1.05 && ndc.y.abs() <= 1.05 {
                     let sx = sr.left() + (ndc.x * 0.5 + 0.5) * sr.width();
                     let sy = sr.top() + (0.5 - ndc.y * 0.5) * sr.height();
-                    let half = (min_dim * (enemy.radius / dist_m.max(1.0)) * 1.15).clamp(16.0, 52.0);
-                    let corner = (half * 0.42).clamp(6.0, 14.0);
-                    let lock_col = if is_centered {
+                    let half = if is_manual_hit {
+                        let eff_r = crate::state::manual_effective_hit_radius(enemy.radius);
+                        (min_dim * (eff_r / dist_m.max(1.0)) * 0.92).clamp(24.0, 96.0)
+                    } else {
+                        (min_dim * (enemy.radius / dist_m.max(1.0)) * 1.15).clamp(16.0, 52.0)
+                    };
+                    let corner = (half * 0.42).clamp(6.0, 20.0);
+                    let lock_col = if is_manual_hit {
+                        egui::Color32::from_rgb(255, 45, 235)
+                    } else if is_centered {
                         egui::Color32::from_rgb(255, 60, 60)
                     } else {
                         egui::Color32::from_rgb(255, 205, 65)

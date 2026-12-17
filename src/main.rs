@@ -65,8 +65,9 @@ use crate::state::{
     find_enemy_on_meridian,
     find_locked_enemy_with_score,
     find_nearest_ahead_enemy, generate_universe_deepsky, generate_universe_stars,
-    generate_visible_spawn_origin, has_centered_enemy_in_dome, help_md_path,
-    list_saved_match_names, named_state_json_path, ray_hit_dome,
+    generate_visible_spawn_origin, has_centered_enemy_in_dome, has_manual_hit_enemy_in_dome,
+    help_md_path, list_saved_match_names, manual_effective_hit_radius, named_state_json_path,
+    ray_hit_dome,
     sanitize_save_name, segment_hits_sphere, smooth_axis,
     spawn_disintegration_burst, spawn_enemy_deep_space_with_kind, state_json_path,
     step_toward_delta,
@@ -609,12 +610,12 @@ impl App {
         let origins = [player.cannon_tip(0), player.cannon_tip(1)];
         let dirs = [player.cannon_dir(0), player.cannon_dir(1)];
         let scales = [
-            player_scan_scale[0].clamp(1, 4) as f32,
-            player_scan_scale[1].clamp(1, 4) as f32,
+            player_scan_scale[0].min(4) as f32,
+            player_scan_scale[1].min(4) as f32,
         ];
         let can_lock = [
-            active_slots[0] && sight_active[0],
-            active_slots[1] && sight_active[1],
+            active_slots[0] && sight_active[0] && player_scan_scale[0] > 0,
+            active_slots[1] && sight_active[1] && player_scan_scale[1] > 0,
         ];
 
         // Verifica se ciascuno slot ha ancora nella piramide il bersaglio agganciato al frame precedente
@@ -810,8 +811,12 @@ impl App {
         self.player.nose_pitch = 0.0;
         self.player.cannon2_pitch = 0.0;
         if self.camera.first_person {
-            self.player.facing_yaw = def.yaw;
-            self.camera.sync_from_g1(&self.player);
+            if self.camera.fps_slot() == 0 {
+                self.player.facing_yaw = def.yaw;
+            } else {
+                self.player.cannon2_yaw = def.yaw;
+            }
+            self.camera.sync_from_fps_cannon(&self.player);
         } else {
             self.camera.clamp_pitch();
         }

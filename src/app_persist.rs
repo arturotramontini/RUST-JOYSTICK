@@ -41,6 +41,7 @@ impl App {
         self.camera.roll = 0.0;
         self.camera.distance = saved.camera_distance.clamp(MIN_ZOOM_DIST, MAX_ZOOM_DIST);
         self.camera.first_person = false;
+        self.camera.fps_cannon_slot = saved.fps_cannon_slot.min(1);
         self.camera.saved_third_person_pitch = None;
         self.camera.set_first_person(saved.first_person, &self.player);
         self.camera.screen_offset = [
@@ -80,8 +81,8 @@ impl App {
             crate::state::sanitize_burst_count(saved.p2_burst_count),
         ];
         self.player_scan_scale = [
-            saved.p1_scan_scale.clamp(1, 4),
-            saved.p2_scan_scale.clamp(1, 4),
+            saved.p1_scan_scale.min(4),
+            saved.p2_scan_scale.min(4),
         ];
         self.player_multishot = [saved.p1_multishot.min(100), saved.p2_multishot.min(100)];
 
@@ -133,6 +134,7 @@ impl App {
                     lock_camera_face: false,
                     camera_face_angle_deg: 0.0,
                     expression_mode: 0,
+                    is_villain: false,
                 };
             }
         }
@@ -509,6 +511,7 @@ impl App {
             camera_pitch: self.camera.pitch,
             camera_distance: self.camera.distance,
             first_person: self.camera.first_person,
+            fps_cannon_slot: self.camera.fps_cannon_slot.min(1),
             swap_sticks: self.swap_sticks,
             invert_cannon_y: self.invert_cannon_y,
             rotate_turret_with_world: self.rotate_turret_with_world,
