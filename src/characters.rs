@@ -167,6 +167,15 @@ impl CharacterKind {
         }
     }
 
+    /// Altezza totale verticale (asse +Y) a scala 1.0 per il volume di sicurezza sulla linea di tiro.
+    pub const fn body_height(self) -> f32 {
+        match self {
+            Self::Pachul => 1.55,
+            Self::Daryl => 2.10,
+            Self::Galatto => 2.65,
+        }
+    }
+
     /// Elenco scelte espressione (`0` = automatiche dal programma, `1..` = espressione fissa).
     pub const fn expression_choices(self) -> &'static [(u8, &'static str)] {
         match self {
@@ -200,6 +209,80 @@ fn character_arena_bounds(radius: f32) -> (f32, f32) {
     let min_r = BARRIER_RADIUS + radius + 0.25;
     let max_r = (DOME_RADIUS_XZ - radius - 0.35).max(min_r + 0.5);
     (min_r, max_r)
+}
+
+/// Verifica se il raggio di sparo `(ray_origin, ray_dir)` (`t >= 0`) intercetta un personaggio visibile
+/// (modellato come cilindro verticale scalato in base a `footprint_radius` e `body_height`).
+/// Restituisce il personaggio più vicino intercettato `(kind, t_hit, center_world)`.
+pub fn ray_hits_visible_character(
+    ray_origin: Vec3,
+    ray_dir: Vec3,
+    characters: &[Character],
+    options: &[CharacterOptions; 3],
+) -> Option<(CharacterKind, f32, Vec3)> {
+    let dir = ray_dir.normalize_or_zero();
+    if dir.length_squared() < 0.5 {
+        return None;
+    }
+    let mut best: Option<(CharacterKind, f32, Vec3)> = None;
+    for ch in characters {
+        let opts = options[ch.kind.index()];
+        if !opts.visible {
+            continue;
+        }
+        let scale = opts.scale.clamp(0.5, 4.0);
+        let radius = ch.kind.footprint_radius() * scale + 0.12;
+        let height = ch.kind.body_height() * scale;
+        let ox = ray_origin.x - ch.pos.x;
+        let oz = ray_origin.z - ch.pos.z;
+        let dx = dir.x;
+        let dz = dir.z;
+
+        // Intersezione sul piano XZ con il disco di raggio `radius` -> intervallo [t_xz_min, t_xz_max]
+        let a = dx * dx + dz * dz;
+        let (t_xz_min, t_xz_max) = if a < 1e-8 {
+            if ox * ox + oz * oz <= radius * radius {
+                (f32::NEG_INFINITY, f32::INFINITY)
+            } else {
+                continue;
+            }
+        } else {
+            let b = 2.0 * (ox * dx + oz * dz);
+            let c = ox * ox + oz * oz - radius * radius;
+            let disc = b * b - 4.0 * a * c;
+            if disc < 0.0 {
+                continue;
+            }
+            let sqrt_d = disc.sqrt();
+            let inv = 0.5 / a;
+            ((-b - sqrt_d) * inv, (-b + sqrt_d) * inv)
+        };
+
+        // Intersezione verticale Y in [0.0, height] -> intervallo [t_y_min, t_y_max]
+        let (t_y_min, t_y_max) = if dir.y.abs() < 1e-8 {
+            if ray_origin.y >= 0.0 && ray_origin.y <= height {
+                (f32::NEG_INFINITY, f32::INFINITY)
+            } else {
+                continue;
+            }
+        } else {
+            let t0 = (0.0 - ray_origin.y) / dir.y;
+            let t1 = (height - ray_origin.y) / dir.y;
+            (t0.min(t1), t0.max(t1))
+        };
+
+        let t_enter = t_xz_min.max(t_y_min);
+        let t_exit = t_xz_max.min(t_y_max);
+        if t_exit < t_enter || t_exit < 0.0 {
+            continue;
+        }
+        let t_hit = t_enter.max(0.0);
+        if best.is_none_or(|(_, bt, _)| t_hit < bt) {
+            let center_world = Vec3::new(ch.pos.x, height * 0.55, ch.pos.z);
+            best = Some((ch.kind, t_hit, center_world));
+        }
+    }
+    best
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1748,5 +1831,33 @@ mod tests {
             min_speed < 2.6 && max_speed > 4.2,
             "I personaggi devono variare tra camminata e corsa: min={min_speed:.2}, max={max_speed:.2}"
         );
+    }
+
+    #[test]
+    fn ray_hits_visible_character_detects_visible_and_skips_hidden() {
+        let chars = vec![
+            Character::new(CharacterKind::Pachul, Vec3::new(0.0, 0.0, -15.0), 0.0, 2.0),
+            Character::new(CharacterKind::Galatto, Vec3::new(0.0, 0.0, -25.0), 0.0, 2.0),
+        ];
+        let mut opts = [CharacterOptions::default(); 3];
+        opts[CharacterKind::Pachul.index()].visible = true;
+        opts[CharacterKind::Galatto.index()].visible = true;
+
+        let hit = ray_hits_visible_character(Vec3::new(0.0, 1.0, 0.0), Vec3::NEG_Z, &chars, &opts);
+        assert!(matches!(hit, Some((CharacterKind::Pachul, t, _)) if (t - 14.23).abs() < 0.5));
+
+        // Se Pachul è nascosto, il raggio raggiunge Galatto più indietro
+        opts[CharacterKind::Pachul.index()].visible = false;
+        let hit2 = ray_hits_visible_character(Vec3::new(0.0, 1.0, 0.0), Vec3::NEG_Z, &chars, &opts);
+        assert!(matches!(hit2, Some((CharacterKind::Galatto, _, _))));
+
+        // Raggio alto sopra la testa non intercetta nessuno
+        let miss = ray_hits_visible_character(
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::new(0.0, 0.5, -1.0).normalize(),
+            &chars,
+            &opts,
+        );
+        assert!(miss.is_none());
     }
 }

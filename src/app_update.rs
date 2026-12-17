@@ -3,6 +3,57 @@
 use super::*;
 
 impl App {
+    /// Verifica se la traiettoria di sparo del cannone `slot` intercetta un personaggio visibile
+    /// prima di colpire un eventuale nemico lungo la stessa linea di tiro.
+    pub(crate) fn character_blocking_fire_for(
+        player: &PlayerState,
+        player_enabled: bool,
+        characters: &[Character],
+        character_options: &[CharacterOptions; 3],
+        enemies: &[Enemy],
+        slot: usize,
+    ) -> Option<(CharacterKind, f32, Vec3)> {
+        if !player_enabled {
+            return None;
+        }
+        let origin = player.cannon_tip(slot);
+        let dir = player.cannon_dir(slot);
+        let (kind, char_t, center_world) =
+            characters::ray_hits_visible_character(origin, dir, characters, character_options)?;
+        // Se c'è un nemico dentro la cupola più vicino del personaggio lungo lo stesso raggio,
+        // il laser si fermerebbe sul nemico senza colpire il personaggio.
+        let enemy_in_front = enemies.iter().any(|e| {
+            if !e.is_inside_dome() {
+                return false;
+            }
+            let to_e = e.pos - origin;
+            let proj = to_e.dot(dir);
+            if proj <= 0.1 || proj >= char_t {
+                return false;
+            }
+            let perp = (to_e - dir * proj).length();
+            perp <= e.radius
+        });
+        if enemy_in_front {
+            None
+        } else {
+            Some((kind, char_t, center_world))
+        }
+    }
+
+    pub(crate) fn character_blocking_fire(&self, slot: usize) -> Option<(CharacterKind, f32, Vec3)> {
+        if !self.block_fire_on_character {
+            return None;
+        }
+        Self::character_blocking_fire_for(
+            &self.player,
+            self.player_enabled[slot],
+            &self.characters,
+            &self.character_options,
+            &self.enemies,
+            slot,
+        )
+    }
 
     //--------------------------------------
     //
@@ -99,6 +150,7 @@ impl App {
         for rt in &mut self.cannon_recoil_timer {
             *rt = (*rt - dt).max(0.0);
         }
+        self.camera.fps_recoil_kick = (self.camera.fps_recoil_kick - dt * 10.0).max(0.0);
         for d in &mut self.auto_fire_delay {
             *d = (*d - dt).max(0.0);
         }
@@ -145,14 +197,24 @@ impl App {
                 jump = true;
             }
             if st.triangle && !self.prev_triangle {
-                self.camera.first_person = !self.camera.first_person;
-                self.camera.clamp_pitch();
+                self.camera
+                    .set_first_person(!self.camera.first_person, &self.player);
             }
             if st.circle && !self.prev_circle {
                 self.player = PlayerState::default();
                 self.camera.roll = 0.0;
+                self.camera.sync_from_g1(&self.player);
             }
-            if !self.camera.first_person {
+            if self.camera.first_person {
+                let target_zoom = if st.l2 {
+                    1.0
+                } else {
+                    st.l2_analog.clamp(0.0, 1.0)
+                };
+                let alpha = (dt * 12.0).clamp(0.0, 1.0);
+                self.camera.fps_zoom += (target_zoom - self.camera.fps_zoom) * alpha;
+            } else {
+                self.camera.fps_zoom = 0.0;
                 let zoom_step = (self.camera.distance * 1.4).max(1.5);
                 let zoom_in = if self.haptics_options.r2_fire_enabled {
                     0.0
@@ -178,8 +240,13 @@ impl App {
             self.prev_create = st.create_button;
         }
 
+        if !pad_connected {
+            self.camera.fps_zoom = (self.camera.fps_zoom - dt * 10.0).max(0.0);
+        }
+
         let rot_mult = self.rot_speed_pct / 100.0;
-        if self.auto_yaw_enabled
+        if !self.camera.first_person
+            && self.auto_yaw_enabled
             && !self.auto_yaw_paused
             && self.auto_yaw_deg_per_sec.abs() > 1e-4
         {
@@ -223,19 +290,26 @@ impl App {
 
         // Rileva subito lo stato del tasto sparo per ciascuno slot
         let mut fire_requested = [false; 2];
-        #[allow(clippy::needless_range_loop)]
-        for slot in 0..2 {
-            if !self.player_enabled[slot] {
-                continue;
+        if self.camera.first_person {
+            // Modalità First Person Shoot: solo G1 con DualSense (R1 / R2)
+            if self.player_enabled[0] {
+                fire_requested[0] = pad_r1;
             }
-            fire_requested[slot] = match self.player_devices[slot] {
-                ControlDevice::Joystick1 => pad_r1,
-                ControlDevice::Mouse => mouse_fire,
-                ControlDevice::Keyboard => kb_fire,
-                ControlDevice::Trackpad => trackpad_fire,
-                ControlDevice::MagicMouse => magic_mouse_fire,
-                ControlDevice::None | ControlDevice::Joystick2 => false,
-            };
+        } else {
+            #[allow(clippy::needless_range_loop)]
+            for slot in 0..2 {
+                if !self.player_enabled[slot] {
+                    continue;
+                }
+                fire_requested[slot] = match self.player_devices[slot] {
+                    ControlDevice::Joystick1 => pad_r1,
+                    ControlDevice::Mouse => mouse_fire,
+                    ControlDevice::Keyboard => kb_fire,
+                    ControlDevice::Trackpad => trackpad_fire,
+                    ControlDevice::MagicMouse => magic_mouse_fire,
+                    ControlDevice::None | ControlDevice::Joystick2 => false,
+                };
+            }
         }
 
         // Se il tasto sparo è rilasciato e giro il mondo, termina la sequenza multisparo e ricalcola i bersagli
@@ -254,40 +328,42 @@ impl App {
             }
         }
 
-        // Controlli vista mondo condivisi (Stick SX: con Quadrato sposta il centro scena nella finestra GPU,
-        // altrimenti ruota/inclina il mondo; Shift+Frecce/WASD ruota/inclina)
-        let mut world_turned_turret = self.rotate_turret_with_world
+        // Controlli vista mondo condivisi (solo in 3ª persona; in 1ª persona entrambi gli stick DualSense mirano G1)
+        let mut world_turned_turret = !self.camera.first_person
+            && self.rotate_turret_with_world
             && self.input.mouse_middle_down
             && !self.input.control_down;
-        if pad_square {
-            if !self.camera.first_person && (lx.abs() > 1e-4 || ly.abs() > 1e-4) {
-                let pan_speed = 0.85 * rot_mult;
-                self.camera.screen_offset[0] =
-                    (self.camera.screen_offset[0] + lx * pan_speed * dt).clamp(-0.85, 0.85);
-                self.camera.screen_offset[1] =
-                    (self.camera.screen_offset[1] - ly * pan_speed * dt).clamp(-0.85, 0.85);
-            }
-        } else {
-            if lx.abs() > 1e-4 {
-                self.rotate_world_yaw(lx * 2.4 * rot_mult * dt);
-                if self.rotate_turret_with_world {
-                    world_turned_turret = true;
+        if !self.camera.first_person {
+            if pad_square {
+                if lx.abs() > 1e-4 || ly.abs() > 1e-4 {
+                    let pan_speed = 0.85 * rot_mult;
+                    self.camera.screen_offset[0] =
+                        (self.camera.screen_offset[0] + lx * pan_speed * dt).clamp(-0.85, 0.85);
+                    self.camera.screen_offset[1] =
+                        (self.camera.screen_offset[1] - ly * pan_speed * dt).clamp(-0.85, 0.85);
+                }
+            } else {
+                if lx.abs() > 1e-4 {
+                    self.rotate_world_yaw(lx * 2.4 * rot_mult * dt);
+                    if self.rotate_turret_with_world {
+                        world_turned_turret = true;
+                    }
+                }
+                if ly.abs() > 1e-4 {
+                    self.camera.pitch -= ly * 1.6 * rot_mult * dt;
+                    self.camera.clamp_pitch();
                 }
             }
-            if ly.abs() > 1e-4 {
-                self.camera.pitch -= ly * 1.6 * rot_mult * dt;
+            if self.input.sprint
+                && (self.input.kb_smooth_x.abs() > 1e-4 || self.input.kb_smooth_y.abs() > 1e-4)
+            {
+                self.rotate_world_yaw(self.input.kb_smooth_x * 2.4 * rot_mult * dt);
+                if self.rotate_turret_with_world && self.input.kb_smooth_x.abs() > 1e-4 {
+                    world_turned_turret = true;
+                }
+                self.camera.pitch += self.input.kb_smooth_y * 1.6 * rot_mult * dt;
                 self.camera.clamp_pitch();
             }
-        }
-        if self.input.sprint
-            && (self.input.kb_smooth_x.abs() > 1e-4 || self.input.kb_smooth_y.abs() > 1e-4)
-        {
-            self.rotate_world_yaw(self.input.kb_smooth_x * 2.4 * rot_mult * dt);
-            if self.rotate_turret_with_world && self.input.kb_smooth_x.abs() > 1e-4 {
-                world_turned_turret = true;
-            }
-            self.camera.pitch += self.input.kb_smooth_y * 1.6 * rot_mult * dt;
-            self.camera.clamp_pitch();
         }
 
         // Routing controlli separati per Giocatore 1 (slot 0, cannone sotto) e Giocatore 2 (slot 1, cannone sopra)
@@ -305,8 +381,34 @@ impl App {
         let mut manual_aim_active = [world_turned_turret; 2];
         let mut manual_pitch_active = [false; 2];
         for slot in 0..2 {
-            if !self.player_enabled[slot] {
+            if !self.player_enabled[slot] || (self.camera.first_person && slot == 1) {
                 self.burst_remaining[slot] = 0;
+                continue;
+            }
+            if self.camera.first_person && slot == 0 {
+                // Modalità First Person Shoot: solo G1 con DualSense (Stick DX o SX, con precisione ridotta in zoom L2)
+                let aim_x = (rx + lx).clamp(-1.0, 1.0);
+                let aim_y = (ry + ly).clamp(-1.0, 1.0);
+                let turret_turned = aim_x.abs() > 0.0 || aim_y.abs() > 0.0;
+                if self.is_multishot_active(0) && !fire_requested[0] && turret_turned {
+                    self.cancel_multishot(0);
+                }
+                let slot_ms_active = self.is_multishot_active(0);
+                if !slot_ms_active && turret_turned {
+                    let zoom_sens = 1.0 - 0.55 * self.camera.fps_zoom.clamp(0.0, 1.0);
+                    let cannon_ay = if self.invert_cannon_y { -aim_y } else { aim_y };
+                    let fps_max_pitch = 80.0_f32.to_radians();
+                    let next_yaw = self.player.cannon_yaw(0) + aim_x * 2.4 * rot_mult * zoom_sens * dt;
+                    let next_pitch = (self.player.cannon_pitch(0)
+                        - cannon_ay * 1.8 * rot_mult * zoom_sens * dt)
+                        .clamp(MIN_NOSE_PITCH_RAD, fps_max_pitch);
+                    self.player.facing_yaw = next_yaw;
+                    self.player.nose_pitch = next_pitch;
+                    manual_aim_active[0] = true;
+                    if aim_y.abs() > 0.0 {
+                        manual_pitch_active[0] = true;
+                    }
+                }
                 continue;
             }
             let tp_dx = trackpad_dx + if !mouse_in_use { mouse_dx } else { 0.0 };
@@ -509,12 +611,16 @@ impl App {
 
         // Aggancio mirino esclusivo (se un cannone ha già lockato un bersaglio, l'altro lo evita
         // e si sposta fuori per cercarne un altro, evitando di sparare due volte allo stesso bersaglio)
-        let active_slots = [
-            self.player_enabled[0]
-                && (self.player_auto[0] || self.player_devices[0] != ControlDevice::None),
-            self.player_enabled[1]
-                && (self.player_auto[1] || self.player_devices[1] != ControlDevice::None),
-        ];
+        let active_slots = if self.camera.first_person {
+            [self.player_enabled[0], false]
+        } else {
+            [
+                self.player_enabled[0]
+                    && (self.player_auto[0] || self.player_devices[0] != ControlDevice::None),
+                self.player_enabled[1]
+                    && (self.player_auto[1] || self.player_devices[1] != ControlDevice::None),
+            ]
+        };
         let sight_active = [
             self.player_sight_on[0] || self.player_auto[0],
             self.player_sight_on[1] || self.player_auto[1],
@@ -1183,11 +1289,14 @@ impl App {
             }
 
             // Rivaluta il vincolo di sicurezza dopo l'eventuale aggiornamento della mira
-            let fire_blocked = (slot == 0
-                && self
-                    .player
-                    .lower_fire_upper_cannon_hit(self.player_enabled[1])
-                    .is_some())
+            let char_blocked = self.character_blocking_fire(slot).is_some();
+            let fire_blocked = char_blocked
+                || (slot == 0
+                    && !self.camera.first_person
+                    && self
+                        .player
+                        .lower_fire_upper_cannon_hit(self.player_enabled[1])
+                        .is_some())
                 || (!in_multishot
                     && self.player_fire_only_centered[slot]
                     && !has_centered_enemy_in_dome(
@@ -1195,6 +1304,12 @@ impl App {
                         self.player.cannon_dir(slot),
                         &self.enemies,
                     ));
+            if char_blocked {
+                if in_multishot {
+                    self.cancel_multishot(slot);
+                }
+                self.burst_remaining[slot] = 0;
+            }
             if !self.player_auto[slot]
                 && !fire_requested[slot]
                 && (!in_multishot || self.player_burst_count[slot] > 6)
@@ -1229,6 +1344,16 @@ impl App {
                 // Mostra brevemente la mesh `cannone_rinculo` (canna arretrata + fiamma laser)
                 let rate_mult = if self.player_double_fire_rate[slot] { 0.5 } else { 1.0 };
                 self.cannon_recoil_timer[slot] = 0.065 * rate_mult;
+                if self.camera.first_person && slot == 0 {
+                    self.camera.fps_recoil_kick = 1.0;
+                }
+                let muzzle_fx = crate::state::spawn_muzzle_flash_and_smoke(
+                    &mut self.rng,
+                    spawn_origin,
+                    spawn_dir,
+                    self.player.scale,
+                );
+                self.particles.extend(muzzle_fx);
                 if self.match_phase != MatchPhase::Finished {
                     self.player_shots_fired[slot] += 1;
                 }
@@ -1240,7 +1365,9 @@ impl App {
                     self.audio_enabled && self.audio_laser_enabled,
                     self.audio_volume_pct,
                 );
-                if self.player_devices[slot] == ControlDevice::Joystick1 {
+                if self.player_devices[slot] == ControlDevice::Joystick1
+                    || (self.camera.first_person && slot == 0)
+                {
                     self.haptics
                         .trigger_laser(&self.haptics_options, self.player_shot_sound[slot]);
                 }
@@ -1264,11 +1391,18 @@ impl App {
             }
         }
 
+        // Mantiene la camera FPS sempre agganciata 1:1 al cannone G1 (anche dopo Sniffer/AI/Multisparo)
+        self.camera.sync_from_g1(&self.player);
+
         // Feedback DualSense LOCK: scatta quando il bersaglio agganciato dal cannone su Joystick1
         // è centrato dal laser-mirino (cerchio rosso #FF0000FF, pronto per sparare)
-        let joy_slot = (0..2).find(|&s| {
-            self.player_enabled[s] && self.player_devices[s] == ControlDevice::Joystick1
-        });
+        let joy_slot = if self.camera.first_person && self.player_enabled[0] {
+            Some(0)
+        } else {
+            (0..2).find(|&s| {
+                self.player_enabled[s] && self.player_devices[s] == ControlDevice::Joystick1
+            })
+        };
         let cur_joy_centered = joy_slot.and_then(|s| {
             let lid = self.locked_enemy_id[s]?;
             let enemy = self.enemies.iter().find(|e| e.id == lid)?;

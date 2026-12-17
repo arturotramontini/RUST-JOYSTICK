@@ -4,10 +4,14 @@
 
 use crate::state::SavedState;
 
+/// Indice sentinella per il setup di primo avvio personalizzato salvato localmente
+/// in `~/Downloads/rust_joystick_first_launch.json` (distinto dai preset di fabbrica).
+pub const CUSTOM_FIRST_LAUNCH_PRESET_IDX: usize = usize::MAX;
+
 /// (nome mostrato, contenuto JSON). Il JSON vuoto = default precedente (classico) di primo avvio.
 pub const PRESETS: &[(&str, &str)] = &[
     (
-        "Default attuale (16/12/2026)",
+        "Default di fabbrica (16/12/2026)",
         include_str!("../assets/presets/default_attuale.json"),
     ),
     (
@@ -25,8 +29,26 @@ pub fn preset_names() -> Vec<&'static str> {
     PRESETS.iter().map(|(n, _)| *n).collect()
 }
 
-/// Stato del preset `idx`; se il JSON è assente o non valido ricade sul default originale.
+/// Stato usato al vero primo avvio (quando manca `rust_joystick_state.json`):
+/// se esiste un setup personalizzato locale usa quello, altrimenti il default di fabbrica.
+/// Restituisce `(stato, is_custom)`.
+pub fn startup_first_launch_state() -> (SavedState, bool) {
+    if let Some(custom) = crate::state::load_custom_first_launch_state() {
+        (custom, true)
+    } else {
+        (preset_state(0), false)
+    }
+}
+
+/// Stato del preset `idx`; se `idx == CUSTOM_FIRST_LAUNCH_PRESET_IDX` legge il JSON
+/// personalizzato locale (con fallback al default di fabbrica).
 pub fn preset_state(idx: usize) -> SavedState {
+    if idx == CUSTOM_FIRST_LAUNCH_PRESET_IDX {
+        if let Some(custom) = crate::state::load_custom_first_launch_state() {
+            return custom;
+        }
+        return preset_state(0);
+    }
     PRESETS
         .get(idx)
         .filter(|(_, json)| !json.is_empty())

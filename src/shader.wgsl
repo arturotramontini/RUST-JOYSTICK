@@ -232,6 +232,43 @@ fn fs_sphere(in: MeshVertexOutput) -> @location(0) vec4<f32> {
     let key = max(dot(n, key_dir), 0.0);
     let fill = max(dot(n, fill_dir), 0.0);
 
+    if (in.fixed_color >= 19.5) {
+        // Nubi volumetriche procedurali FBM (stile nebulose) per vampata di fuoco [20..39) e fumo [40..59)
+        let is_smoke = in.fixed_color >= 39.5;
+        let seed = select(in.fixed_color - 20.0, in.fixed_color - 40.0, is_smoke);
+        let view_dir = normalize(camera.camera_pos.xyz - in.world_pos);
+        let ndotv = clamp(dot(n, view_dir), 0.0, 1.0);
+        let lp = in.local_pos;
+        let p = vec2<f32>(lp.x + lp.z * 0.65, lp.y - lp.z * 0.55) * 2.15;
+        let s_off = vec2<f32>(seed * 3.17, seed * 1.93);
+        let q = vec2<f32>(
+            sky_fbm2(p + s_off),
+            sky_fbm2(p - s_off.yx + vec2<f32>(3.7, 2.1)),
+        );
+        let cloud = sky_fbm2(p * 1.45 + q * 1.35 + s_off * 0.45);
+        if (is_smoke) {
+            let radial = pow(ndotv, 1.95);
+            let density = smoothstep(0.18, 0.85, radial * (0.32 + 1.15 * cloud));
+            let alpha = clamp(density * in.color.a * 0.56, 0.0, 0.62);
+            if (alpha < 0.015) {
+                discard;
+            }
+            let puff_lit = 0.62 + 0.38 * key + 0.14 * fill;
+            return vec4<f32>(in.color.rgb * puff_lit, alpha);
+        } else {
+            let radial = pow(ndotv, 1.45);
+            let density = smoothstep(0.16, 0.80, radial * (0.42 + 1.02 * cloud));
+            let alpha = clamp(density * in.color.a * 0.94, 0.0, 0.95);
+            if (alpha < 0.015) {
+                discard;
+            }
+            let core = smoothstep(0.42, 0.90, radial * (0.58 + 0.72 * cloud));
+            let core_tint = mix(in.color.rgb, vec3<f32>(1.0, 0.99, 0.97), 0.72);
+            let rgb = mix(in.color.rgb, core_tint, core * 0.75) * (1.15 + 0.55 * core);
+            return vec4<f32>(rgb, alpha);
+        }
+    }
+
     if (in.fixed_color >= 9.5) {
         let lp = normalize(in.local_pos + vec3<f32>(1e-5, 1e-5, 1e-5));
         let u = atan2(lp.z, lp.x) / 6.2831853 + 0.5;

@@ -185,7 +185,8 @@ impl App {
         };
         let forward_dir = (target_world - eye_world).normalize();
         let up_world = if self.camera.first_person {
-            road_plane_rot * Vec3::Y
+            let (_, _, fps_up) = self.camera.fps_eye_and_basis(&self.player);
+            road_plane_rot * fps_up
         } else if forward_dir.y.abs() > 0.99 {
             Vec3::new(self.camera.yaw.sin(), 0.0, -self.camera.yaw.cos())
         } else {
@@ -201,7 +202,12 @@ impl App {
         // Sfera universo: raggio base 100 m (diametro 200 m = 2x piano 100×100 m), si allarga automaticamente con lo zoom
         let universe_radius = UNIVERSE_BASE_RADIUS.max(eye_dist + 45.0);
         let far_plane = (universe_radius * 2.6 + 100.0).max(500.0);
-        let mut proj = Mat4::perspective_rh(60.0_f32.to_radians(), aspect, 0.05, far_plane);
+        let mut proj = Mat4::perspective_rh(
+            self.camera.fov_deg().to_radians(),
+            aspect,
+            0.05,
+            far_plane,
+        );
         if !self.camera.first_person {
             // Sposta il centro scena (torretta, griglia, terreni) nella finestra GPU (default [0.0, 0.18], regolabile con □ + Stick SX)
             proj = Mat4::from_translation(Vec3::new(
@@ -330,12 +336,16 @@ impl App {
         let mut cannon_mesh_instances: Vec<SphereInstance> = Vec::with_capacity(4);
         let mut cannon_recoil_mesh_instances: Vec<SphereInstance> = Vec::with_capacity(4);
         let mut cyl_instances = Vec::new();
-        let active_slots = [
-            self.player_enabled[0]
-                && (self.player_auto[0] || self.player_devices[0] != ControlDevice::None),
-            self.player_enabled[1]
-                && (self.player_auto[1] || self.player_devices[1] != ControlDevice::None),
-        ];
+        let active_slots = if self.camera.first_person {
+            [self.player_enabled[0], false]
+        } else {
+            [
+                self.player_enabled[0]
+                    && (self.player_auto[0] || self.player_devices[0] != ControlDevice::None),
+                self.player_enabled[1]
+                    && (self.player_auto[1] || self.player_devices[1] != ControlDevice::None),
+            ]
+        };
         let mut open_cyl_count: usize = 0;
         let mut arrow_verts = Vec::new();
         let mut outline_verts = Vec::new();
@@ -482,6 +492,64 @@ impl App {
                     0,
                     bytemuck::cast_slice(&arrow_verts),
                 );
+            }
+        } else if self.player_enabled[0] {
+            // Modalità First Person Shoot: mostra la bocca del cannone G1 in basso con rinculo fisico allo sparo
+            let nose_alpha = (self.nose_alpha_pct / 100.0).clamp(0.1, 1.0);
+            let dir = self.player.cannon_dir(0);
+            let recoil_frac = (self.cannon_recoil_timer[0] / 0.065).clamp(0.0, 1.0);
+            let recoil_shift = recoil_frac * 0.14 * self.player.nose_front_len();
+            let base = self.player.cannon_base(0) - dir * recoil_shift;
+            if self.use_turret_mesh {
+                let mesh_scale = self.player.turret_mesh_scale();
+                let (turret_rgb, turret_shade) = if self.turret_dark_color {
+                    ([0.32, 0.35, 0.40], 1.0_f32)
+                } else {
+                    ([1.0, 1.0, 1.0], 2.0_f32)
+                };
+                let is_recoiling = self.cannon_recoil_timer[0] > 0.0;
+                let cannon_rgb = if self.turret_dark_color {
+                    if is_recoiling {
+                        [0.52, 0.50, 0.52]
+                    } else {
+                        turret_rgb
+                    }
+                } else {
+                    [1.0, 1.0, 1.0]
+                };
+                let inst = SphereInstance {
+                    pos_and_radius: [base.x, base.y, base.z, mesh_scale],
+                    color: [cannon_rgb[0], cannon_rgb[1], cannon_rgb[2], nose_alpha],
+                    yaw_and_pad: [
+                        self.player.cannon_yaw(0),
+                        0.0,
+                        if is_recoiling { 3.0 } else { turret_shade },
+                        self.player.cannon_pitch(0),
+                    ],
+                };
+                if is_recoiling {
+                    cannon_recoil_mesh_instances.push(inst);
+                } else {
+                    cannon_mesh_instances.push(inst);
+                }
+            } else {
+                let nose_radius = self.player.nose_radius();
+                let front_len = self.player.nose_front_len();
+                let cone_len = front_len * 0.2;
+                let start = base;
+                let body_end = base + dir * (front_len - cone_len);
+                let tip = base + dir * front_len;
+                cyl_instances.push(CylinderInstance {
+                    start_and_radius: [start.x, start.y, start.z, nose_radius],
+                    end_and_pad: [body_end.x, body_end.y, body_end.z, nose_radius],
+                    color: [1.0, 0.45, 0.15, nose_alpha],
+                });
+                open_cyl_count = cyl_instances.len();
+                cyl_instances.push(CylinderInstance {
+                    start_and_radius: [body_end.x, body_end.y, body_end.z, nose_radius],
+                    end_and_pad: [tip.x, tip.y, tip.z, nose_radius * 0.45],
+                    color: [0.18, 0.20, 0.24, nose_alpha],
+                });
             }
         }
         let draw_turret_mh = self.turret_mesh_mh;
@@ -1878,21 +1946,29 @@ impl App {
             );
         }
 
-        // Scintille di esplosione / disintegrazione sulla barriera
+        // Scintille di esplosione / disintegrazione sulla barriera + nuvole FBM di fuoco/fumo alla bocca del cannone
         for p in &self.particles {
             if dot_instances.len() >= MAX_DOT_INSTANCES {
                 break;
             }
             let fade = (p.ttl / p.max_ttl).clamp(0.0, 1.0);
+            let (rad, yaw_pad) = match p.kind {
+                1 => (
+                    // Fiamma volumetrica FBM: `fixed_color` in [20..36)
+                    p.radius * (0.55 + 0.65 * fade),
+                    [p.seed, 0.0, 20.0 + p.seed.rem_euclid(15.0), 0.0],
+                ),
+                2 => (
+                    // Fumo volumetrico FBM: si espande mentre svanisce, `fixed_color` in [40..56)
+                    p.radius * (1.75 - 0.85 * fade),
+                    [p.seed, 0.0, 40.0 + p.seed.rem_euclid(15.0), 0.0],
+                ),
+                _ => (p.radius * (0.4 + 0.6 * fade), [0.0, 1.0, 0.0, 0.0]),
+            };
             dot_instances.push(SphereInstance {
-                pos_and_radius: [
-                    p.pos.x,
-                    p.pos.y,
-                    p.pos.z,
-                    p.radius * (0.4 + 0.6 * fade),
-                ],
+                pos_and_radius: [p.pos.x, p.pos.y, p.pos.z, rad],
                 color: [p.color[0], p.color[1], p.color[2], fade],
-                yaw_and_pad: [0.0, 1.0, 0.0, 0.0],
+                yaw_and_pad: yaw_pad,
             });
         }
 
@@ -2136,7 +2212,7 @@ impl App {
                 raw_pad_state: &raw_pad_state,
                 sticks: (sticks_l, sticks_r),
                 player: &self.player,
-                camera: &self.camera,
+                camera: &mut self.camera,
                 active_lasers: self.lasers.len(),
                 enemies: &self.enemies,
                 player_enabled: &mut self.player_enabled,
@@ -2188,6 +2264,7 @@ impl App {
                 show_dome_breaches: &mut self.show_dome_breaches,
                 show_alarm_rings: &mut self.show_alarm_rings,
                 alarm_priority_target: &mut self.alarm_priority_target,
+                block_fire_on_character: &mut self.block_fire_on_character,
                 sniffer_aim_line: &mut self.sniffer_aim_line,
                 show_game_scores: &mut self.show_game_scores,
                 show_game_bottom_hud: &mut self.show_game_bottom_hud,
@@ -2309,11 +2386,44 @@ impl App {
         let game_overlay = {
             let game_raw_input = gpu.game_egui_state.take_egui_input(&gpu.game_window);
             let game_full_output = gpu.game_egui_ctx.run(game_raw_input, |ctx| {
-                let lower_fire_blocked = self.player_enabled[0]
+                let lower_fire_blocked = !self.camera.first_person
+                    && self.player_enabled[0]
                     && self
                         .player
                         .lower_fire_upper_cannon_hit(self.player_enabled[1])
                         .is_some();
+                let char_fire_blocked_full = if self.block_fire_on_character {
+                    [
+                        if active_slots[0] {
+                            Self::character_blocking_fire_for(
+                                &self.player,
+                                self.player_enabled[0],
+                                &self.characters,
+                                &self.character_options,
+                                &self.enemies,
+                                0,
+                            )
+                        } else {
+                            None
+                        },
+                        if active_slots[1] {
+                            Self::character_blocking_fire_for(
+                                &self.player,
+                                self.player_enabled[1],
+                                &self.characters,
+                                &self.character_options,
+                                &self.enemies,
+                                1,
+                            )
+                        } else {
+                            None
+                        },
+                    ]
+                } else {
+                    [None, None]
+                };
+                let char_fire_blocked_kinds =
+                    char_fire_blocked_full.map(|o| o.map(|(kind, _, _)| kind));
                 if self.show_game_scores || self.show_game_bottom_hud {
                     draw_game_scores_overlay(
                         ctx,
@@ -2328,6 +2438,7 @@ impl App {
                         self.player_misses,
                         centered_idx,
                         lower_fire_blocked,
+                        char_fire_blocked_kinds,
                         self.enemies_barrier_destroyed,
                         self.enemies_retreated,
                         self.match_phase,
@@ -2351,6 +2462,93 @@ impl App {
                     self.show_game_options_btn,
                 ) {
                     toggle_hud_clicked = true;
+                }
+                if self.camera.first_person {
+                    let (fps_eye, fps_fwd, fps_up) = self.camera.fps_eye_and_basis(&self.player);
+                    let fps_right = fps_fwd.cross(fps_up).normalize_or_zero();
+                    let recoil_frac = (self.cannon_recoil_timer[0] / 0.065)
+                        .max(self.camera.fps_recoil_kick)
+                        .clamp(0.0, 1.0);
+                    draw_fps_hud_overlay(
+                        ctx,
+                        self.player.cannon_yaw(0),
+                        self.player.cannon_pitch(0),
+                        self.camera.fps_zoom,
+                        recoil_frac,
+                        view_proj,
+                        fps_eye,
+                        fps_fwd,
+                        fps_right,
+                        fps_up,
+                        &self.enemies,
+                        locked_idx[0],
+                        centered_idx[0],
+                        char_fire_blocked_full[0],
+                        self.close_threat_present,
+                        self.prealarm_threat_present,
+                    );
+                } else if !self.paused
+                    && (char_fire_blocked_full[0].is_some() || char_fire_blocked_full[1].is_some())
+                {
+                    // Avviso visibile anche in 3ª persona quando una linea di tiro intercetta un personaggio
+                    let sr = ctx.screen_rect();
+                    let painter = ctx.layer_painter(egui::LayerId::new(
+                        egui::Order::Foreground,
+                        egui::Id::new("char_fire_block_banner_3p"),
+                    ));
+                    let mut parts = Vec::new();
+                    for (slot, tag) in [(0, "G1"), (1, "G2")] {
+                        if let Some((kind, dist, ch_world)) = char_fire_blocked_full[slot] {
+                            parts.push(format!(
+                                "{tag}: {} ({dist:.0}m)",
+                                kind.label().to_uppercase()
+                            ));
+                            let clip = view_proj * ch_world.extend(1.0);
+                            if clip.w > 1e-4 {
+                                let ndc = clip.truncate() / clip.w;
+                                if ndc.x.abs() <= 1.05 && ndc.y.abs() <= 1.05 {
+                                    let sx = sr.left() + (ndc.x * 0.5 + 0.5) * sr.width();
+                                    let sy = sr.top() + (0.5 - ndc.y * 0.5) * sr.height();
+                                    painter.circle_stroke(
+                                        egui::pos2(sx, sy),
+                                        22.0,
+                                        egui::Stroke::new(
+                                            2.2_f32,
+                                            egui::Color32::from_rgb(255, 165, 35),
+                                        ),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    let text = format!("⚠ FUOCO BLOCCATO (PERSONAGGIO) · {}", parts.join("  |  "));
+                    let col = egui::Color32::from_rgb(255, 220, 120);
+                    let border = egui::Color32::from_rgb(255, 165, 35);
+                    let galley =
+                        painter.layout_no_wrap(text, egui::FontId::monospace(13.5), col);
+                    let pill = egui::Rect::from_center_size(
+                        egui::pos2(sr.center().x, sr.top() + 28.0),
+                        galley.size() + egui::vec2(18.0, 8.0),
+                    );
+                    painter.rect_filled(
+                        pill,
+                        5.0,
+                        egui::Color32::from_rgba_unmultiplied(45, 22, 5, 210),
+                    );
+                    painter.rect_stroke(
+                        pill,
+                        5.0,
+                        egui::Stroke::new(1.5_f32, border),
+                        egui::StrokeKind::Outside,
+                    );
+                    painter.galley(
+                        egui::pos2(
+                            pill.center().x - galley.size().x * 0.5,
+                            pill.center().y - galley.size().y * 0.5,
+                        ),
+                        galley,
+                        col,
+                    );
                 }
                 if self.show_minimap {
                     let active_origins: &[[f32; 3]] = if self.enemy_options.use_spawn_origins {
@@ -3076,7 +3274,18 @@ impl App {
         if ui_actions.reset_view_clicked {
             self.reset_view();
         }
+        if ui_actions.save_custom_first_launch_clicked {
+            self.save_custom_first_launch();
+        }
+        if ui_actions.clear_custom_first_launch_clicked {
+            self.clear_custom_first_launch();
+        }
         if ui_actions.open_first_launch_confirm_clicked {
+            if crate::state::has_custom_first_launch_json() {
+                self.first_launch_preset = crate::presets::CUSTOM_FIRST_LAUNCH_PRESET_IDX;
+            } else if self.first_launch_preset == crate::presets::CUSTOM_FIRST_LAUNCH_PRESET_IDX {
+                self.first_launch_preset = 0;
+            }
             self.show_first_launch_confirm = true;
             self.show_save_dialog = false;
             self.show_load_dialog = false;

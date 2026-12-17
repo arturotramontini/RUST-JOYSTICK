@@ -57,6 +57,8 @@ pub struct UiActions {
     pub open_first_launch_confirm_clicked: bool,
     pub confirm_first_launch: bool,
     pub cancel_first_launch: bool,
+    pub save_custom_first_launch_clicked: bool,
+    pub clear_custom_first_launch_clicked: bool,
     pub reset_scores_clicked: bool,
     pub start_match_clicked: bool,
     pub stop_match_clicked: bool,
@@ -86,7 +88,7 @@ pub struct UiStateMut<'a> {
     pub raw_pad_state: &'a DualSenseState,
     pub sticks: ((f32, f32), (f32, f32)),
     pub player: &'a PlayerState,
-    pub camera: &'a CameraState,
+    pub camera: &'a mut CameraState,
     pub active_lasers: usize,
     pub enemies: &'a [Enemy],
     pub player_enabled: &'a mut [bool; 2],
@@ -138,6 +140,7 @@ pub struct UiStateMut<'a> {
     pub show_dome_breaches: &'a mut bool,
     pub show_alarm_rings: &'a mut bool,
     pub alarm_priority_target: &'a mut bool,
+    pub block_fire_on_character: &'a mut bool,
     pub sniffer_aim_line: &'a mut bool,
     pub show_game_scores: &'a mut bool,
     pub show_game_bottom_hud: &'a mut bool,
@@ -1310,6 +1313,14 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         .id_salt("pachul_character_box")
                         .default_open(true)
                         .show(ui, |ui| {
+                            ui.checkbox(
+                                state.block_fire_on_character,
+                                "Interrompi sparo se intercetta un personaggio",
+                            )
+                            .on_hover_text(
+                                "Segnala e blocca/interrompe lo sparo di G1 e G2 (sia in 1ª che in 3ª persona) quando un personaggio visibile entra nella traiettoria del laser.",
+                            );
+                            ui.add_space(4.0);
                             let sub_fill = egui::Color32::from_rgba_unmultiplied(18, 28, 36, 175);
                             for kind in crate::characters::CharacterKind::ALL {
                                 let idx = kind.index();
@@ -1850,7 +1861,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 ui.add_space(4.0);
                 let (view_text, view_bg) = if state.camera.first_person {
                     (
-                        " Vista: 1ª Persona (FPS) ",
+                        " Vista: 1ª Persona (FPS — G1) ",
                         egui::Color32::from_rgb(35, 130, 65),
                     )
                 } else {
@@ -1859,12 +1870,24 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         egui::Color32::from_rgb(165, 45, 45),
                     )
                 };
-                ui.label(
-                    egui::RichText::new(view_text)
-                        .strong()
-                        .color(egui::Color32::WHITE)
-                        .background_color(view_bg),
-                );
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new(view_text)
+                                .strong()
+                                .color(egui::Color32::WHITE),
+                        )
+                        .fill(view_bg),
+                    )
+                    .on_hover_text(
+                        "Passa tra 3ª Persona e 1ª Persona (First Person Shoot, solo G1 + DualSense). Scorciatoia: Triangolo o V/C.",
+                    )
+                    .clicked()
+                {
+                    state
+                        .camera
+                        .set_first_person(!state.camera.first_person, state.player);
+                }
 
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -1897,13 +1920,48 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     }
                 });
                 ui.add_space(3.0);
+                let has_custom_fl = crate::state::has_custom_first_launch_json();
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(
+                            egui::RichText::new("Imposta come primo avvio")
+                                .color(egui::Color32::from_rgb(130, 240, 175)),
+                        )
+                        .on_hover_text(
+                            "Salva il setup corrente come 'primo avvio personalizzato' (~/Downloads/rust_joystick_first_launch.json), senza modificare il default di fabbrica nel .dmg.",
+                        )
+                        .clicked()
+                    {
+                        actions.save_custom_first_launch_clicked = true;
+                    }
+                    if ui
+                        .add_enabled(
+                            has_custom_fl,
+                            egui::Button::new("Usa fabbrica"),
+                        )
+                        .on_hover_text(
+                            "Rimuove il setup di primo avvio personalizzato e torna al default di fabbrica incluso nel .dmg.",
+                        )
+                        .clicked()
+                    {
+                        actions.clear_custom_first_launch_clicked = true;
+                    }
+                });
+                ui.small(if has_custom_fl {
+                    egui::RichText::new("Primo avvio attivo: Personalizzato (locale)")
+                        .color(egui::Color32::from_rgb(130, 240, 175))
+                } else {
+                    egui::RichText::new("Primo avvio attivo: Default di fabbrica")
+                        .color(egui::Color32::from_rgb(165, 200, 220))
+                });
+                ui.add_space(3.0);
                 if ui
                     .button(
                         egui::RichText::new("Simula primo avvio (ripristina default)")
                             .color(egui::Color32::from_rgb(255, 205, 115)),
                     )
                     .on_hover_text(
-                        "Chiede conferma, poi elimina ~/Downloads/rust_joystick_state.json, ripristina tutti i settings di primo avvio e riparte da zero.",
+                        "Chiede conferma, poi elimina ~/Downloads/rust_joystick_state.json e riparte dal setup scelto (personalizzato o di fabbrica).",
                     )
                     .clicked()
                 {
@@ -2004,6 +2062,15 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     .color(egui::Color32::from_rgb(255, 220, 130)),
                 );
                 ui.small("Elimina ~/Downloads/rust_joystick_state.json e carica il setup scelto:");
+                if crate::state::has_custom_first_launch_json() {
+                    ui.radio_value(
+                        state.first_launch_preset,
+                        crate::presets::CUSTOM_FIRST_LAUNCH_PRESET_IDX,
+                        egui::RichText::new("Setup di primo avvio personalizzato (locale)")
+                            .strong()
+                            .color(egui::Color32::from_rgb(130, 240, 175)),
+                    );
+                }
                 for (i, name) in crate::presets::preset_names().iter().enumerate() {
                     ui.radio_value(state.first_launch_preset, i, *name);
                 }
@@ -3200,6 +3267,7 @@ pub fn draw_game_scores_overlay(
     player_misses: [u32; 2],
     locked_enemy_idx: [Option<usize>; 2],
     lower_fire_blocked: bool,
+    char_fire_blocked: [Option<crate::CharacterKind>; 2],
     barrier_destroyed: u32,
     enemies_retreated: u32,
     match_phase: MatchPhase,
@@ -3443,7 +3511,7 @@ pub fn draw_game_scores_overlay(
         ));
         let screen = ctx.screen_rect();
         let cx = screen.center().x;
-        let bottom_y = screen.bottom() - 16.0;
+        let bottom_y = screen.bottom() - 24.0;
         let font_main = egui::FontId::proportional(19.5);
         let font_leader = egui::FontId::proportional(13.0);
         let locked_col = egui::Color32::from_rgba_unmultiplied(255, 0, 0, 255);
@@ -3480,22 +3548,32 @@ pub fn draw_game_scores_overlay(
             if !player_enabled[slot] {
                 continue;
             }
-            if !paused && slot == 0 && lower_fire_blocked {
-                painter.text(
-                    egui::pos2(lock_x, bottom_y),
-                    align,
-                    "BLOCCATO",
-                    font_main.clone(),
-                    egui::Color32::from_rgb(255, 175, 40),
-                );
-            } else if !paused && locked_enemy_idx[slot].is_some() {
-                painter.text(
-                    egui::pos2(lock_x, bottom_y),
-                    align,
-                    "LOCKED",
-                    font_main.clone(),
-                    locked_col,
-                );
+            if !paused {
+                if let Some(ch_kind) = char_fire_blocked[slot] {
+                    painter.text(
+                        egui::pos2(lock_x, bottom_y),
+                        align,
+                        format!("⚠ BLOCCO: {}", ch_kind.label().to_uppercase()),
+                        font_main.clone(),
+                        egui::Color32::from_rgb(255, 165, 35),
+                    );
+                } else if slot == 0 && lower_fire_blocked {
+                    painter.text(
+                        egui::pos2(lock_x, bottom_y),
+                        align,
+                        "BLOCCATO",
+                        font_main.clone(),
+                        egui::Color32::from_rgb(255, 175, 40),
+                    );
+                } else if locked_enemy_idx[slot].is_some() {
+                    painter.text(
+                        egui::pos2(lock_x, bottom_y),
+                        align,
+                        "LOCKED",
+                        font_main.clone(),
+                        locked_col,
+                    );
+                }
             }
             let score_rect = painter.text(
                 egui::pos2(score_x, bottom_y),
@@ -4739,4 +4817,433 @@ fn draw_color_wheel_box(ui: &mut egui::Ui, hsva: &mut [f32; 4], hex_buf: &mut St
                 });
             });
         });
+}
+
+/// Disegna l'HUD in soggettiva per la modalità First Person Shoot (solo G1 + DualSense):
+/// cornice cockpit leggera, bussola azimut, scala elevazione, mirino centrale dinamico,
+/// riquadro lock sul bersaglio agganciato e frecce direzionali per nemici fuori campo.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_fps_hud_overlay(
+    ctx: &egui::Context,
+    yaw_rad: f32,
+    pitch_rad: f32,
+    fps_zoom: f32,
+    recoil_frac: f32,
+    view_proj: glam::Mat4,
+    cam_eye: glam::Vec3,
+    cam_fwd: glam::Vec3,
+    cam_right: glam::Vec3,
+    cam_up: glam::Vec3,
+    enemies: &[Enemy],
+    locked_idx: Option<usize>,
+    centered_idx: Option<usize>,
+    blocked_char: Option<(crate::CharacterKind, f32, glam::Vec3)>,
+    close_threat: bool,
+    prealarm_threat: bool,
+) {
+    let sr = ctx.screen_rect();
+    let center = sr.center();
+    let min_dim = sr.width().min(sr.height()).max(200.0);
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Middle,
+        egui::Id::new("fps_cockpit_hud_overlay"),
+    ));
+
+    let zoom = fps_zoom.clamp(0.0, 1.0);
+    let recoil = recoil_frac.clamp(0.0, 1.0);
+
+    // Colore base cornice cockpit (vira verso arancione/rosso in pre-allarme o allarme)
+    let hud_base = if close_threat {
+        egui::Color32::from_rgba_unmultiplied(255, 85, 75, 115)
+    } else if prealarm_threat {
+        egui::Color32::from_rgba_unmultiplied(255, 175, 65, 105)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(95, 235, 255, 95)
+    };
+    let hud_dim = egui::Color32::from_rgba_unmultiplied(
+        hud_base.r(),
+        hud_base.g(),
+        hud_base.b(),
+        55,
+    );
+    let hud_bright = egui::Color32::from_rgba_unmultiplied(
+        hud_base.r(),
+        hud_base.g(),
+        hud_base.b(),
+        210,
+    );
+
+    // 1) Cornice cockpit: due archi curvi laterali + parentesi angolari leggere
+    let arc_r = min_dim * (0.37 - 0.05 * zoom);
+    let arc_span = 0.52_f32; // radianti sopra/sotto l'orizzontale
+    let arc_steps = 20;
+    for side in [-1.0_f32, 1.0_f32] {
+        let base_ang = if side > 0.0 { 0.0 } else { std::f32::consts::PI };
+        let mut pts = Vec::with_capacity(arc_steps + 1);
+        for i in 0..=arc_steps {
+            let t = i as f32 / arc_steps as f32;
+            let ang = base_ang + (t * 2.0 - 1.0) * arc_span;
+            pts.push(egui::pos2(
+                center.x + ang.cos() * arc_r,
+                center.y + ang.sin() * arc_r,
+            ));
+        }
+        painter.add(egui::Shape::line(pts, egui::Stroke::new(1.6_f32, hud_base)));
+    }
+
+    // Leggero anello ottico aggiuntivo quando lo zoom L2 è attivo
+    if zoom > 0.03 {
+        let optic_col = egui::Color32::from_rgba_unmultiplied(
+            120,
+            245,
+            255,
+            (zoom * 145.0) as u8,
+        );
+        let optic_r = min_dim * (0.28 - 0.06 * zoom);
+        painter.circle_stroke(center, optic_r, egui::Stroke::new(1.2_f32, optic_col));
+        let zoom_factor = 60.0 / (60.0 - 28.0 * zoom);
+        painter.text(
+            egui::pos2(center.x - arc_r + 14.0, center.y - 10.0),
+            egui::Align2::LEFT_CENTER,
+            format!("ZOOM {zoom_factor:.1}×"),
+            egui::FontId::monospace(13.0),
+            optic_col,
+        );
+    }
+
+    // 2) Barra bussola / azimut in alto al centro
+    let compass_y = sr.top() + 34.0;
+    let compass_half_w = (sr.width() * 0.20).clamp(110.0, 210.0);
+    let px_per_deg = compass_half_w / 55.0; // ±55° visibili sulla barra
+    let yaw_deg = yaw_rad.to_degrees().rem_euclid(360.0);
+    painter.line_segment(
+        [
+            egui::pos2(center.x - compass_half_w, compass_y),
+            egui::pos2(center.x + compass_half_w, compass_y),
+        ],
+        egui::Stroke::new(1.2_f32, hud_dim),
+    );
+    let start_tick = ((yaw_deg - 55.0) / 15.0).floor() as i32 * 15;
+    let end_tick = ((yaw_deg + 55.0) / 15.0).ceil() as i32 * 15;
+    for deg in (start_tick..=end_tick).step_by(15) {
+        let diff = deg as f32 - yaw_deg;
+        let x = center.x + diff * px_per_deg;
+        if x < center.x - compass_half_w || x > center.x + compass_half_w {
+            continue;
+        }
+        let norm_deg = deg.rem_euclid(360);
+        let major = norm_deg % 45 == 0;
+        let tick_h = if major { 9.0 } else { 5.0 };
+        painter.line_segment(
+            [
+                egui::pos2(x, compass_y - tick_h),
+                egui::pos2(x, compass_y),
+            ],
+            egui::Stroke::new(if major { 1.6_f32 } else { 1.0_f32 }, hud_base),
+        );
+        if major {
+            let lbl = match norm_deg {
+                0 => "N",
+                45 => "NE",
+                90 => "E",
+                135 => "SE",
+                180 => "S",
+                225 => "SO",
+                270 => "O",
+                315 => "NO",
+                _ => "",
+            };
+            painter.text(
+                egui::pos2(x, compass_y - 14.0),
+                egui::Align2::CENTER_BOTTOM,
+                lbl,
+                egui::FontId::monospace(12.0),
+                hud_bright,
+            );
+        }
+    }
+    // Indicatore centrale azimut in gradi
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            egui::pos2(center.x, compass_y + 2.0),
+            egui::pos2(center.x - 5.0, compass_y + 9.0),
+            egui::pos2(center.x + 5.0, compass_y + 9.0),
+        ],
+        hud_bright,
+        egui::Stroke::NONE,
+    ));
+    painter.text(
+        egui::pos2(center.x, compass_y + 12.0),
+        egui::Align2::CENTER_TOP,
+        format!("{:03.0}°", yaw_deg.round().rem_euclid(360.0)),
+        egui::FontId::monospace(12.0),
+        hud_bright,
+    );
+
+    // 3) Scala elevazione (pitch) a destra dell'arco cockpit
+    let pitch_deg = pitch_rad.to_degrees();
+    let pitch_x = center.x + arc_r - 12.0;
+    painter.text(
+        egui::pos2(pitch_x, center.y),
+        egui::Align2::RIGHT_CENTER,
+        format!("{pitch_deg:+.0}°"),
+        egui::FontId::monospace(13.0),
+        hud_bright,
+    );
+
+    // 4) Mirino centrale dinamico (Crosshair)
+    let is_char_blocked = blocked_char.is_some();
+    let is_centered = !is_char_blocked && centered_idx.is_some();
+    let is_locked = !is_char_blocked && locked_idx.is_some();
+    let cross_col = if is_char_blocked {
+        egui::Color32::from_rgb(255, 165, 35)
+    } else if is_centered {
+        egui::Color32::from_rgb(255, 55, 55)
+    } else if is_locked {
+        egui::Color32::from_rgb(255, 200, 60)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(100, 242, 255, 230)
+    };
+    let shadow_col = egui::Color32::from_rgba_unmultiplied(0, 0, 0, 140);
+    let gap = (9.0 - 2.5 * zoom + recoil * 11.0).max(5.0);
+    let arm = 12.0 + 3.0 * zoom;
+    let ring_r = gap + 6.0;
+
+    painter.circle_stroke(center, ring_r + 1.0, egui::Stroke::new(2.2_f32, shadow_col));
+    painter.circle_stroke(
+        center,
+        ring_r,
+        egui::Stroke::new(
+            if is_centered || is_char_blocked {
+                2.2_f32
+            } else {
+                1.3_f32
+            },
+            cross_col,
+        ),
+    );
+    let segs = [
+        (
+            egui::pos2(center.x - gap - arm, center.y),
+            egui::pos2(center.x - gap, center.y),
+        ),
+        (
+            egui::pos2(center.x + gap, center.y),
+            egui::pos2(center.x + gap + arm, center.y),
+        ),
+        (
+            egui::pos2(center.x, center.y - gap - arm),
+            egui::pos2(center.x, center.y - gap),
+        ),
+        (
+            egui::pos2(center.x, center.y + gap),
+            egui::pos2(center.x, center.y + gap + arm),
+        ),
+    ];
+    for (a, b) in segs {
+        painter.line_segment([a, b], egui::Stroke::new(3.2_f32, shadow_col));
+        painter.line_segment([a, b], egui::Stroke::new(1.8_f32, cross_col));
+    }
+    painter.circle_filled(center, if is_centered { 2.6 } else { 2.0 }, cross_col);
+    if let Some((ch_kind, ch_dist, ch_world)) = blocked_char {
+        // Barra diagonale "divieto di fuoco" sul mirino + avviso sotto il reticolo
+        let slash = ring_r * 0.78;
+        let s_a = egui::pos2(center.x - slash, center.y - slash);
+        let s_b = egui::pos2(center.x + slash, center.y + slash);
+        painter.line_segment([s_a, s_b], egui::Stroke::new(4.0_f32, shadow_col));
+        painter.line_segment([s_a, s_b], egui::Stroke::new(2.4_f32, cross_col));
+        let warn_text = format!(
+            "⚠ FUOCO BLOCCATO · {} ({ch_dist:.0}m)",
+            ch_kind.label().to_uppercase()
+        );
+        let warn_pos = egui::pos2(center.x, center.y + ring_r + arm + 16.0);
+        let galley = painter.layout_no_wrap(
+            warn_text,
+            egui::FontId::monospace(13.5),
+            egui::Color32::from_rgb(255, 220, 120),
+        );
+        let pill = egui::Rect::from_center_size(
+            egui::pos2(warn_pos.x, warn_pos.y + galley.size().y * 0.5),
+            galley.size() + egui::vec2(16.0, 8.0),
+        );
+        painter.rect_filled(
+            pill,
+            5.0,
+            egui::Color32::from_rgba_unmultiplied(45, 22, 5, 205),
+        );
+        painter.rect_stroke(
+            pill,
+            5.0,
+            egui::Stroke::new(1.5_f32, cross_col),
+            egui::StrokeKind::Outside,
+        );
+        painter.galley(
+            egui::pos2(
+                pill.center().x - galley.size().x * 0.5,
+                pill.center().y - galley.size().y * 0.5,
+            ),
+            galley,
+            egui::Color32::from_rgb(255, 220, 120),
+        );
+        // Riquadro di sicurezza proiettato sul personaggio intercettato
+        let clip = view_proj * ch_world.extend(1.0);
+        if clip.w > 1e-4 {
+            let ndc = clip.truncate() / clip.w;
+            if ndc.x.abs() <= 1.05 && ndc.y.abs() <= 1.05 {
+                let sx = sr.left() + (ndc.x * 0.5 + 0.5) * sr.width();
+                let sy = sr.top() + (0.5 - ndc.y * 0.5) * sr.height();
+                let half = (min_dim * (1.2 / ch_dist.max(1.0))).clamp(18.0, 56.0);
+                let corner = (half * 0.38).clamp(6.0, 14.0);
+                let stroke = egui::Stroke::new(2.0_f32, cross_col);
+                for (dx, dy) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                    let cx = sx + dx * half;
+                    let cy = sy + dy * half;
+                    painter.line_segment(
+                        [egui::pos2(cx, cy), egui::pos2(cx - dx * corner, cy)],
+                        stroke,
+                    );
+                    painter.line_segment(
+                        [egui::pos2(cx, cy), egui::pos2(cx, cy - dy * corner)],
+                        stroke,
+                    );
+                }
+            }
+        }
+    }
+
+    // 5) Riquadro di aggancio (LOCK / FUOCO) proiettato sul bersaglio agganciato da G1
+    if let Some(t_idx) = centered_idx.or(locked_idx) {
+        if let Some(enemy) = enemies.get(t_idx) {
+            let dist_m = (enemy.pos - cam_eye).length();
+            let clip = view_proj * enemy.pos.extend(1.0);
+            if clip.w > 1e-4 {
+                let ndc = clip.truncate() / clip.w;
+                if ndc.x.abs() <= 1.05 && ndc.y.abs() <= 1.05 {
+                    let sx = sr.left() + (ndc.x * 0.5 + 0.5) * sr.width();
+                    let sy = sr.top() + (0.5 - ndc.y * 0.5) * sr.height();
+                    let half = (min_dim * (enemy.radius / dist_m.max(1.0)) * 1.15).clamp(16.0, 52.0);
+                    let corner = (half * 0.42).clamp(6.0, 14.0);
+                    let lock_col = if is_centered {
+                        egui::Color32::from_rgb(255, 60, 60)
+                    } else {
+                        egui::Color32::from_rgb(255, 205, 65)
+                    };
+                    let stroke = egui::Stroke::new(2.0_f32, lock_col);
+                    for (dx, dy) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                        let cx = sx + dx * half;
+                        let cy = sy + dy * half;
+                        painter.line_segment(
+                            [egui::pos2(cx, cy), egui::pos2(cx - dx * corner, cy)],
+                            stroke,
+                        );
+                        painter.line_segment(
+                            [egui::pos2(cx, cy), egui::pos2(cx, cy - dy * corner)],
+                            stroke,
+                        );
+                    }
+                    let tag = if is_centered {
+                        format!("FUOCO · {dist_m:.0}m")
+                    } else {
+                        format!("LOCK · {dist_m:.0}m")
+                    };
+                    painter.text(
+                        egui::pos2(sx, sy + half + 6.0),
+                        egui::Align2::CENTER_TOP,
+                        tag,
+                        egui::FontId::monospace(11.5),
+                        lock_col,
+                    );
+                }
+            }
+        }
+    }
+
+    // 6) Frecce direzionali per nemici fuori campo (max 10 più vicini dentro la cupola)
+    let mut offscreen: Vec<(f32, f32, f32)> = Vec::new(); // (dist_m, ang_2d, urgency: 0/1/2)
+    for enemy in enemies.iter().filter(|e| e.is_inside_dome()) {
+        let to_e = enemy.pos - cam_eye;
+        let dist = to_e.length();
+        if dist < 1e-3 {
+            continue;
+        }
+        let dir = to_e / dist;
+        let dz = dir.dot(cam_fwd);
+        let is_on_screen = if dz > 0.05 {
+            let clip = view_proj * enemy.pos.extend(1.0);
+            if clip.w > 1e-4 {
+                let ndc = clip.truncate() / clip.w;
+                ndc.x.abs() <= 0.92 && ndc.y.abs() <= 0.92
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if !is_on_screen {
+            let dx = dir.dot(cam_right);
+            let dy = dir.dot(cam_up);
+            let ang = (-dy).atan2(dx);
+            let planar_r = enemy.pos.x.hypot(enemy.pos.z);
+            let urgency = if planar_r <= BARRIER_RADIUS * 2.0 {
+                2.0
+            } else if planar_r <= BARRIER_RADIUS * 4.0 {
+                1.0
+            } else {
+                0.0
+            };
+            offscreen.push((dist, ang, urgency));
+        }
+    }
+    offscreen.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let ind_r = min_dim * 0.31;
+    for &(dist, ang, urgency) in offscreen.iter().take(10) {
+        let (col, size) = if urgency >= 1.5 {
+            (egui::Color32::from_rgba_unmultiplied(255, 55, 55, 230), 10.5)
+        } else if urgency >= 0.5 {
+            (egui::Color32::from_rgba_unmultiplied(255, 165, 45, 200), 8.5)
+        } else {
+            let alpha = ((1.0 - (dist / crate::DOME_RADIUS_XZ).clamp(0.0, 1.0)) * 140.0 + 55.0) as u8;
+            (egui::Color32::from_rgba_unmultiplied(100, 225, 255, alpha), 7.0)
+        };
+        let ca = ang.cos();
+        let sa = ang.sin();
+        let tip = egui::pos2(center.x + ca * (ind_r + size), center.y + sa * (ind_r + size));
+        let base_c = egui::pos2(center.x + ca * (ind_r - size * 0.6), center.y + sa * (ind_r - size * 0.6));
+        let perp_x = -sa * size * 0.65;
+        let perp_y = ca * size * 0.65;
+        let p1 = egui::pos2(base_c.x + perp_x, base_c.y + perp_y);
+        let p2 = egui::pos2(base_c.x - perp_x, base_c.y - perp_y);
+        painter.add(egui::Shape::convex_polygon(
+            vec![tip, p1, p2],
+            col,
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(0, 0, 0, 120)),
+        ));
+    }
+
+    // 7) Promemoria comandi DualSense discreto sul bordo inferiore (sotto i punteggi, senza sovrapposizioni)
+    let hint_text = "FPS G1  ·  Stick: Mira  ·  L2: Zoom  ·  R1/R2: Fuoco  ·  △: 3ª Persona";
+    let hint_col = egui::Color32::from_rgba_unmultiplied(195, 240, 250, 210);
+    let hint_galley = painter.layout_no_wrap(
+        hint_text.to_string(),
+        egui::FontId::monospace(11.0),
+        hint_col,
+    );
+    let hint_pos = egui::pos2(center.x, sr.bottom() - 3.0);
+    let hint_rect = egui::Rect::from_center_size(
+        egui::pos2(hint_pos.x, hint_pos.y - hint_galley.size().y * 0.5),
+        hint_galley.size() + egui::vec2(14.0, 4.0),
+    );
+    painter.rect_filled(
+        hint_rect,
+        4.0,
+        egui::Color32::from_rgba_unmultiplied(6, 12, 18, 135),
+    );
+    painter.galley(
+        egui::pos2(
+            hint_rect.center().x - hint_galley.size().x * 0.5,
+            hint_rect.center().y - hint_galley.size().y * 0.5,
+        ),
+        hint_galley,
+        hint_col,
+    );
 }

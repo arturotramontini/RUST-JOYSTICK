@@ -84,7 +84,8 @@ use crate::state::{
     UNIVERSE_GALAXY_COUNT, UNIVERSE_NEBULA_COUNT, UNIVERSE_STAR_COUNT,
 };
 use crate::ui::{
-    draw_exit_confirm_modal, draw_game_clock_overlay, draw_game_minimap_overlay,
+    draw_exit_confirm_modal, draw_fps_hud_overlay, draw_game_clock_overlay,
+    draw_game_minimap_overlay,
     draw_game_scores_overlay, draw_hud_ui, write_help_markdown, UiStateMut,
 };
 
@@ -207,6 +208,7 @@ struct App {
     show_dome_breaches: bool,
     show_alarm_rings: bool,
     alarm_priority_target: bool,
+    block_fire_on_character: bool,
     sniffer_aim_line: bool,
     show_game_scores: bool,
     show_game_bottom_hud: bool,
@@ -323,16 +325,31 @@ impl App {
             None
         };
         let first_run = loaded_saved.is_none();
-        let (saved, last_save_status) = if let Some(s) = loaded_saved {
+        let (saved, last_save_status, default_first_launch_preset) = if let Some(s) = loaded_saved {
             if is_verbose() {
                 println!("Stato caricato da {}", path.display());
             }
-            (s, format!("Caricato: {}", path.display()))
+            let preset_idx = if crate::state::has_custom_first_launch_json() {
+                crate::presets::CUSTOM_FIRST_LAUNCH_PRESET_IDX
+            } else {
+                0
+            };
+            (s, format!("Caricato: {}", path.display()), preset_idx)
         } else {
-            (
-                crate::presets::preset_state(0),
-                String::from("Stato iniziale di default (primo avvio)"),
-            )
+            let (s, is_custom) = crate::presets::startup_first_launch_state();
+            if is_custom {
+                (
+                    s,
+                    String::from("Caricato setup di primo avvio personalizzato"),
+                    crate::presets::CUSTOM_FIRST_LAUNCH_PRESET_IDX,
+                )
+            } else {
+                (
+                    s,
+                    String::from("Stato iniziale di fabbrica (primo avvio)"),
+                    0,
+                )
+            }
         };
 
         let now = Instant::now();
@@ -448,6 +465,7 @@ impl App {
             show_dome_breaches: true,
             show_alarm_rings: true,
             alarm_priority_target: true,
+            block_fire_on_character: true,
             sniffer_aim_line: false,
             show_game_scores: true,
             show_game_bottom_hud: true,
@@ -544,7 +562,7 @@ impl App {
             app_was_active: true,
             show_exit_confirm: false,
             show_first_launch_confirm: first_run,
-            first_launch_preset: 0,
+            first_launch_preset: default_first_launch_preset,
             first_run,
             show_save_dialog: false,
             save_match_name: String::new(),
@@ -791,7 +809,12 @@ impl App {
         self.camera.screen_offset = default_camera_screen_offset();
         self.player.nose_pitch = 0.0;
         self.player.cannon2_pitch = 0.0;
-        self.camera.clamp_pitch();
+        if self.camera.first_person {
+            self.player.facing_yaw = def.yaw;
+            self.camera.sync_from_g1(&self.player);
+        } else {
+            self.camera.clamp_pitch();
+        }
     }
 
     fn set_hud_on_top(&mut self, on_top: bool) {
@@ -1028,8 +1051,8 @@ impl ApplicationHandler for App {
                             }
                         }
                         KeyCode::KeyV | KeyCode::KeyC if pressed && !event.repeat => {
-                            self.camera.first_person = !self.camera.first_person;
-                            self.camera.clamp_pitch();
+                            self.camera
+                                .set_first_person(!self.camera.first_person, &self.player);
                         }
                         KeyCode::KeyR if pressed && !event.repeat => {
                             self.player = PlayerState::default();

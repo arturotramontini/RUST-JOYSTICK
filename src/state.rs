@@ -37,6 +37,7 @@ pub const TURRET_MOUNT_HIGH_Y: f32 = 4.35; // collare 360° superiore in torrett
 pub const CANNON_MUZZLE_Z: f32 = 2.06; // distanza pivot -> volata in cannone/object.json
 pub const MIN_ZOOM_DIST: f32 = 0.5;
 pub const MAX_ZOOM_DIST: f32 = 500.0;
+#[allow(dead_code)]
 pub const EYE_HEIGHT: f32 = 1.65;
 pub const GRAVITY: f32 = 18.0;
 pub const JUMP_SPEED: f32 = 6.8;
@@ -146,6 +147,22 @@ pub fn state_json_dir() -> PathBuf {
 
 pub fn state_json_path() -> PathBuf {
     state_json_dir().join("rust_joystick_state.json")
+}
+
+/// Percorso `~/Downloads/rust_joystick_first_launch.json` per il setup di primo avvio
+/// personalizzato dall'utente (indipendente dal "default di fabbrica" nel `.dmg`).
+pub fn custom_first_launch_json_path() -> PathBuf {
+    state_json_dir().join("rust_joystick_first_launch.json")
+}
+
+pub fn has_custom_first_launch_json() -> bool {
+    custom_first_launch_json_path().is_file()
+}
+
+pub fn load_custom_first_launch_state() -> Option<SavedState> {
+    let path = custom_first_launch_json_path();
+    let content = std::fs::read_to_string(&path).ok()?;
+    serde_json::from_str::<SavedState>(&content).ok()
 }
 
 /// Percorso completo `~/Downloads/rust_joystick_help.md` per l'esportazione della guida Help.
@@ -824,6 +841,9 @@ pub struct SavedState {
     pub show_alarm_rings: bool,
     #[serde(default = "default_true")]
     pub alarm_priority_target: bool,
+    /// Se `true`, segnala e blocca/interrompe lo sparo di G1/G2 quando la traiettoria intercetta un personaggio visibile.
+    #[serde(default = "default_true")]
+    pub block_fire_on_character: bool,
     #[serde(default)]
     pub sniffer_aim_line: bool,
     #[serde(default = "default_true")]
@@ -1046,6 +1066,7 @@ impl SavedState {
             show_dome_breaches: false,
             show_alarm_rings: false,
             alarm_priority_target: false,
+            block_fire_on_character: true,
             sniffer_aim_line: false,
             show_game_scores: false,
             show_game_bottom_hud: true,
@@ -2420,6 +2441,12 @@ pub struct CameraState {
     /// Offset del centro scena in coordinate schermo NDC (`[x, y]` in `-0.85..=0.85`),
     /// regolabile col joystick tenendo premuto Quadrato + Stick SX.
     pub screen_offset: [f32; 2],
+    /// Zoom ottico FPS (0.0 = normale 60°, 1.0 = zoom L2 32°), non persistito.
+    pub fps_zoom: f32,
+    /// Micro-rinculo verticale della camera allo sparo in FPS (0.0..=1.0), non persistito.
+    pub fps_recoil_kick: f32,
+    /// Pitch 3ª persona salvato prima di entrare in FPS, per un rientro pulito.
+    pub saved_third_person_pitch: Option<f32>,
 }
 
 impl Default for CameraState {
@@ -2431,6 +2458,9 @@ impl Default for CameraState {
             distance: 90.47695,
             first_person: false,
             screen_offset: default_camera_screen_offset(),
+            fps_zoom: 0.0,
+            fps_recoil_kick: 0.0,
+            saved_third_person_pitch: None,
         }
     }
 }
@@ -2446,8 +2476,65 @@ impl CameraState {
         }
     }
 
+    /// Passa tra 3ª persona e 1ª persona (Gunner FPS su G1) preservando il pitch 3ª persona.
+    pub fn set_first_person(&mut self, enabled: bool, player: &PlayerState) {
+        if self.first_person == enabled {
+            return;
+        }
+        self.first_person = enabled;
+        self.fps_zoom = 0.0;
+        self.fps_recoil_kick = 0.0;
+        if enabled {
+            self.saved_third_person_pitch = Some(self.pitch);
+            self.sync_from_g1(player);
+        } else {
+            self.pitch = self
+                .saved_third_person_pitch
+                .take()
+                .unwrap_or_else(|| CameraState::default().pitch);
+            self.clamp_pitch();
+        }
+    }
+
+    /// Mantiene camera e cannone G1 allineati 1:1 in modalità FPS.
+    pub fn sync_from_g1(&mut self, player: &PlayerState) {
+        if self.first_person {
+            self.yaw = player.cannon_yaw(0);
+            self.pitch = -player.cannon_pitch(0);
+            self.clamp_pitch();
+        }
+    }
+
+    /// FOV verticale in gradi: in 3ª persona fisso 60°, in FPS varia con lo zoom ottico L2 (60° -> 32°).
+    pub fn fov_deg(&self) -> f32 {
+        if self.first_person {
+            60.0 - 28.0 * self.fps_zoom.clamp(0.0, 1.0)
+        } else {
+            60.0
+        }
+    }
+
+    /// Calcola posizione occhio e vettore `up` locale della postazione gunner G1 in 1ª persona.
+    pub fn fps_eye_and_basis(&self, player: &PlayerState) -> (Vec3, Vec3, Vec3) {
+        let yaw = player.cannon_yaw(0);
+        let pitch = (player.cannon_pitch(0) + self.fps_recoil_kick.clamp(0.0, 1.0) * 0.016)
+            .clamp(-85.0_f32.to_radians(), 85.0_f32.to_radians());
+        let (sy, cy) = yaw.sin_cos();
+        let (sp, cp) = pitch.sin_cos();
+        let fwd = Vec3::new(sy * cp, sp, -cy * cp).normalize();
+        let local_up = Vec3::new(-sy * sp, cp, cy * sp).normalize();
+        let base = player.cannon_base(0);
+        let (eye_up, eye_fwd) = if player.use_turret_mesh {
+            let s = player.turret_mesh_scale();
+            (0.76 * s, 0.12 * player.nose_front_len())
+        } else {
+            (2.25 * player.nose_radius(), 0.10 * player.nose_front_len())
+        };
+        let eye = base + local_up * eye_up + fwd * eye_fwd;
+        (eye, fwd, local_up)
+    }
+
     //--------------------------------------
-    //
     //
     //
     //
@@ -2467,21 +2554,16 @@ impl CameraState {
     //blk
     //--------------------------------------
     pub fn eye_and_target(&self, player: &PlayerState) -> (Vec3, Vec3) {
-        let forward = Vec3::new(
-            self.yaw.sin() * self.pitch.cos(),
-            -self.pitch.sin(),
-            -self.yaw.cos() * self.pitch.cos(),
-        )
-        .normalize();
-
         if self.first_person {
-            let eye = Vec3::new(
-                player.pos.x,
-                player.pos.y - player.radius() + EYE_HEIGHT,
-                player.pos.z,
-            );
-            (eye, eye + forward)
+            let (eye, fwd, _) = self.fps_eye_and_basis(player);
+            (eye, eye + fwd)
         } else {
+            let forward = Vec3::new(
+                self.yaw.sin() * self.pitch.cos(),
+                -self.pitch.sin(),
+                -self.yaw.cos() * self.pitch.cos(),
+            )
+            .normalize();
             let target = player.pos + Vec3::new(0.0, 0.10 * player.scale, 0.0);
             let eye = target - forward * self.distance;
             (eye, target)
@@ -3058,6 +3140,10 @@ pub struct BurstParticle {
     pub radius: f32,
     pub ttl: f32,
     pub max_ttl: f32,
+    /// `0` = scintilla standard, `1` = nube fiamma volumetrica FBM, `2` = nube fumo volumetrica FBM.
+    pub kind: u8,
+    /// Seme casuale per differenziare la turbolenza FBM di ciascuna nuvoletta.
+    pub seed: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -3291,6 +3377,7 @@ pub fn generate_visible_spawn_origin(
         distance: MAX_ZOOM_DIST,
         first_person: false,
         screen_offset: camera.screen_offset,
+        ..CameraState::default()
     };
     let (eye, target) = wide_cam.eye_and_target(player);
     let forward_dir = (target - eye).normalize_or_zero();
@@ -4059,6 +4146,8 @@ pub fn spawn_disintegration_burst(
             radius: rng.range_f32(0.14, 0.28),
             ttl,
             max_ttl: ttl,
+            kind: 0,
+            seed: 0.0,
         });
     }
     out
@@ -4143,6 +4232,8 @@ pub fn spawn_asteroid_dome_explosion(
             radius,
             ttl,
             max_ttl: ttl,
+            kind: 0,
+            seed: 0.0,
         });
     }
     out
@@ -4182,4 +4273,104 @@ pub fn project_pos_onto_dome(pos: Vec3) -> (Vec3, Vec3) {
     )
     .normalize_or_zero();
     (hit, if normal.length_squared() > 0.0 { normal } else { Vec3::Y })
+}
+
+/// Genera un breve effetto particellare di vampata/fuoco e sbuffo di fumo alla bocca del cannone
+/// al momento dello sparo (G1/G2, visibile sia in 1ª che in 3ª persona).
+pub fn spawn_muzzle_flash_and_smoke(
+    rng: &mut SimpleRng,
+    muzzle_pos: Vec3,
+    cannon_dir: Vec3,
+    turret_scale: f32,
+) -> Vec<BurstParticle> {
+    let fwd = cannon_dir.normalize_or_zero();
+    let fwd = if fwd.length_squared() > 0.0 {
+        fwd
+    } else {
+        Vec3::NEG_Z
+    };
+    let up_ref = if fwd.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
+    let right = fwd.cross(up_ref).normalize_or_zero();
+    let up = right.cross(fwd).normalize_or_zero();
+    let s = (turret_scale / 3.6).clamp(0.45, 2.2);
+
+    let mut out = Vec::with_capacity(10);
+
+    // 6 nuvolette volumetriche di fiammata compatta (~1/3 del volume precedente)
+    // con gradiente cinematografico: bluette vicino alla bocca -> giallino intermedio -> rossiccio esterno
+    for i in 0..6 {
+        let theta = rng.range_f32(0.0, std::f32::consts::TAU);
+        let radial = right * theta.cos() + up * theta.sin();
+        let (color, fwd_off, rad_off, spread, speed, radius, ttl) = match i {
+            // Vicino alla bocca: bluette / azzurro plasma caldo
+            0 | 1 => (
+                [0.30, 0.72, 1.0],
+                rng.range_f32(0.005, 0.032) * s,
+                rng.range_f32(0.0, 0.012) * s,
+                rng.range_f32(0.02, 0.09),
+                rng.range_f32(1.1, 2.2) * s.sqrt(),
+                rng.range_f32(0.034, 0.058) * s,
+                rng.range_f32(0.05, 0.085),
+            ),
+            // Zona intermedia: giallino luminoso
+            2 | 3 => (
+                [1.0, 0.88, 0.36],
+                rng.range_f32(0.030, 0.068) * s,
+                rng.range_f32(0.005, 0.020) * s,
+                rng.range_f32(0.05, 0.14),
+                rng.range_f32(1.8, 3.2) * s.sqrt(),
+                rng.range_f32(0.038, 0.066) * s,
+                rng.range_f32(0.06, 0.105),
+            ),
+            // Esterno / punta della fiammata: rossiccio / arancio-rosso
+            _ => (
+                [0.98, 0.28, 0.07],
+                rng.range_f32(0.058, 0.110) * s,
+                rng.range_f32(0.012, 0.032) * s,
+                rng.range_f32(0.09, 0.20),
+                rng.range_f32(2.2, 3.8) * s.sqrt(),
+                rng.range_f32(0.036, 0.064) * s,
+                rng.range_f32(0.07, 0.125),
+            ),
+        };
+        let dir = (fwd + radial * spread).normalize_or_zero();
+        let pos = muzzle_pos + fwd * fwd_off + radial * rad_off;
+        out.push(BurstParticle {
+            pos,
+            vel: dir * speed,
+            color,
+            radius,
+            ttl,
+            max_ttl: ttl,
+            kind: 1,
+            seed: rng.range_f32(0.0, 15.0),
+        });
+    }
+
+    // 4 piccole volute di fumo FBM compatte (~1/3 del volume precedente)
+    for _ in 0..4 {
+        let theta = rng.range_f32(0.0, std::f32::consts::TAU);
+        let spread = rng.range_f32(0.14, 0.42);
+        let radial = right * theta.cos() + up * theta.sin();
+        let dir = (fwd * 0.78 + radial * spread + Vec3::Y * rng.range_f32(0.12, 0.36))
+            .normalize_or_zero();
+        let speed = rng.range_f32(0.6, 1.5) * s.sqrt();
+        let ttl = rng.range_f32(0.20, 0.36);
+        let shade = rng.range_f32(0.46, 0.66);
+        let pos = muzzle_pos
+            + fwd * rng.range_f32(0.04, 0.12) * s
+            + radial * rng.range_f32(0.005, 0.035) * s;
+        out.push(BurstParticle {
+            pos,
+            vel: dir * speed,
+            color: [shade * 1.05, shade, shade * 0.94],
+            radius: rng.range_f32(0.048, 0.088) * s,
+            ttl,
+            max_ttl: ttl,
+            kind: 2,
+            seed: rng.range_f32(0.0, 15.0),
+        });
+    }
+
+    out
 }

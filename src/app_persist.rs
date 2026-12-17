@@ -40,7 +40,9 @@ impl App {
         self.camera.pitch = saved.camera_pitch;
         self.camera.roll = 0.0;
         self.camera.distance = saved.camera_distance.clamp(MIN_ZOOM_DIST, MAX_ZOOM_DIST);
-        self.camera.first_person = saved.first_person;
+        self.camera.first_person = false;
+        self.camera.saved_third_person_pitch = None;
+        self.camera.set_first_person(saved.first_person, &self.player);
         self.camera.screen_offset = [
             saved.camera_screen_offset[0].clamp(-0.85, 0.85),
             saved.camera_screen_offset[1].clamp(-0.85, 0.85),
@@ -87,6 +89,7 @@ impl App {
         self.show_dome_breaches = saved.show_dome_breaches;
         self.show_alarm_rings = saved.show_alarm_rings;
         self.alarm_priority_target = saved.alarm_priority_target;
+        self.block_fire_on_character = saved.block_fire_on_character;
         self.sniffer_aim_line = saved.sniffer_aim_line;
         self.show_game_scores = saved.show_game_scores;
         self.show_game_bottom_hud = saved.show_game_bottom_hud;
@@ -364,8 +367,57 @@ impl App {
         self.match_ended_by_timeout = false;
         self.match_end_enemies_remaining = 0;
         self.match_elapsed_secs = 0.0;
+        self.last_save_status = if self.first_launch_preset
+            == crate::presets::CUSTOM_FIRST_LAUNCH_PRESET_IDX
+            && crate::state::has_custom_first_launch_json()
+        {
+            String::from("Simulato primo avvio (setup personalizzato caricato)")
+        } else {
+            String::from("Simulato primo avvio (JSON rimosso, default di fabbrica ripristinato)")
+        };
+    }
+
+    /// Salva lo stato corrente come "setup di primo avvio personalizzato"
+    /// (`~/Downloads/rust_joystick_first_launch.json`), senza toccare il default di fabbrica.
+    pub(crate) fn save_custom_first_launch(&mut self) {
+        let path = crate::state::custom_first_launch_json_path();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let saved = self.build_saved_state();
+        match serde_json::to_string_pretty(&saved) {
+            Ok(json) => {
+                if let Err(err) = std::fs::write(&path, &json) {
+                    self.last_save_status = format!("Errore salvataggio primo avvio: {err}");
+                    eprintln!("Errore salvataggio primo avvio personalizzato: {err}");
+                } else {
+                    self.first_launch_preset = crate::presets::CUSTOM_FIRST_LAUNCH_PRESET_IDX;
+                    self.last_save_status = format!(
+                        "Setup salvato come primo avvio personalizzato ({})",
+                        path.display()
+                    );
+                }
+            }
+            Err(err) => {
+                self.last_save_status = format!("Errore serializzazione primo avvio: {err}");
+                eprintln!("Errore serializzazione primo avvio personalizzato: {err}");
+            }
+        }
+    }
+
+    /// Rimuove il setup di primo avvio personalizzato per tornare al default di fabbrica.
+    pub(crate) fn clear_custom_first_launch(&mut self) {
+        let path = crate::state::custom_first_launch_json_path();
+        if path.exists() {
+            if let Err(err) = std::fs::remove_file(&path) {
+                self.last_save_status = format!("Errore rimozione primo avvio personalizzato: {err}");
+                eprintln!("Errore rimozione {}: {err}", path.display());
+                return;
+            }
+        }
+        self.first_launch_preset = 0;
         self.last_save_status =
-            String::from("Simulato primo avvio (JSON rimosso, default ripristinati)");
+            String::from("Primo avvio ripristinato al default di fabbrica");
     }
 
     //--------------------------------------
@@ -447,13 +499,9 @@ impl App {
         self.save_state_with_optional_name(None);
     }
 
-    pub(crate) fn save_state_with_optional_name(&mut self, match_name: Option<&str>) {
+    fn build_saved_state(&mut self) -> SavedState {
         self.capture_window_rects();
-        let path = state_json_path();
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let saved = SavedState {
+        SavedState {
             player_pos: self.player.pos.to_array(),
             player_facing_yaw: self.player.facing_yaw,
             player2_facing_yaw: self.player.cannon2_yaw,
@@ -497,6 +545,7 @@ impl App {
             show_dome_breaches: self.show_dome_breaches,
             show_alarm_rings: self.show_alarm_rings,
             alarm_priority_target: self.alarm_priority_target,
+            block_fire_on_character: self.block_fire_on_character,
             sniffer_aim_line: self.sniffer_aim_line,
             show_game_scores: self.show_game_scores,
             show_game_bottom_hud: self.show_game_bottom_hud,
@@ -602,7 +651,15 @@ impl App {
             universe_seed: self.universe_seed,
             camera_screen_offset: self.camera.screen_offset,
             yaw_detent_ms: self.yaw_detent_ms.min(1000),
-        };
+        }
+    }
+
+    pub(crate) fn save_state_with_optional_name(&mut self, match_name: Option<&str>) {
+        let path = state_json_path();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let saved = self.build_saved_state();
         match serde_json::to_string_pretty(&saved) {
             Ok(json) => {
                 if let Err(err) = std::fs::write(&path, &json) {
