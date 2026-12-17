@@ -3922,7 +3922,7 @@ pub fn draw_game_minimap_overlay(
     spawn_origins: &[[f32; 3]],
 ) {
     egui::Area::new(egui::Id::new("game_minimap_overlay"))
-        .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-14.0, -14.0))
+        .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-14.0, -30.0))
         .interactable(false)
         .show(ctx, |ui| {
             draw_minimap_square(
@@ -4861,6 +4861,48 @@ fn draw_color_wheel_box(ui: &mut egui::Ui, hsva: &mut [f32; 4], hex_buf: &mut St
         });
 }
 
+/// Disegna in basso a destra il percorso completo della partita caricata/in esecuzione,
+/// senza sovrapporsi alla minimappa né agli altri elementi HUD (sia in 1ª che in 3ª persona).
+/// Restituisce la coordinata X sinistra del riquadro disegnato.
+pub fn draw_loaded_match_path_overlay(ctx: &egui::Context, loaded_match_path: &str) -> f32 {
+    let sr = ctx.screen_rect();
+    if loaded_match_path.is_empty() {
+        return sr.right();
+    }
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("game_loaded_match_path_overlay"),
+    ));
+    let text_col = egui::Color32::from_rgba_unmultiplied(195, 225, 240, 215);
+    let galley = painter.layout_no_wrap(
+        loaded_match_path.to_string(),
+        egui::FontId::monospace(10.5),
+        text_col,
+    );
+    let pad = egui::vec2(10.0, 4.0);
+    let size = galley.size() + pad;
+    let right_x = sr.right() - 10.0;
+    let bottom_y = sr.bottom() - 3.0;
+    let pill = egui::Rect::from_min_max(
+        egui::pos2(right_x - size.x, bottom_y - size.y),
+        egui::pos2(right_x, bottom_y),
+    );
+    painter.rect_filled(
+        pill,
+        4.0,
+        egui::Color32::from_rgba_unmultiplied(8, 14, 22, 150),
+    );
+    painter.galley(
+        egui::pos2(
+            pill.center().x - galley.size().x * 0.5,
+            pill.center().y - galley.size().y * 0.5,
+        ),
+        galley,
+        text_col,
+    );
+    pill.left()
+}
+
 /// Disegna l'HUD in soggettiva per la modalità First Person Shoot (solo G1 + DualSense):
 /// cornice cockpit leggera, bussola azimut, scala elevazione, mirino centrale dinamico,
 /// riquadro lock sul bersaglio agganciato e frecce direzionali per nemici fuori campo.
@@ -4882,6 +4924,7 @@ pub fn draw_fps_hud_overlay(
     blocked_char: Option<(crate::CharacterKind, f32, glam::Vec3)>,
     close_threat: bool,
     prealarm_threat: bool,
+    right_reserved_x: f32,
 ) {
     let sr = ctx.screen_rect();
     let center = sr.center();
@@ -5364,7 +5407,10 @@ pub fn draw_fps_hud_overlay(
         egui::FontId::monospace(11.0),
         hint_col,
     );
-    let hint_pos = egui::pos2(center.x, sr.bottom() - 3.0);
+    let half_w = (hint_galley.size().x + 14.0) * 0.5;
+    let max_cx = (right_reserved_x - 10.0 - half_w).max(sr.left() + half_w + 10.0);
+    let hint_cx = center.x.min(max_cx);
+    let hint_pos = egui::pos2(hint_cx, sr.bottom() - 3.0);
     let hint_rect = egui::Rect::from_center_size(
         egui::pos2(hint_pos.x, hint_pos.y - hint_galley.size().y * 0.5),
         hint_galley.size() + egui::vec2(14.0, 4.0),

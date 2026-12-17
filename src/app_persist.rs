@@ -373,8 +373,16 @@ impl App {
             == crate::presets::CUSTOM_FIRST_LAUNCH_PRESET_IDX
             && crate::state::has_custom_first_launch_json()
         {
+            self.loaded_match_path = crate::state::custom_first_launch_json_path()
+                .display()
+                .to_string();
             String::from("Simulato primo avvio (setup personalizzato caricato)")
         } else {
+            let preset_name = crate::presets::PRESETS
+                .get(self.first_launch_preset)
+                .map(|(n, _)| *n)
+                .unwrap_or("Default");
+            self.loaded_match_path = format!("Preset incorporato: {preset_name}");
             String::from("Simulato primo avvio (JSON rimosso, default di fabbrica ripristinato)")
         };
     }
@@ -685,6 +693,7 @@ impl App {
                         } else {
                             self.last_save_status =
                                 format!("Salvato default + partita '{clean}.json'");
+                            self.loaded_match_path = named_path.display().to_string();
                             self.saved_match_names = list_saved_match_names();
                         }
                     } else {
@@ -758,6 +767,7 @@ impl App {
         self.match_ended_by_timeout = false;
         self.match_end_enemies_remaining = 0;
         self.last_frame = Instant::now();
+        self.loaded_match_path = path.display().to_string();
         self.last_save_status = format!("Caricato: {label}");
     }
 }

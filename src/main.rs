@@ -86,8 +86,8 @@ use crate::state::{
 };
 use crate::ui::{
     draw_exit_confirm_modal, draw_fps_hud_overlay, draw_game_clock_overlay,
-    draw_game_minimap_overlay,
-    draw_game_scores_overlay, draw_hud_ui, write_help_markdown, UiStateMut,
+    draw_game_minimap_overlay, draw_game_scores_overlay, draw_hud_ui,
+    draw_loaded_match_path_overlay, write_help_markdown, UiStateMut,
 };
 
 pub(crate) fn is_verbose() -> bool {
@@ -302,6 +302,8 @@ struct App {
     game_window_rect: Option<WindowRect>,
     hud_window_rect: Option<WindowRect>,
     last_save_status: String,
+    /// Percorso completo del file partita attualmente caricato/in esecuzione (mostrato in basso a destra).
+    loaded_match_path: String,
     hud_on_top: bool,
     app_was_active: bool,
     show_exit_confirm: bool,
@@ -326,32 +328,41 @@ impl App {
             None
         };
         let first_run = loaded_saved.is_none();
-        let (saved, last_save_status, default_first_launch_preset) = if let Some(s) = loaded_saved {
-            if is_verbose() {
-                println!("Stato caricato da {}", path.display());
-            }
-            let preset_idx = if crate::state::has_custom_first_launch_json() {
-                crate::presets::CUSTOM_FIRST_LAUNCH_PRESET_IDX
+        let (saved, last_save_status, loaded_match_path, default_first_launch_preset) =
+            if let Some(s) = loaded_saved {
+                if is_verbose() {
+                    println!("Stato caricato da {}", path.display());
+                }
+                let preset_idx = if crate::state::has_custom_first_launch_json() {
+                    crate::presets::CUSTOM_FIRST_LAUNCH_PRESET_IDX
+                } else {
+                    0
+                };
+                (
+                    s,
+                    format!("Caricato: {}", path.display()),
+                    path.display().to_string(),
+                    preset_idx,
+                )
             } else {
-                0
+                let (s, is_custom) = crate::presets::startup_first_launch_state();
+                if is_custom {
+                    let custom_path = crate::state::custom_first_launch_json_path();
+                    (
+                        s,
+                        String::from("Caricato setup di primo avvio personalizzato"),
+                        custom_path.display().to_string(),
+                        crate::presets::CUSTOM_FIRST_LAUNCH_PRESET_IDX,
+                    )
+                } else {
+                    (
+                        s,
+                        String::from("Stato iniziale di fabbrica (primo avvio)"),
+                        format!("Preset incorporato: {}", crate::presets::PRESETS[0].0),
+                        0,
+                    )
+                }
             };
-            (s, format!("Caricato: {}", path.display()), preset_idx)
-        } else {
-            let (s, is_custom) = crate::presets::startup_first_launch_state();
-            if is_custom {
-                (
-                    s,
-                    String::from("Caricato setup di primo avvio personalizzato"),
-                    crate::presets::CUSTOM_FIRST_LAUNCH_PRESET_IDX,
-                )
-            } else {
-                (
-                    s,
-                    String::from("Stato iniziale di fabbrica (primo avvio)"),
-                    0,
-                )
-            }
-        };
 
         let now = Instant::now();
         let app_start_label = std::process::Command::new("/bin/date")
@@ -559,6 +570,7 @@ impl App {
             game_window_rect: None,
             hud_window_rect: None,
             last_save_status,
+            loaded_match_path,
             hud_on_top: false,
             app_was_active: true,
             show_exit_confirm: false,

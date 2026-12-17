@@ -2539,6 +2539,7 @@ impl App {
                 ) {
                     toggle_hud_clicked = true;
                 }
+                let path_left_x = draw_loaded_match_path_overlay(ctx, &self.loaded_match_path);
                 if self.camera.first_person {
                     let (fps_eye, fps_fwd, fps_up) = self.camera.fps_eye_and_basis(&self.player);
                     let fps_right = fps_fwd.cross(fps_up).normalize_or_zero();
@@ -2562,6 +2563,7 @@ impl App {
                         char_fire_blocked_full[fps_slot],
                         self.close_threat_present,
                         self.prealarm_threat_present,
+                        path_left_x,
                     );
                 } else if !self.paused
                     && (char_fire_blocked_full[0].is_some() || char_fire_blocked_full[1].is_some())
