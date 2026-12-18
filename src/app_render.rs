@@ -606,13 +606,12 @@ impl App {
                 );
             }
         } else if self.player_enabled[fps_slot] {
-            // Modalità First Person Shoot: mostra solo il cannone selezionato (G1 o G2) con rinculo fisico allo sparo,
-            // senza visualizzare mai la torretta centrale.
+            // Modalità First Person Shoot: mostra solo il cannone selezionato (G1 o G2)
+            // mantenendo fermo il corpo del cannone come in 3ª persona (arretra solo la canna
+            // tramite la mesh `cannone_rinculo`), senza visualizzare mai la torretta centrale.
             let nose_alpha = (self.nose_alpha_pct / 100.0).clamp(0.1, 1.0);
             let dir = self.player.cannon_dir(fps_slot);
-            let recoil_frac = (self.cannon_recoil_timer[fps_slot] / 0.065).clamp(0.0, 1.0);
-            let recoil_shift = recoil_frac * 0.14 * self.player.nose_front_len();
-            let base = self.camera.effective_cannon_base(&self.player, fps_slot) - dir * recoil_shift;
+            let base = self.camera.effective_cannon_base(&self.player, fps_slot);
             if self.use_turret_mesh {
                 let mesh_scale = self.player.turret_mesh_scale();
                 let (turret_rgb, turret_shade) = if self.turret_dark_color {
@@ -649,9 +648,12 @@ impl App {
                 let nose_radius = self.player.nose_radius();
                 let front_len = self.player.nose_front_len();
                 let cone_len = front_len * 0.2;
+                let recoil_frac = (self.cannon_recoil_timer[fps_slot] / 0.065).clamp(0.0, 1.0);
+                let recoil_shift = recoil_frac * 0.14 * front_len;
                 let start = base;
                 let body_end = base + dir * (front_len - cone_len);
-                let tip = base + dir * front_len;
+                let barrel_start = body_end - dir * recoil_shift;
+                let tip = base + dir * (front_len - recoil_shift);
                 let body_col = if fps_slot == 0 {
                     [1.0, 0.45, 0.15, nose_alpha]
                 } else {
@@ -664,7 +666,7 @@ impl App {
                 });
                 open_cyl_count = cyl_instances.len();
                 cyl_instances.push(CylinderInstance {
-                    start_and_radius: [body_end.x, body_end.y, body_end.z, nose_radius],
+                    start_and_radius: [barrel_start.x, barrel_start.y, barrel_start.z, nose_radius],
                     end_and_pad: [tip.x, tip.y, tip.z, nose_radius * 0.45],
                     color: [0.18, 0.20, 0.24, nose_alpha],
                 });
@@ -810,6 +812,8 @@ impl App {
 
         let mut dot_instances: Vec<SphereInstance> = Vec::with_capacity(MAX_DOT_INSTANCES);
         let mut hex_fill_verts: Vec<LineVertex> = Vec::with_capacity(MAX_HEX_FILL_VERTICES);
+        let mut pyramid_hex_fill_verts: Vec<LineVertex> = Vec::new();
+        let mut pyramid_outline_verts: Vec<LineVertex> = Vec::new();
 
         // Mirino a 2 fasi per Giocatore 1 (verde) e Giocatore 2 (ciano):
         // Fase 1 (esplorazione): nessun laser-mirino, solo quadrato + piramide traslucida sulla cupola
@@ -988,8 +992,8 @@ impl App {
                     s_col,
                     scan_scale,
                     cone_proximity,
-                    &mut hex_fill_verts,
-                    &mut outline_verts,
+                    &mut pyramid_hex_fill_verts,
+                    &mut pyramid_outline_verts,
                 );
                 if self.show_scan_tunnel {
                     let tunnel_max_dist = dome_hit.map(|(t, _)| t).unwrap_or(45.0);
@@ -999,7 +1003,7 @@ impl App {
                         tunnel_max_dist,
                         s_col,
                         scan_scale,
-                        &mut outline_verts,
+                        &mut pyramid_outline_verts,
                     );
                 }
             }
@@ -1981,6 +1985,8 @@ impl App {
             }
         }
 
+        let outline_scope_count = outline_verts.len().min(MAX_OUTLINE_VERTICES);
+        outline_verts.extend(pyramid_outline_verts);
         outline_verts.truncate(MAX_OUTLINE_VERTICES);
         if !outline_verts.is_empty() {
             gpu.queue.write_buffer(
@@ -1989,6 +1995,8 @@ impl App {
                 bytemuck::cast_slice(&outline_verts),
             );
         }
+        let hex_fill_scope_count = hex_fill_verts.len().min(MAX_HEX_FILL_VERTICES);
+        hex_fill_verts.extend(pyramid_hex_fill_verts);
         hex_fill_verts.truncate(MAX_HEX_FILL_VERTICES);
         if !hex_fill_verts.is_empty() {
             gpu.queue.write_buffer(
@@ -2149,33 +2157,23 @@ impl App {
             );
         }
 
-        // Scintille di esplosione / disintegrazione sulla barriera + nuvole FBM di fuoco/fumo alla bocca del cannone
+        // Scintille di esplosione / disintegrazione sulla barriera (visibili anche nel cannocchiale)
         for p in &self.particles {
+            if p.kind == 1 || p.kind == 2 {
+                continue;
+            }
             if dot_instances.len() >= MAX_DOT_INSTANCES {
                 break;
             }
             let fade = (p.ttl / p.max_ttl).clamp(0.0, 1.0);
-            let (rad, yaw_pad) = match p.kind {
-                1 => (
-                    // Fiamma volumetrica FBM: `fixed_color` in [20..36)
-                    p.radius * (0.55 + 0.65 * fade),
-                    [p.seed, 0.0, 20.0 + p.seed.rem_euclid(15.0), 0.0],
-                ),
-                2 => (
-                    // Fumo volumetrico FBM: si espande mentre svanisce, `fixed_color` in [40..56)
-                    p.radius * (1.75 - 0.85 * fade),
-                    [p.seed, 0.0, 40.0 + p.seed.rem_euclid(15.0), 0.0],
-                ),
-                _ => (p.radius * (0.4 + 0.6 * fade), [0.0, 1.0, 0.0, 0.0]),
-            };
             dot_instances.push(SphereInstance {
-                pos_and_radius: [p.pos.x, p.pos.y, p.pos.z, rad],
+                pos_and_radius: [p.pos.x, p.pos.y, p.pos.z, p.radius * (0.4 + 0.6 * fade)],
                 color: [p.color[0], p.color[1], p.color[2], fade],
-                yaw_and_pad: yaw_pad,
+                yaw_and_pad: [0.0, 1.0, 0.0, 0.0],
             });
         }
 
-        // Punti rossi di impatto sulla cupola
+        // Punti rossi di impatto sulla cupola (visibili anche nel cannocchiale)
         for hit in &self.dome_hits {
             if dot_instances.len() >= MAX_DOT_INSTANCES {
                 break;
@@ -2185,6 +2183,36 @@ impl App {
                 pos_and_radius: [hit.pos.x, hit.pos.y, hit.pos.z, 0.42],
                 color: [1.0, 0.0, 0.0, fade],
                 yaw_and_pad: [0.0, 1.0, 0.0, 0.0],
+            });
+        }
+        let dot_instances_scope_count = dot_instances.len();
+
+        // Nuvole FBM di fuoco/fumo alla bocca del cannone (disegnate nella vista principale ma omesse nel cannocchiale)
+        for p in &self.particles {
+            if p.kind != 1 && p.kind != 2 {
+                continue;
+            }
+            if dot_instances.len() >= MAX_DOT_INSTANCES {
+                break;
+            }
+            let fade = (p.ttl / p.max_ttl).clamp(0.0, 1.0);
+            let (rad, yaw_pad) = if p.kind == 1 {
+                (
+                    // Fiamma volumetrica FBM: `fixed_color` in [20..36)
+                    p.radius * (0.55 + 0.65 * fade),
+                    [p.seed, 0.0, 20.0 + p.seed.rem_euclid(15.0), 0.0],
+                )
+            } else {
+                (
+                    // Fumo volumetrico FBM: si espande mentre svanisce, `fixed_color` in [40..56)
+                    p.radius * (1.75 - 0.85 * fade),
+                    [p.seed, 0.0, 40.0 + p.seed.rem_euclid(15.0), 0.0],
+                )
+            };
+            dot_instances.push(SphereInstance {
+                pos_and_radius: [p.pos.x, p.pos.y, p.pos.z, rad],
+                color: [p.color[0], p.color[1], p.color[2], fade],
+                yaw_and_pad: yaw_pad,
             });
         }
         if !dot_instances.is_empty() {
@@ -2840,6 +2868,27 @@ impl App {
                     } else {
                         self.camera.yaw
                     };
+                    let mut pyramid_half_angles = [0.0_f32; 2];
+                    for slot in 0..2 {
+                        if !active_slots[slot] {
+                            continue;
+                        }
+                        let raw = self.player_scan_scale[slot];
+                        if !is_no_pyramid_mode(raw) {
+                            let eff_scale = self.camera.effective_scan_scale(slot, raw);
+                            let dist_to_dome = DOME_RADIUS_XZ
+                                + if self.camera.fps_is_pulled_back() && slot == fps_slot {
+                                    self.camera.fps_pullback
+                                } else {
+                                    0.0
+                                };
+                            let half_w =
+                                crate::state::scan_pyramid_half_side(dist_to_dome, eff_scale);
+                            pyramid_half_angles[slot] = (half_w / DOME_RADIUS_XZ)
+                                .atan()
+                                .min(std::f32::consts::FRAC_PI_2);
+                        }
+                    }
                     draw_game_minimap_overlay(
                         ctx,
                         &self.player,
@@ -2858,6 +2907,7 @@ impl App {
                         self.show_barrier_dome,
                         crosshair_world_pos,
                         active_origins,
+                        pyramid_half_angles,
                     );
                 }
                 {
@@ -3445,12 +3495,17 @@ impl App {
             pass.set_index_buffer(gpu.sphere_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
             pass.draw_indexed(0..gpu.sphere_index_count, 0, 0..instances.len() as u32);
 
-            // 5. Contorni spigoli + crocetta verde sulla cupola + cerchi lock 3D
-            if !outline_verts.is_empty() {
+            // 5. Contorni spigoli + crocetta verde sulla cupola + cerchi lock 3D (senza piramide nel cannocchiale)
+            let outline_draw_count = if is_scope {
+                outline_scope_count
+            } else {
+                outline_verts.len()
+            };
+            if outline_draw_count > 0 {
                 pass.set_pipeline(&gpu.line_pipeline);
                 pass.set_bind_group(0, cam_bg, &[]);
                 pass.set_vertex_buffer(0, gpu.outline_vertex_buffer.slice(..));
-                pass.draw(0..outline_verts.len() as u32, 0..1);
+                pass.draw(0..outline_draw_count as u32, 0..1);
             }
 
             // 6. Cupola di protezione interna (opzionale, rosa chiarissimo trasparente) + cupola esterna
@@ -3489,22 +3544,32 @@ impl App {
                 pass.draw_indexed(0..gpu.dome_index_count, 0, 0..1);
             }
 
-            if !hex_fill_verts.is_empty() {
+            let hex_fill_draw_count = if is_scope {
+                hex_fill_scope_count
+            } else {
+                hex_fill_verts.len()
+            };
+            if hex_fill_draw_count > 0 {
                 pass.set_pipeline(&gpu.hex_fill_pipeline);
                 pass.set_bind_group(0, cam_bg, &[]);
                 pass.set_vertex_buffer(0, gpu.hex_fill_vertex_buffer.slice(..));
-                pass.draw(0..hex_fill_verts.len() as u32, 0..1);
+                pass.draw(0..hex_fill_draw_count as u32, 0..1);
             }
 
-            // 7. Puntini/sfere (scintille, impatti cupola) + nemici Sonda, Caccia, Corazzato, asteroidi e personaggi
-            if !dot_instances.is_empty() {
+            // 7. Puntini/sfere (scintille, impatti cupola; fumo/fiamma cannone omessi nel cannocchiale) + nemici Sonda, Caccia, Corazzato, asteroidi e personaggi
+            let dot_draw_count = if is_scope {
+                dot_instances_scope_count
+            } else {
+                dot_instances.len()
+            };
+            if dot_draw_count > 0 {
                 pass.set_pipeline(&gpu.sphere_pipeline);
                 pass.set_bind_group(0, cam_bg, &[]);
                 pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
                 pass.set_vertex_buffer(0, gpu.dot_vertex_buffer.slice(..));
                 pass.set_vertex_buffer(1, gpu.dot_instance_buffer.slice(..));
                 pass.set_index_buffer(gpu.dot_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-                pass.draw_indexed(0..gpu.dot_index_count, 0, 0..dot_instances.len() as u32);
+                pass.draw_indexed(0..gpu.dot_index_count, 0, 0..dot_draw_count as u32);
             }
             if !scout_mesh_instances.is_empty() {
                 let m = gpu.active_scout_mesh(draw_scout_mh);

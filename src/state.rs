@@ -2785,8 +2785,7 @@ impl CameraState {
                 player.cannon_pitch(slot),
             )
         };
-        let pitch = (raw_pitch + self.fps_recoil_kick.clamp(0.0, 1.0) * 0.016)
-            .clamp(-85.0_f32.to_radians(), max_pitch);
+        let pitch = raw_pitch.clamp(-85.0_f32.to_radians(), max_pitch);
         let (sy, cy) = yaw.sin_cos();
         let (sp, cp) = pitch.sin_cos();
         let fwd = Vec3::new(sy * cp, sp, -cy * cp).normalize();

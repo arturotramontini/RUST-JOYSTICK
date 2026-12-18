@@ -3989,6 +3989,7 @@ pub fn draw_game_minimap_overlay(
     show_barrier_dome: bool,
     crosshair_world_pos: [Option<Vec3>; 2],
     spawn_origins: &[[f32; 3]],
+    pyramid_half_angles: [f32; 2],
 ) {
     egui::Area::new(egui::Id::new("game_minimap_overlay"))
         .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-14.0, -30.0))
@@ -4012,6 +4013,7 @@ pub fn draw_game_minimap_overlay(
                 show_barrier_dome,
                 crosshair_world_pos,
                 spawn_origins,
+                pyramid_half_angles,
             );
         });
 }
@@ -4055,6 +4057,7 @@ pub fn draw_minimap_square(
     show_barrier_dome: bool,
     crosshair_world_pos: [Option<Vec3>; 2],
     spawn_origins: &[[f32; 3]],
+    pyramid_half_angles: [f32; 2],
 ) {
     let size = egui::vec2(320.0, 320.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
@@ -4184,6 +4187,24 @@ pub fn draw_minimap_square(
         half * 0.90,
         egui::Stroke::new(1.1_f32, egui::Color32::from_rgba_unmultiplied(65, 170, 170, 145)),
     );
+    // Evidenzia in verde sulla circonferenza della cupola l'arco relativo all'angolo della piramide (se attiva)
+    let pyramid_arc_stroke =
+        egui::Stroke::new(3.0_f32, egui::Color32::from_rgba_unmultiplied(40, 255, 90, 235));
+    for slot in 0..2 {
+        let half_ang = pyramid_half_angles[slot];
+        if !active_slots[slot] || half_ang <= 1e-4 {
+            continue;
+        }
+        let yaw = player.cannon_yaw(slot);
+        const ARC_SEGS: usize = 24;
+        let mut pts = Vec::with_capacity(ARC_SEGS + 1);
+        for i in 0..=ARC_SEGS {
+            let t = i as f32 / ARC_SEGS as f32;
+            let a = yaw - half_ang + (2.0 * half_ang) * t;
+            pts.push(world_to_map(45.0 * a.sin(), -45.0 * a.cos()));
+        }
+        p.add(egui::Shape::line(pts, pyramid_arc_stroke));
+    }
     p.circle_stroke(
         center,
         half * (BARRIER_RADIUS / 50.0),
