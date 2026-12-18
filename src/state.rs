@@ -66,6 +66,9 @@ pub const ENEMY_HIT_RADIUS: f32 = 0.95;
 /// Moltiplicatore (2×) della zona efficace d'impatto e del cerchio/riquadro magenta
 /// in modalità "Nessuna" o "Target" (ricerca manuale senza piramide).
 pub const MANUAL_HIT_ZONE_MULT: f32 = 2.0;
+/// Moltiplicatore (4×, ovvero doppio rispetto a `MANUAL_HIT_ZONE_MULT`) della cattura
+/// del mirino magenta in modalità "Target".
+pub const TARGET_CAPTURE_ZONE_MULT: f32 = MANUAL_HIT_ZONE_MULT * 2.0;
 /// Valore di `player_scan_scale` per la modalità `Target` (ricerca totalmente manuale,
 /// ma una volta che il mirino magenta aggancia il bersaglio lo mantiene in mira
 /// fino al rilascio dello sparo o a una brusca variazione di direzione/rotazione).
@@ -82,9 +85,18 @@ pub fn manual_effective_hit_radius(enemy_radius: f32) -> f32 {
     (enemy_radius + 0.50).max(ENEMY_HIT_RADIUS) * MANUAL_HIT_ZONE_MULT
 }
 
+/// Raggio di cattura del mirino magenta in modalità `Target` (doppio rispetto a `manual_effective_hit_radius`).
+pub fn target_capture_radius(enemy_radius: f32) -> f32 {
+    (enemy_radius + 0.50).max(ENEMY_HIT_RADIUS) * TARGET_CAPTURE_ZONE_MULT
+}
+
 // Cupola esterna: diametro = 90% del lato del piano (90 m -> raggio 45 m), altezza 65% del raggio (~29.25 m)
 pub const DOME_RADIUS_XZ: f32 = 50.0 * 0.90;
 pub const DOME_HEIGHT_Y: f32 = DOME_RADIUS_XZ * 0.65;
+/// Distanza massima di allontanamento in 1ª persona dal centro dell'astronave (4.5× raggio piano/cupola ≈ 202.5 m).
+pub const FPS_MAX_PULLBACK_DIST: f32 = DOME_RADIUS_XZ * 4.5;
+/// Moltiplicatore dell'angolo massimo di brandeggio cannone in arretramento FPS (1.0 = fino ai bordi laterali della cupola).
+pub const FPS_PULLBACK_CONE_SCALE: f32 = 1.0;
 
 // Sfera universo esterna: raggio base 1600 m per contenere comodamente l'avvicinamento/fuga
 // degli avversari dallo spazio profondo (~10× il piano = 500..920 m, despawn ~1050 m)
@@ -786,6 +798,8 @@ pub struct SavedState {
     #[serde(default)]
     pub fps_cannon_slot: u8,
     #[serde(default)]
+    pub fps_pullback_enabled: bool,
+    #[serde(default)]
     pub swap_sticks: bool,
     #[serde(default)]
     pub invert_cannon_y: bool,
@@ -1049,6 +1063,7 @@ impl SavedState {
             camera_distance: 74.20146,
             first_person: false,
             fps_cannon_slot: 0,
+            fps_pullback_enabled: false,
             swap_sticks: false,
             invert_cannon_y: false,
             rotate_turret_with_world: false,
@@ -2461,11 +2476,24 @@ pub struct CameraState {
     pub first_person: bool,
     /// Cannone usato in 1ª persona: `0` = Cannone 1 (G1, inferiore), `1` = Cannone 2 (G2, superiore).
     pub fps_cannon_slot: u8,
+    /// Se `true`, in 1ª persona la rotella mouse/pinch arretra la postazione fino a `FPS_MAX_PULLBACK_DIST`
+    /// permettendo di sparare anche da fuori cupola; se `false`, resta fisso al centro astronave (zoom ottico classico).
+    pub fps_pullback_enabled: bool,
     /// Offset del centro scena in coordinate schermo NDC (`[x, y]` in `-0.85..=0.85`),
     /// regolabile col joystick tenendo premuto Quadrato + Stick SX.
     pub screen_offset: [f32; 2],
-    /// Zoom ottico FPS (0.0 = normale 60°, 1.0 = zoom L2 32°), non persistito.
+    /// Zoom ottico FPS (0.0 = normale 60°, 1.0 = zoom L2 / Rotella / Shift 32°), non persistito.
     pub fps_zoom: f32,
+    /// Target zoom ottico FPS regolato da rotellina mouse / pinch (0.0..=1.0), non persistito.
+    pub fps_wheel_zoom: f32,
+    /// Distanza di allontanamento corrente in 1ª persona dal centro dell'astronave (0.0..=FPS_MAX_PULLBACK_DIST m), non persistita.
+    pub fps_pullback: f32,
+    /// Target distanza di allontanamento in 1ª persona (regolato con rotella mouse / pinch), non persistito.
+    pub fps_pullback_target: f32,
+    /// Orientamento azimutale della visuale mondo/astronave in 1ª persona quando arretrati.
+    pub fps_view_yaw: f32,
+    /// Orientamento elevazione della visuale mondo/astronave in 1ª persona quando arretrati.
+    pub fps_view_pitch: f32,
     /// Micro-rinculo verticale della camera allo sparo in FPS (0.0..=1.0), non persistito.
     pub fps_recoil_kick: f32,
     /// Pitch 3ª persona salvato prima di entrare in FPS, per un rientro pulito.
@@ -2481,8 +2509,14 @@ impl Default for CameraState {
             distance: 90.47695,
             first_person: false,
             fps_cannon_slot: 0,
+            fps_pullback_enabled: false,
             screen_offset: default_camera_screen_offset(),
             fps_zoom: 0.0,
+            fps_wheel_zoom: 0.0,
+            fps_pullback: 0.0,
+            fps_pullback_target: 0.0,
+            fps_view_yaw: 0.0,
+            fps_view_pitch: 0.0,
             fps_recoil_kick: 0.0,
             saved_third_person_pitch: None,
         }
@@ -2512,9 +2546,15 @@ impl CameraState {
         }
         self.first_person = enabled;
         self.fps_zoom = 0.0;
+        self.fps_wheel_zoom = 0.0;
+        self.fps_pullback = 0.0;
+        self.fps_pullback_target = 0.0;
         self.fps_recoil_kick = 0.0;
         if enabled {
             self.saved_third_person_pitch = Some(self.pitch);
+            let slot = self.fps_slot();
+            self.fps_view_yaw = player.cannon_yaw(slot);
+            self.fps_view_pitch = player.cannon_pitch(slot);
             self.sync_from_fps_cannon(player);
         } else {
             self.pitch = self
@@ -2525,14 +2565,105 @@ impl CameraState {
         }
     }
 
-    /// Mantiene camera e cannone FPS selezionato allineati 1:1 in modalità FPS.
-    pub fn sync_from_fps_cannon(&mut self, player: &PlayerState) {
-        if self.first_person {
-            let slot = self.fps_slot();
-            self.yaw = player.cannon_yaw(slot);
-            self.pitch = -player.cannon_pitch(slot);
-            self.clamp_pitch();
+    /// True quando siamo in 1ª persona e arretrati rispetto al centro dell'astronave.
+    pub fn fps_is_pulled_back(&self) -> bool {
+        self.fps_pullback_enabled && self.first_person && self.fps_pullback > 0.05
+    }
+
+    /// Limiti angolari `(max_yaw_off, max_pitch_up, max_pitch_down)` del brandeggio parziale
+    /// dello strumento di sparo quando siamo arretrati in 1ª persona:
+    /// coprono i bordi laterali e l'altezza della cupola visti dalla distanza corrente.
+    pub fn fps_pullback_cone_limits(&self) -> (f32, f32, f32) {
+        let d = self.fps_pullback;
+        if d <= 0.05 {
+            return (0.0, 0.0, 0.0);
         }
+        let ramp = (d / (DOME_RADIUS_XZ * 0.45)).clamp(0.0, 1.0);
+        let dome_half_yaw = (DOME_RADIUS_XZ / d.max(1.0)).atan() * FPS_PULLBACK_CONE_SCALE;
+        let max_yaw = dome_half_yaw.min(28.0_f32.to_radians()) * ramp;
+        let dome_pitch_up = (DOME_HEIGHT_Y / d.max(1.0)).atan() * FPS_PULLBACK_CONE_SCALE;
+        let max_pitch_up = dome_pitch_up.min(24.0_f32.to_radians()) * ramp;
+        let dome_pitch_down = (DOME_HEIGHT_Y * 0.55 / d.max(1.0)).atan() * FPS_PULLBACK_CONE_SCALE;
+        let max_pitch_down = dome_pitch_down.min(18.0_f32.to_radians()) * ramp;
+        (max_yaw, max_pitch_up, max_pitch_down)
+    }
+
+    /// Posizione della base del cannone attivo in 1ª persona (al centro nave se `fps_pullback == 0`,
+    /// oppure spostata indietro solidale alla postazione del giocatore se arretrati).
+    pub fn fps_cannon_base(&self, player: &PlayerState) -> Vec3 {
+        let slot = self.fps_slot();
+        let ship_base = player.cannon_base(slot);
+        if !self.fps_pullback_enabled || !self.first_person || self.fps_pullback <= 0.01 {
+            return ship_base;
+        }
+        let (sy, cy) = self.fps_view_yaw.sin_cos();
+        let (sp, cp) = self.fps_view_pitch.sin_cos();
+        let view_fwd = Vec3::new(sy * cp, sp, -cy * cp).normalize();
+        ship_base - view_fwd * self.fps_pullback
+    }
+
+    /// Posizione della punta (volata) del cannone attivo in 1ª persona.
+    pub fn fps_cannon_tip(&self, player: &PlayerState) -> Vec3 {
+        let slot = self.fps_slot();
+        self.fps_cannon_base(player) + player.cannon_dir(slot) * player.nose_front_len()
+    }
+
+    /// Posizione effettiva della base del cannone `slot` (arretrata se FPS attivo sullo slot).
+    pub fn effective_cannon_base(&self, player: &PlayerState, slot: usize) -> Vec3 {
+        if self.first_person && slot == self.fps_slot() {
+            self.fps_cannon_base(player)
+        } else {
+            player.cannon_base(slot)
+        }
+    }
+
+    /// Posizione effettiva della punta del cannone `slot` (arretrata se FPS attivo sullo slot).
+    pub fn effective_cannon_tip(&self, player: &PlayerState, slot: usize) -> Vec3 {
+        if self.first_person && slot == self.fps_slot() {
+            self.fps_cannon_tip(player)
+        } else {
+            player.cannon_tip(slot)
+        }
+    }
+
+    /// Mantiene camera e cannone FPS selezionato allineati in modalità FPS:
+    /// - a distanza 0 m: 1:1 tra camera e cannone;
+    /// - da arretrati: il cannone ruota liberamente entro il cono della cupola, mentre
+    ///   oltre i bordi trascina la rotazione mondo/astronave (`fps_view_yaw`, `fps_view_pitch`).
+    pub fn sync_from_fps_cannon(&mut self, player: &PlayerState) {
+        if !self.first_person {
+            return;
+        }
+        let slot = self.fps_slot();
+        let c_yaw = player.cannon_yaw(slot);
+        let c_pitch = player.cannon_pitch(slot);
+        if !self.fps_pullback_enabled || self.fps_pullback <= 0.05 {
+            self.fps_view_yaw = c_yaw;
+            self.fps_view_pitch = c_pitch;
+        } else {
+            let (max_yaw, max_pitch_up, max_pitch_down) = self.fps_pullback_cone_limits();
+            let dyaw = (c_yaw - self.fps_view_yaw + std::f32::consts::PI)
+                .rem_euclid(std::f32::consts::TAU)
+                - std::f32::consts::PI;
+            if dyaw > max_yaw {
+                self.fps_view_yaw += dyaw - max_yaw;
+            } else if dyaw < -max_yaw {
+                self.fps_view_yaw += dyaw + max_yaw;
+            }
+            let dpitch = c_pitch - self.fps_view_pitch;
+            if dpitch > max_pitch_up {
+                self.fps_view_pitch += dpitch - max_pitch_up;
+            } else if dpitch < -max_pitch_down {
+                self.fps_view_pitch += dpitch + max_pitch_down;
+            }
+            // Da arretrati mantiene la postazione sopra il piano astronave (evita di scendere sotto il ponte)
+            self.fps_view_pitch = self
+                .fps_view_pitch
+                .clamp(-65.0_f32.to_radians(), 4.0_f32.to_radians());
+        }
+        self.yaw = self.fps_view_yaw;
+        self.pitch = -self.fps_view_pitch;
+        self.clamp_pitch();
     }
 
     /// FOV verticale in gradi: in 3ª persona fisso 60°, in FPS varia con lo zoom ottico L2 (60° -> 32°).
@@ -2548,19 +2679,31 @@ impl CameraState {
     /// per il cannone selezionato (`fps_slot()`).
     pub fn fps_eye_and_basis(&self, player: &PlayerState) -> (Vec3, Vec3, Vec3) {
         let slot = self.fps_slot();
-        let yaw = player.cannon_yaw(slot);
-        let max_pitch = if slot == 0 {
-            85.0_f32.to_radians()
+        let pulled_back = self.fps_is_pulled_back();
+        let (yaw, max_pitch, raw_pitch) = if pulled_back {
+            (
+                self.fps_view_yaw,
+                85.0_f32.to_radians(),
+                self.fps_view_pitch,
+            )
         } else {
-            89.0_f32.to_radians()
+            (
+                player.cannon_yaw(slot),
+                if slot == 0 {
+                    85.0_f32.to_radians()
+                } else {
+                    89.0_f32.to_radians()
+                },
+                player.cannon_pitch(slot),
+            )
         };
-        let pitch = (player.cannon_pitch(slot) + self.fps_recoil_kick.clamp(0.0, 1.0) * 0.016)
+        let pitch = (raw_pitch + self.fps_recoil_kick.clamp(0.0, 1.0) * 0.016)
             .clamp(-85.0_f32.to_radians(), max_pitch);
         let (sy, cy) = yaw.sin_cos();
         let (sp, cp) = pitch.sin_cos();
         let fwd = Vec3::new(sy * cp, sp, -cy * cp).normalize();
         let local_up = Vec3::new(-sy * sp, cp, cy * sp).normalize();
-        let base = player.cannon_base(slot);
+        let base = self.fps_cannon_base(player);
         let (eye_up, eye_fwd) = if player.use_turret_mesh {
             let s = player.turret_mesh_scale();
             (0.56 * s, 0.12 * player.nose_front_len())
@@ -2569,9 +2712,9 @@ impl CameraState {
         };
         let eye = base + local_up * eye_up + fwd * eye_fwd;
         // Convergenza (boresight) dell'asse ottico FPS sulla linea di tiro reale del cannone
-        // al centro della zona di ingaggio (24 m), così il bersaglio colpibile cade al centro del mirino.
-        const FPS_BORESIGHT_DIST: f32 = 24.0;
-        let conv_target = base + fwd * FPS_BORESIGHT_DIST;
+        // al centro della zona di ingaggio (24 m, o distanza nave quando arretrati).
+        let boresight_dist = self.fps_pullback.max(24.0);
+        let conv_target = base + fwd * boresight_dist;
         let cam_fwd = (conv_target - eye).normalize_or_zero();
         let cam_fwd = if cam_fwd.length_squared() > 0.5 {
             cam_fwd

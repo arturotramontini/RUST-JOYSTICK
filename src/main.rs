@@ -70,13 +70,14 @@ use crate::state::{
     named_state_json_path, ray_hit_dome,
     sanitize_save_name, segment_hits_sphere, smooth_axis,
     spawn_disintegration_burst, spawn_enemy_deep_space_with_kind, state_json_path,
-    step_toward_delta,
+    step_toward_delta, target_capture_radius,
     AzimuthDetent, BurstParticle, CameraState, ControlDevice, DomeHitDot, Enemy, EnemyKind,
     GameCursorMode, InputState, InterstellarAsteroid, LaserShot,
     dome_ellipsoid_norm,
     MatchPhase, PlayerState, SavedEnemy, SavedState, ShotSound, SimpleRng, UniverseDeepSky,
     UniverseStar, WindowRect, APP_VERSION,
     BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, ENEMY_HIT_RADIUS, ENEMY_LOCK_TAN,
+    FPS_MAX_PULLBACK_DIST,
     FRAME_DURATION, GRAVITY, JUMP_SPEED, LASER_SPEED, MAST_RADIUS, MAX_AIM_GUIDE_VERTICES,
     MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES, MAX_ENEMY_INSTANCES, MAX_HEAVIES_IN_DOME,
     MAX_HEX_FILL_VERTICES,
@@ -615,9 +616,29 @@ impl App {
     //--------------------------------------
     /// Risolve gli agganci dei due cannoni garantendo l'esclusività del bersaglio:
     /// se un cannone ha già agganciato un nemico (ancora nella sua piramide), mantiene la
+    /// Posizione effettiva della base del cannone `slot`: al centro nave normalmente,
+    /// oppure arretrata solidale alla postazione giocatore quando in 1ª persona con pullback attivo.
+    pub(crate) fn effective_cannon_base(&self, slot: usize) -> Vec3 {
+        if self.camera.first_person && slot == self.camera.fps_slot() {
+            self.camera.fps_cannon_base(&self.player)
+        } else {
+            self.player.cannon_base(slot)
+        }
+    }
+
+    /// Posizione effettiva della volata (punta) del cannone `slot`.
+    pub(crate) fn effective_cannon_tip(&self, slot: usize) -> Vec3 {
+        if self.camera.first_person && slot == self.camera.fps_slot() {
+            self.camera.fps_cannon_tip(&self.player)
+        } else {
+            self.player.cannon_tip(slot)
+        }
+    }
+
     /// precedenza e l'altro cannone esclude quel bersaglio per cercarne uno diverso.
     fn compute_exclusive_locks_for(
         player: &PlayerState,
+        camera: &CameraState,
         enemies: &[Enemy],
         player_scan_scale: [u8; 2],
         player_auto: [bool; 2],
@@ -625,7 +646,18 @@ impl App {
         active_slots: [bool; 2],
         sight_active: [bool; 2],
     ) -> [Option<usize>; 2] {
-        let origins = [player.cannon_tip(0), player.cannon_tip(1)];
+        let origins = [
+            if camera.first_person && camera.fps_slot() == 0 {
+                camera.fps_cannon_tip(player)
+            } else {
+                player.cannon_tip(0)
+            },
+            if camera.first_person && camera.fps_slot() == 1 {
+                camera.fps_cannon_tip(player)
+            } else {
+                player.cannon_tip(1)
+            },
+        ];
         let dirs = [player.cannon_dir(0), player.cannon_dir(1)];
         let scales = [
             if is_no_pyramid_mode(player_scan_scale[0]) {
@@ -793,6 +825,9 @@ impl App {
             return;
         }
         self.camera.yaw += applied;
+        if self.camera.first_person {
+            self.camera.fps_view_yaw += applied;
+        }
         if self.rotate_turret_with_world {
             if !self.is_multishot_active(0) {
                 self.player.facing_yaw += applied;
@@ -1082,12 +1117,18 @@ impl ApplicationHandler for App {
                             }
                         }
                         KeyCode::KeyV | KeyCode::KeyC if pressed && !event.repeat => {
+                            if !self.camera.first_person {
+                                let slot = self.camera.fps_slot();
+                                self.player_enabled[slot] = true;
+                            }
+                            self.input.last_mouse_pos = None;
                             self.camera
                                 .set_first_person(!self.camera.first_person, &self.player);
                         }
                         KeyCode::KeyR if pressed && !event.repeat => {
                             self.player = PlayerState::default();
                             self.camera.roll = 0.0;
+                            self.camera.sync_from_fps_cannon(&self.player);
                         }
                         KeyCode::KeyP if pressed && !event.repeat => {
                             if self.match_phase != MatchPhase::Finished {
@@ -1127,13 +1168,19 @@ impl ApplicationHandler for App {
                 }
                 MouseButton::Right => {
                     self.input.mouse_right_down = state == ElementState::Pressed;
-                    if !self.input.mouse_right_down && !self.input.mouse_middle_down {
+                    if !self.camera.first_person
+                        && !self.input.mouse_right_down
+                        && !self.input.mouse_middle_down
+                    {
                         self.input.last_mouse_pos = None;
                     }
                 }
                 MouseButton::Middle => {
                     self.input.mouse_middle_down = state == ElementState::Pressed;
-                    if !self.input.mouse_right_down && !self.input.mouse_middle_down {
+                    if !self.camera.first_person
+                        && !self.input.mouse_right_down
+                        && !self.input.mouse_middle_down
+                    {
                         self.input.last_mouse_pos = None;
                     }
                 }
@@ -1144,6 +1191,7 @@ impl ApplicationHandler for App {
             }
             WindowEvent::CursorLeft { .. } if is_game => {
                 self.game_cursor_inside = false;
+                self.input.last_mouse_pos = None;
                 if self.game_cursor_hidden {
                     if let Some(ref gpu) = self.gpu {
                         gpu.game_window.set_cursor_visible(true);
@@ -1153,15 +1201,16 @@ impl ApplicationHandler for App {
             }
             WindowEvent::CursorMoved { position, .. } if is_game => {
                 self.game_cursor_inside = true;
+                let fps_free_aim = self.camera.first_person;
                 if !self.paused
                     && !self.has_modal_open()
-                    && (self.input.mouse_right_down || self.input.mouse_middle_down)
+                    && (fps_free_aim || self.input.mouse_right_down || self.input.mouse_middle_down)
                 {
                     if let Some((lx, ly)) = self.input.last_mouse_pos {
                         let dx = (position.x - lx) as f32;
                         let dy = (position.y - ly) as f32;
                         let sens = self.mouse_sens_pct / 100.0;
-                        if self.input.mouse_right_down {
+                        if (fps_free_aim && !game_ui_consumed) || self.input.mouse_right_down {
                             self.input.mouse_aim_dx += dx;
                             self.input.mouse_aim_dy += dy;
                         }
@@ -1176,7 +1225,7 @@ impl ApplicationHandler for App {
                                         - dy * pan_sens)
                                         .clamp(-0.85, 0.85);
                                 }
-                            } else {
+                            } else if !self.camera.first_person {
                                 if dx.abs() > 0.0 {
                                     self.world_turned_event = true;
                                     self.rotate_world_yaw(dx * 0.005 * sens);
@@ -1190,6 +1239,8 @@ impl ApplicationHandler for App {
                         }
                     }
                     self.input.last_mouse_pos = Some((position.x, position.y));
+                } else {
+                    self.input.last_mouse_pos = None;
                 }
             }
             WindowEvent::MouseWheel { delta, .. } if is_game => {
@@ -1230,7 +1281,20 @@ impl ApplicationHandler for App {
                 let route_to_mm = magic_mouse_active && (from_mm || !trackpad_active);
                 let route_to_tp = trackpad_active && !route_to_mm;
 
-                if route_to_mm || route_to_tp {
+                if self.camera.first_person {
+                    if !self.paused && !self.has_modal_open() {
+                        let scroll = dy / 40.0;
+                        if self.camera.fps_pullback_enabled {
+                            let step = (self.camera.fps_pullback_target * 0.18).max(4.5);
+                            self.camera.fps_pullback_target = (self.camera.fps_pullback_target
+                                - scroll * step)
+                                .clamp(0.0, FPS_MAX_PULLBACK_DIST);
+                        } else {
+                            self.camera.fps_wheel_zoom =
+                                (self.camera.fps_wheel_zoom + scroll * 0.18).clamp(0.0, 1.0);
+                        }
+                    }
+                } else if route_to_mm || route_to_tp {
                     if !self.paused && !self.has_modal_open() {
                         if self.input.sprint {
                             let sens = self.mouse_sens_pct / 100.0;
@@ -1262,7 +1326,19 @@ impl ApplicationHandler for App {
             }
             WindowEvent::PinchGesture { delta, .. } if is_game => {
                 self.input.trackpad_pinch_vis = (delta as f32 * 4.0).clamp(-1.0, 1.0);
-                if !self.camera.first_person {
+                if self.camera.first_person {
+                    if !self.paused && !self.has_modal_open() {
+                        if self.camera.fps_pullback_enabled {
+                            let step = (self.camera.fps_pullback_target * 0.85).max(18.0);
+                            self.camera.fps_pullback_target = (self.camera.fps_pullback_target
+                                - delta as f32 * step)
+                                .clamp(0.0, FPS_MAX_PULLBACK_DIST);
+                        } else {
+                            self.camera.fps_wheel_zoom =
+                                (self.camera.fps_wheel_zoom + delta as f32 * 1.2).clamp(0.0, 1.0);
+                        }
+                    }
+                } else {
                     self.camera.distance = (self.camera.distance * (1.0 - delta as f32 * 0.8))
                         .clamp(MIN_ZOOM_DIST, MAX_ZOOM_DIST);
                 }

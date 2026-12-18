@@ -814,7 +814,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                                 "Target",
                                             )
                                             .on_hover_text(
-                                                "Ricerca totalmente manuale (nessuna piramide): appena il mirino magenta aggancia un bersaglio lo mantiene in mira finché non viene abbattuto, non rilasci il tasto di sparo o non esegui una brusca variazione di mira.",
+                                                "Ricerca totalmente manuale (nessuna piramide): appena il mirino magenta (raggio di cattura doppio) aggancia un bersaglio lo mantiene in mira finché non viene abbattuto, non rilasci il tasto di sparo o non esegui una brusca variazione di mira.",
                                             );
                                             for n in 1_u8..=4 {
                                                 ui.selectable_value(
@@ -1938,6 +1938,32 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         }
                     }
                 });
+                ui.horizontal(|ui| {
+                    ui.label("Postazione 1ª persona:");
+                    let mut pullback = state.camera.fps_pullback_enabled;
+                    let m_center = ui
+                        .radio_value(&mut pullback, false, "Centro nave")
+                        .on_hover_text(
+                            "Modalità classica: cannone sempre al centro dell'astronave; la rotella fa zoom ottico.",
+                        );
+                    let m_pull = ui
+                        .radio_value(&mut pullback, true, "Arretramento (fuori cupola)")
+                        .on_hover_text(
+                            "La rotella allontana la postazione di sparo fino a 4,5× il raggio della cupola, con sparo anche da fuori cupola e doppia rotazione.",
+                        );
+                    if m_center.changed() || m_pull.changed() {
+                        state.camera.fps_pullback_enabled = pullback;
+                        if !pullback {
+                            state.camera.fps_pullback = 0.0;
+                            state.camera.fps_pullback_target = 0.0;
+                            if state.camera.first_person {
+                                state.camera.sync_from_fps_cannon(state.player);
+                            }
+                        } else {
+                            state.camera.fps_wheel_zoom = 0.0;
+                        }
+                    }
+                });
 
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -2312,6 +2338,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
             "Mouse Centrale premuto + movimento: ruota mondo, minimappa e inclina il piano (come Stick SX / L3); con Ctrl premuto: sposta il centro scena (Pan, come □ + Stick SX).",
             "Shift + Frecce / WASD: ruota e inclina la vista del mondo.",
             "Rotellina Mouse / L2–R2: Zoom in 3ª persona (0.5 m – 500 m).",
+            "1ª Persona (FPS, G1 o G2): Mira con Stick DualSense, movimento Mouse (senza tasto DX) o Tastiera (WASD/Frecce/Q-E) | Zoom ottico con L2, Mouse DX, Rotellina o Shift | Fuoco con R1/R2, Mouse SX o Spazio/F.",
             "V / C / △: 1ª/3ª Persona | Create: Reset Vista | R / ○: Reset Posizione | P: Pausa/Riprendi.",
             "H: apri/chiudi Help e salva la guida in ~/Downloads/rust_joystick_help.md | Esc: conferma uscita (S salva, N esci, Esc annulla).",
         ],
@@ -4911,15 +4938,18 @@ pub fn draw_loaded_match_path_overlay(ctx: &egui::Context, loaded_match_path: &s
     pill.left()
 }
 
-/// Disegna l'HUD in soggettiva per la modalità First Person Shoot (solo G1 + DualSense):
+/// Disegna l'HUD in soggettiva per la modalità First Person Shoot (G1 o G2, DualSense / Mouse / Tastiera):
 /// cornice cockpit leggera, bussola azimut, scala elevazione, mirino centrale dinamico,
 /// riquadro lock sul bersaglio agganciato e frecce direzionali per nemici fuori campo.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_fps_hud_overlay(
     ctx: &egui::Context,
+    fps_slot: usize,
     yaw_rad: f32,
     pitch_rad: f32,
     fps_zoom: f32,
+    fps_pullback: f32,
+    crosshair_screen: Option<egui::Pos2>,
     recoil_frac: f32,
     view_proj: glam::Mat4,
     cam_eye: glam::Vec3,
@@ -5001,6 +5031,21 @@ pub fn draw_fps_hud_overlay(
             format!("ZOOM {zoom_factor:.1}×"),
             egui::FontId::monospace(13.0),
             optic_col,
+        );
+    }
+    if fps_pullback > 0.5 {
+        let dist_r = fps_pullback / crate::DOME_RADIUS_XZ;
+        let dist_y = if zoom > 0.03 {
+            center.y + 10.0
+        } else {
+            center.y - 10.0
+        };
+        painter.text(
+            egui::pos2(center.x - arc_r + 14.0, dist_y),
+            egui::Align2::LEFT_CENTER,
+            format!("DIST {fps_pullback:.0}m ({dist_r:.1}×R)"),
+            egui::FontId::monospace(12.5),
+            hud_bright,
         );
     }
 
@@ -5168,7 +5213,8 @@ pub fn draw_fps_hud_overlay(
         );
     }
 
-    // 4) Mirino centrale dinamico (Crosshair)
+    // 4) Mirino dinamico (Crosshair): centrato a distanza 0 m, segue l'asse del cannone quando arretrati
+    let aim_center = crosshair_screen.unwrap_or(center);
     let is_char_blocked = blocked_char.is_some();
     let is_centered = !is_char_blocked && centered_idx.is_some();
     let is_locked = !is_char_blocked && locked_idx.is_some();
@@ -5189,9 +5235,13 @@ pub fn draw_fps_hud_overlay(
     let arm = 12.0 + 3.0 * zoom;
     let ring_r = gap + 6.0;
 
-    painter.circle_stroke(center, ring_r + 1.0, egui::Stroke::new(2.2_f32, shadow_col));
     painter.circle_stroke(
-        center,
+        aim_center,
+        ring_r + 1.0,
+        egui::Stroke::new(2.2_f32, shadow_col),
+    );
+    painter.circle_stroke(
+        aim_center,
         ring_r,
         egui::Stroke::new(
             if is_centered || is_char_blocked {
@@ -5204,39 +5254,43 @@ pub fn draw_fps_hud_overlay(
     );
     let segs = [
         (
-            egui::pos2(center.x - gap - arm, center.y),
-            egui::pos2(center.x - gap, center.y),
+            egui::pos2(aim_center.x - gap - arm, aim_center.y),
+            egui::pos2(aim_center.x - gap, aim_center.y),
         ),
         (
-            egui::pos2(center.x + gap, center.y),
-            egui::pos2(center.x + gap + arm, center.y),
+            egui::pos2(aim_center.x + gap, aim_center.y),
+            egui::pos2(aim_center.x + gap + arm, aim_center.y),
         ),
         (
-            egui::pos2(center.x, center.y - gap - arm),
-            egui::pos2(center.x, center.y - gap),
+            egui::pos2(aim_center.x, aim_center.y - gap - arm),
+            egui::pos2(aim_center.x, aim_center.y - gap),
         ),
         (
-            egui::pos2(center.x, center.y + gap),
-            egui::pos2(center.x, center.y + gap + arm),
+            egui::pos2(aim_center.x, aim_center.y + gap),
+            egui::pos2(aim_center.x, aim_center.y + gap + arm),
         ),
     ];
     for (a, b) in segs {
         painter.line_segment([a, b], egui::Stroke::new(3.2_f32, shadow_col));
         painter.line_segment([a, b], egui::Stroke::new(1.8_f32, cross_col));
     }
-    painter.circle_filled(center, if is_centered { 2.6 } else { 2.0 }, cross_col);
+    painter.circle_filled(
+        aim_center,
+        if is_centered { 2.6 } else { 2.0 },
+        cross_col,
+    );
     if let Some((ch_kind, ch_dist, ch_world)) = blocked_char {
         // Barra diagonale "divieto di fuoco" sul mirino + avviso sotto il reticolo
         let slash = ring_r * 0.78;
-        let s_a = egui::pos2(center.x - slash, center.y - slash);
-        let s_b = egui::pos2(center.x + slash, center.y + slash);
+        let s_a = egui::pos2(aim_center.x - slash, aim_center.y - slash);
+        let s_b = egui::pos2(aim_center.x + slash, aim_center.y + slash);
         painter.line_segment([s_a, s_b], egui::Stroke::new(4.0_f32, shadow_col));
         painter.line_segment([s_a, s_b], egui::Stroke::new(2.4_f32, cross_col));
         let warn_text = format!(
             "⚠ FUOCO BLOCCATO · {} ({ch_dist:.0}m)",
             ch_kind.label().to_uppercase()
         );
-        let warn_pos = egui::pos2(center.x, center.y + ring_r + arm + 16.0);
+        let warn_pos = egui::pos2(aim_center.x, aim_center.y + ring_r + arm + 16.0);
         let galley = painter.layout_no_wrap(
             warn_text,
             egui::FontId::monospace(13.5),
@@ -5407,8 +5461,11 @@ pub fn draw_fps_hud_overlay(
         ));
     }
 
-    // 7) Promemoria comandi DualSense discreto sul bordo inferiore (sotto i punteggi, senza sovrapposizioni)
-    let hint_text = "FPS G1  ·  Stick: Mira  ·  L2: Zoom  ·  R1/R2: Fuoco  ·  △: 3ª Persona";
+    // 7) Promemoria comandi discreto sul bordo inferiore (sotto i punteggi, senza sovrapposizioni)
+    let slot_tag = if fps_slot == 0 { "G1" } else { "G2" };
+    let hint_text = format!(
+        "FPS {slot_tag}  ·  Mira: Stick/Mouse/WASD  ·  Zoom: L2/Mouse DX/Rotella/Shift  ·  Fuoco: R1-R2/SX/Spazio  ·  △/V/C: 3ª"
+    );
     let hint_col = egui::Color32::from_rgba_unmultiplied(195, 240, 250, 210);
     let hint_galley = painter.layout_no_wrap(
         hint_text.to_string(),

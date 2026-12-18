@@ -42,6 +42,7 @@ impl App {
         self.camera.distance = saved.camera_distance.clamp(MIN_ZOOM_DIST, MAX_ZOOM_DIST);
         self.camera.first_person = false;
         self.camera.fps_cannon_slot = saved.fps_cannon_slot.min(1);
+        self.camera.fps_pullback_enabled = saved.fps_pullback_enabled;
         self.camera.saved_third_person_pitch = None;
         self.camera.set_first_person(saved.first_person, &self.player);
         self.camera.screen_offset = [
@@ -523,6 +524,7 @@ impl App {
             camera_distance: self.camera.distance,
             first_person: self.camera.first_person,
             fps_cannon_slot: self.camera.fps_cannon_slot.min(1),
+            fps_pullback_enabled: self.camera.fps_pullback_enabled,
             swap_sticks: self.swap_sticks,
             invert_cannon_y: self.invert_cannon_y,
             rotate_turret_with_world: self.rotate_turret_with_world,

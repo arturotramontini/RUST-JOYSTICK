@@ -497,13 +497,13 @@ impl App {
                 );
             }
         } else if self.player_enabled[fps_slot] {
-            // Modalità First Person Shoot: mostra il cannone selezionato (G1 o G2) con rinculo fisico allo sparo;
-            // se la camera è allontanata con lo zoom, disegna anche la torretta sottostante per coerenza visiva.
+            // Modalità First Person Shoot: mostra solo il cannone selezionato (G1 o G2) con rinculo fisico allo sparo,
+            // senza visualizzare mai la torretta centrale.
             let nose_alpha = (self.nose_alpha_pct / 100.0).clamp(0.1, 1.0);
             let dir = self.player.cannon_dir(fps_slot);
             let recoil_frac = (self.cannon_recoil_timer[fps_slot] / 0.065).clamp(0.0, 1.0);
             let recoil_shift = recoil_frac * 0.14 * self.player.nose_front_len();
-            let base = self.player.cannon_base(fps_slot) - dir * recoil_shift;
+            let base = self.camera.effective_cannon_base(&self.player, fps_slot) - dir * recoil_shift;
             if self.use_turret_mesh {
                 let mesh_scale = self.player.turret_mesh_scale();
                 let (turret_rgb, turret_shade) = if self.turret_dark_color {
@@ -617,7 +617,7 @@ impl App {
                 });
 
                 // 2) Riga uscente dal cannone fino alla cupola esterna
-                let cannon_tip = self.player.cannon_tip(slot);
+                let cannon_tip = self.camera.effective_cannon_tip(&self.player, slot);
                 let cannon_dir = self.player.cannon_dir(slot);
                 if let Some((_, p_dome_hit)) = ray_hit_dome(cannon_tip, cannon_dir) {
                     aim_guide_verts.push(LineVertex {
@@ -722,6 +722,7 @@ impl App {
         // Calcola sempre i bersagli intercettati nel cono per ogni giocatore attivo (anche senza sparo né Raggio mirino)
         let mut locked_idx = Self::compute_exclusive_locks_for(
             &self.player,
+            &self.camera,
             &self.enemies,
             self.player_scan_scale,
             self.player_auto,
@@ -754,7 +755,7 @@ impl App {
                     ),
                 )
             } else {
-                (self.player.cannon_tip(slot), self.player.cannon_dir(slot))
+                (self.camera.effective_cannon_tip(&self.player, slot), self.player.cannon_dir(slot))
             };
             let scan_scale = if is_no_pyramid_mode(self.player_scan_scale[slot]) {
                 0.0
@@ -791,7 +792,7 @@ impl App {
                 continue;
             }
             let bit = 1_u8 << slot;
-            let base = self.player.cannon_base(slot);
+            let base = self.camera.effective_cannon_base(&self.player, slot);
             let max_pitch = PlayerState::max_pitch_for(slot);
             let mut cands: Vec<(usize, f32)> = self
                 .enemies
@@ -829,7 +830,7 @@ impl App {
             if !active_slots[slot] {
                 continue;
             }
-            let sight_start = self.player.cannon_tip(slot);
+            let sight_start = self.camera.effective_cannon_tip(&self.player, slot);
             let beam_dir = self.player.cannon_dir(slot);
             let (cone_origin, cone_dir) = if multishot_active[slot] {
                 (
@@ -998,7 +999,11 @@ impl App {
                             continue;
                         }
                         let perp = (to_e - beam_dir * proj).length();
-                        let eff_hit_r = manual_effective_hit_radius(enemy.radius);
+                        let eff_hit_r = if self.player_scan_scale[slot] == SCAN_SCALE_TARGET_MODE {
+                            target_capture_radius(enemy.radius)
+                        } else {
+                            manual_effective_hit_radius(enemy.radius)
+                        };
                         if perp <= eff_hit_r
                             && manual_hit.is_none_or(|(_, best_proj)| proj < best_proj)
                         {
@@ -2491,6 +2496,7 @@ impl App {
                         if active_slots[0] {
                             Self::character_blocking_fire_for(
                                 &self.player,
+                                &self.camera,
                                 self.player_enabled[0],
                                 &self.characters,
                                 &self.character_options,
@@ -2503,6 +2509,7 @@ impl App {
                         if active_slots[1] {
                             Self::character_blocking_fire_for(
                                 &self.player,
+                                &self.camera,
                                 self.player_enabled[1],
                                 &self.characters,
                                 &self.character_options,
@@ -2564,11 +2571,32 @@ impl App {
                     let recoil_frac = (self.cannon_recoil_timer[fps_slot] / 0.065)
                         .max(self.camera.fps_recoil_kick)
                         .clamp(0.0, 1.0);
+                    let fps_crosshair_screen = if self.camera.fps_is_pulled_back() {
+                        let c_base = self.camera.effective_cannon_base(&self.player, fps_slot);
+                        let c_dir = self.player.cannon_dir(fps_slot);
+                        let aim_pt = c_base + c_dir * self.camera.fps_pullback.max(24.0);
+                        let clip = view_proj * aim_pt.extend(1.0);
+                        if clip.w > 1e-4 {
+                            let ndc = clip.truncate() / clip.w;
+                            let sr = ctx.screen_rect();
+                            Some(egui::pos2(
+                                sr.left() + (ndc.x * 0.5 + 0.5) * sr.width(),
+                                sr.top() + (0.5 - ndc.y * 0.5) * sr.height(),
+                            ))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
                     draw_fps_hud_overlay(
                         ctx,
+                        fps_slot,
                         self.player.cannon_yaw(fps_slot),
                         self.player.cannon_pitch(fps_slot),
                         self.camera.fps_zoom,
+                        self.camera.fps_pullback,
+                        fps_crosshair_screen,
                         recoil_frac,
                         view_proj,
                         fps_eye,
