@@ -83,8 +83,8 @@ impl App {
             crate::state::sanitize_burst_count(saved.p2_burst_count),
         ];
         self.player_scan_scale = [
-            saved.p1_scan_scale.min(SCAN_SCALE_TARGET_MODE),
-            saved.p2_scan_scale.min(SCAN_SCALE_TARGET_MODE),
+            saved.p1_scan_scale.min(crate::state::SCAN_SCALE_X10_MODE),
+            saved.p2_scan_scale.min(crate::state::SCAN_SCALE_X10_MODE),
         ];
         self.player_multishot = [saved.p1_multishot.min(100), saved.p2_multishot.min(100)];
 

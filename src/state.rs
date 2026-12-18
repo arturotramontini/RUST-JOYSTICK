@@ -77,6 +77,8 @@ pub const TARGET_CAPTURE_ZONE_MULT: f32 = MANUAL_HIT_ZONE_MULT * 2.0;
 /// ma una volta che il mirino magenta aggancia il bersaglio lo mantiene in mira
 /// fino al rilascio dello sparo o a una brusca variazione di direzione/rotazione).
 pub const SCAN_SCALE_TARGET_MODE: u8 = 5;
+/// Valore di `player_scan_scale` per la modalità piramide ampia `x10`.
+pub const SCAN_SCALE_X10_MODE: u8 = 6;
 
 /// Restituisce `true` se la modalità non usa la piramide di intercettazione (`Nessuna` o `Target`).
 pub const fn is_no_pyramid_mode(scan_scale: u8) -> bool {
@@ -2613,7 +2615,12 @@ impl CameraState {
         if is_no_pyramid_mode(raw_scan_scale) {
             0.0
         } else {
-            (raw_scan_scale.min(4) as f32) * self.fps_scope_lock_scale_factor(slot)
+            let base = if raw_scan_scale == SCAN_SCALE_X10_MODE {
+                10.0
+            } else {
+                raw_scan_scale.min(4) as f32
+            };
+            base * self.fps_scope_lock_scale_factor(slot)
         }
     }
 
@@ -2660,7 +2667,7 @@ impl CameraState {
         let dome_half_yaw = (DOME_RADIUS_XZ / d.max(1.0)).atan() * FPS_PULLBACK_CONE_SCALE;
         let max_yaw = dome_half_yaw.min(28.0_f32.to_radians()) * ramp;
         let dome_pitch_up = (DOME_HEIGHT_Y / d.max(1.0)).atan() * FPS_PULLBACK_CONE_SCALE;
-        let max_pitch_up = dome_pitch_up.min(24.0_f32.to_radians()) * ramp;
+        let max_pitch_up = dome_pitch_up.min(38.0_f32.to_radians()) * ramp;
         let dome_pitch_down = (DOME_HEIGHT_Y * 0.55 / d.max(1.0)).atan() * FPS_PULLBACK_CONE_SCALE;
         let max_pitch_down = dome_pitch_down.min(18.0_f32.to_radians()) * ramp;
         (max_yaw, max_pitch_up, max_pitch_down)
@@ -2677,7 +2684,10 @@ impl CameraState {
         let (sy, cy) = self.fps_view_yaw.sin_cos();
         let (sp, cp) = self.fps_view_pitch.sin_cos();
         let view_fwd = Vec3::new(sy * cp, sp, -cy * cp).normalize();
-        ship_base - view_fwd * self.fps_pullback
+        let mut pos = ship_base - view_fwd * self.fps_pullback;
+        // Mantiene sempre la postazione arretrata sopra il piano dell'astronave (evita spari da sotto il terreno)
+        pos.y = pos.y.max(ship_base.y.max(1.2));
+        pos
     }
 
     /// Posizione della punta (volata) del cannone attivo in 1ª persona.
@@ -2734,10 +2744,10 @@ impl CameraState {
             } else if dpitch < -max_pitch_down {
                 self.fps_view_pitch += dpitch + max_pitch_down;
             }
-            // Da arretrati mantiene la postazione sopra il piano astronave (evita di scendere sotto il ponte)
+            // Da arretrati mantiene la visuale sempre un po' sopra il piano astronave (pitch <= -3°)
             self.fps_view_pitch = self
                 .fps_view_pitch
-                .clamp(-65.0_f32.to_radians(), 4.0_f32.to_radians());
+                .clamp(-65.0_f32.to_radians(), -3.0_f32.to_radians());
         }
         self.yaw = self.fps_view_yaw;
         self.pitch = -self.fps_view_pitch;
@@ -2782,24 +2792,39 @@ impl CameraState {
         let fwd = Vec3::new(sy * cp, sp, -cy * cp).normalize();
         let local_up = Vec3::new(-sy * sp, cp, cy * sp).normalize();
         let base = self.fps_cannon_base(player);
-        // Mantiene la camera ancorata a una quota di riferimento (default_turret_scale = 3.6)
-        // con margine di sicurezza sopra la canna, così lo slider "Torretta e cannone" (1x..10x)
-        // regola effettivamente la dimensione visibile del cannone anche in 1ª persona.
+        // Scala la distanza relativa dell'occhio rispetto alla canna in modo continuo lungo lo slider
+        // "Torretta e cannone" (1x..10x): a 1x l'occhio arretra e si alza leggermente in proporzione
+        // così il cannone appare più piccolo ma resta SEMPRE visibile nell'inquadratura (anche con
+        // zoom o arretramento); a 3.6x mantiene l'inquadratura di default; a 10x si avvicina per
+        // mostrarlo più grande garantendo margine di sicurezza sopra la canna.
         let ref_scale = default_turret_scale();
+        let sc = player.scale.clamp(1.0, 10.0);
+        let lerp_scale = |v_min: f32, v_ref: f32, v_max: f32| -> f32 {
+            if sc <= ref_scale {
+                let t = ((sc - 1.0) / (ref_scale - 1.0).max(1e-4)).clamp(0.0, 1.0);
+                v_min + (v_ref - v_min) * t
+            } else {
+                let t = ((sc - ref_scale) / (10.0 - ref_scale).max(1e-4)).clamp(0.0, 1.0);
+                v_ref + (v_max - v_ref) * t
+            }
+        };
         let (eye_up, eye_fwd) = if player.use_turret_mesh {
             let s = player.turret_mesh_scale();
-            let s_ref = TURRET_MESH_UNIT_SCALE * ref_scale;
-            let ref_front = CANNON_MUZZLE_Z * s_ref;
-            let fwd_factor = if pulled_back { 0.08 } else { 0.12 };
-            let eye_up = (0.335 * s + 0.11).max(0.56 * s_ref);
-            let eye_fwd = fwd_factor * player.nose_front_len().min(ref_front);
+            let front = player.nose_front_len();
+            // A 1x l'occhio arretra e sale in proporzione così il cannone appare molto più piccolo
+            // e basso nella finestra (occupa meno spazio) restando sempre visibile (~20°..27° < 30°).
+            let up_k = lerp_scale(2.40, 0.56, if pulled_back { 0.44 } else { 0.41 });
+            let fwd_k = lerp_scale(-2.25, 0.12, if pulled_back { 0.10 } else { 0.26 });
+            let eye_up = (up_k * s).max(0.335 * s + 0.08);
+            let eye_fwd = fwd_k * front;
             (eye_up, eye_fwd)
         } else {
-            let ref_r = NOSE_RADIUS * ref_scale;
-            let ref_front = (PLAYER_RADIUS + NOSE_PROTRUSION) * ref_scale;
-            let fwd_factor = if pulled_back { 0.08 } else { 0.10 };
-            let eye_up = (player.nose_radius() + 0.09).max(1.75 * ref_r);
-            let eye_fwd = fwd_factor * player.nose_front_len().min(ref_front);
+            let nr = player.nose_radius();
+            let front = player.nose_front_len();
+            let up_k = lerp_scale(12.0, 1.75, if pulled_back { 1.38 } else { 1.28 });
+            let fwd_k = lerp_scale(-2.10, 0.10, if pulled_back { 0.08 } else { 0.24 });
+            let eye_up = (up_k * nr).max(nr + 0.07);
+            let eye_fwd = fwd_k * front;
             (eye_up, eye_fwd)
         };
         let eye = base + local_up * eye_up + fwd * eye_fwd;

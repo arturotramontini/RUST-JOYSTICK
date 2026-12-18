@@ -259,7 +259,8 @@ impl App {
             .write_buffer(&gpu.camera_buffer, 0, bytemuck::cast_slice(&[cam_uniform]));
 
         // Riquadro cannocchiale 1ª persona (solo quando opzione attiva e cannone arretrato):
-        // rettangolare in basso, centrato a circa 1/4 larghezza finestra dal bordo sinistro.
+        // rettangolare compatto (ridotto di 1/3), posizionato a destra vicino alla minimappa
+        // senza mai sovrapporsi ad essa.
         let mut scope_viewport: Option<(u32, u32, u32, u32)> = None;
         let mut scope_view_proj: Option<Mat4> = None;
         if self.camera.fps_scope_visible()
@@ -268,14 +269,33 @@ impl App {
         {
             let phys_w = gpu.game_config.width as f32;
             let phys_h = gpu.game_config.height as f32;
-            let margin_x = (phys_w * 0.015).max(12.0);
-            let margin_bottom = (phys_h * 0.045).max(30.0);
-            let max_w_from_h = (phys_h * 0.32) * 1.6;
-            let vw = (phys_w * 0.25).min(max_w_from_h).clamp(160.0, phys_w * 0.42);
-            let vh = (vw / 1.6).clamp(100.0, phys_h * 0.36);
-            let center_x = phys_w * 0.25;
-            let vx = (center_x - vw * 0.5).clamp(margin_x, (phys_w - vw - margin_x).max(margin_x));
-            let vy = (phys_h - vh - margin_bottom).clamp(margin_x, (phys_h - vh).max(0.0));
+            let dpi = (gpu.game_window.scale_factor() as f32).max(1.0);
+            let margin_x = (14.0 * dpi).max(12.0);
+            let margin_bottom = (30.0 * dpi).max(24.0);
+            let gap = 12.0 * dpi;
+            let max_w_from_h = (phys_h * 0.215) * 1.6;
+            let vw = (phys_w * 0.167)
+                .min(max_w_from_h)
+                .clamp((110.0 * dpi).min(phys_w * 0.28), phys_w * 0.28);
+            let vh = (vw / 1.6).clamp((70.0 * dpi).min(phys_h * 0.24), phys_h * 0.24);
+            let minimap_px = 320.0 * dpi;
+            let (vx, vy) = if self.show_minimap {
+                let left_of_map = phys_w - margin_x - minimap_px - gap - vw;
+                if left_of_map >= margin_x {
+                    // Affiancato subito a sinistra della minimappa, allineato sul bordo inferiore
+                    (left_of_map, (phys_h - vh - margin_bottom).max(margin_x))
+                } else {
+                    // Finestra molto stretta: impilato subito sopra la minimappa sul bordo destro
+                    let above_map = (phys_h - margin_bottom - minimap_px - gap - vh).max(margin_x);
+                    ((phys_w - margin_x - vw).max(margin_x), above_map)
+                }
+            } else {
+                // Senza minimappa: ancorato in basso a destra
+                (
+                    (phys_w - margin_x - vw).max(margin_x),
+                    (phys_h - vh - margin_bottom).max(margin_x),
+                )
+            };
             let vxi = vx.round() as u32;
             let vyi = vy.round() as u32;
             let vwi = (vw.round() as u32).min(gpu.game_config.width.saturating_sub(vxi));

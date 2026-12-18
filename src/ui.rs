@@ -825,6 +825,14 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                                     format!("x{n}"),
                                                 );
                                             }
+                                            ui.selectable_value(
+                                                my_scan_scale,
+                                                crate::state::SCAN_SCALE_X10_MODE,
+                                                "x10",
+                                            )
+                                            .on_hover_text(
+                                                "Area di intercettazione molto ampia (piramide x10).",
+                                            );
                                         });
                                         ui.horizontal(|ui| {
                                             ui.label("Multi-bersaglio (zona):");
@@ -1985,7 +1993,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     "Riquadro cannocchiale 1ª persona (da arretrato)",
                 )
                 .on_hover_text(
-                    "Quando il cannone è arretrato in 1ª persona, mostra in basso a 1/4 da sinistra la vista ingrandita nel cannocchiale con bersagli e mirini.",
+                    "Quando il cannone è arretrato in 1ª persona, mostra a destra vicino alla minimappa la vista ingrandita nel cannocchiale con bersagli e mirini.",
                 );
 
                 ui.add_space(4.0);

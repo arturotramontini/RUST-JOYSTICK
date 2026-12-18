@@ -266,6 +266,12 @@ impl App {
                     (self.camera.fps_pullback_target - self.camera.fps_pullback) * pb_alpha;
                 if self.camera.fps_pullback < 0.02 && self.camera.fps_pullback_target <= 0.0 {
                     self.camera.fps_pullback = 0.0;
+                } else if self.camera.fps_pullback > 0.05 {
+                    // Appena si arretra mantiene subito la visuale leggermente sopra il piano astronave
+                    self.camera.fps_view_pitch = self
+                        .camera
+                        .fps_view_pitch
+                        .clamp(-65.0_f32.to_radians(), -3.0_f32.to_radians());
                 }
             } else {
                 self.camera.fps_pullback = 0.0;
