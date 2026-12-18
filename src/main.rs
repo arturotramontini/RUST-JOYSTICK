@@ -25,10 +25,10 @@ use dualsense_mac::{DualSenseReader, DualSenseState};
 use glam::{Mat4, Vec3};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize};
-use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{CustomCursor, Window, WindowId};
+use winit::window::{CursorGrabMode, CustomCursor, Window, WindowId};
 
 use crate::audio::{AudioEngine, SoundEffect};
 use crate::characters::{
@@ -283,6 +283,7 @@ struct App {
     haptics: HapticsEngine,
     haptics_options: HapticsOptions,
     prev_joy_locked_id: Option<u64>,
+    joy_lock_pulse_timer: f32,
     color_wheel_hsva: [f32; 4],
     color_wheel_hex: String,
     show_help: bool,
@@ -292,10 +293,19 @@ struct App {
     auto_yaw_deg_per_sec: f32,
     auto_yaw_paused: bool,
     mouse_sens_pct: f32,
+    stick_sens_pct: f32,
     game_cursor_mode: GameCursorMode,
+    mouse_lock_in_game: bool,
     game_cursor_inside: bool,
     game_cursor_hidden: bool,
+    game_cursor_locked: bool,
+    /// Posizione logica virtuale del cursore mentre è bloccato nella finestra di gioco (per bande bordo + rotazione).
+    locked_cursor_logical: Option<egui::Pos2>,
     custom_game_cursor: Option<CustomCursor>,
+    /// Ultima posizione mouse nota nella finestra di gioco (per ripristinarla al rientro con tasto N).
+    saved_game_cursor_pos: Option<winit::dpi::PhysicalPosition<f64>>,
+    /// Ultima posizione mouse nota nella finestra Opzioni/HUD (per ripristinarla al rientro con tasto N).
+    saved_hud_cursor_pos: Option<winit::dpi::PhysicalPosition<f64>>,
     sphere_alpha_pct: f32,
     hud_alpha_pct: f32,
     hud_bg_pct: f32,
@@ -553,6 +563,7 @@ impl App {
             haptics: HapticsEngine::new(),
             haptics_options: HapticsOptions::default(),
             prev_joy_locked_id: None,
+            joy_lock_pulse_timer: 0.0,
             color_wheel_hsva: [240.0 / 360.0, 1.0, 112.0 / 255.0, 1.0],
             color_wheel_hex: String::from("#000070ff"),
             show_help: false,
@@ -562,10 +573,16 @@ impl App {
             auto_yaw_deg_per_sec: crate::state::default_auto_yaw_deg_per_sec(),
             auto_yaw_paused: false,
             mouse_sens_pct: 100.0,
+            stick_sens_pct: 100.0,
             game_cursor_mode: GameCursorMode::Default,
+            mouse_lock_in_game: true,
             game_cursor_inside: false,
             game_cursor_hidden: false,
+            game_cursor_locked: false,
+            locked_cursor_logical: None,
             custom_game_cursor: None,
+            saved_game_cursor_pos: None,
+            saved_hud_cursor_pos: None,
             sphere_alpha_pct: default_sphere_alpha_pct(),
             hud_alpha_pct: 100.0,
             hud_bg_pct: 22.0,
@@ -660,16 +677,8 @@ impl App {
         ];
         let dirs = [player.cannon_dir(0), player.cannon_dir(1)];
         let scales = [
-            if is_no_pyramid_mode(player_scan_scale[0]) {
-                0.0
-            } else {
-                player_scan_scale[0].min(4) as f32
-            },
-            if is_no_pyramid_mode(player_scan_scale[1]) {
-                0.0
-            } else {
-                player_scan_scale[1].min(4) as f32
-            },
+            camera.effective_scan_scale(0, player_scan_scale[0]),
+            camera.effective_scan_scale(1, player_scan_scale[1]),
         ];
         let can_lock = [
             active_slots[0] && sight_active[0] && !is_no_pyramid_mode(player_scan_scale[0]),
@@ -885,8 +894,134 @@ impl App {
 
     fn set_hud_on_top(&mut self, on_top: bool) {
         self.hud_on_top = on_top;
+        if on_top {
+            self.set_game_cursor_locked(false);
+        }
         if let Some(gpu) = self.gpu.as_ref() {
             macos_window::set_hud_on_top(&gpu.hud_window, &gpu.game_window, on_top);
+        }
+    }
+
+    /// Attiva o rilascia il blocco (grab) del cursore dentro la finestra di gioco.
+    fn set_game_cursor_locked(&mut self, locked: bool) {
+        let want = locked && self.mouse_lock_in_game && !self.paused && !self.has_modal_open();
+        if self.game_cursor_locked == want {
+            return;
+        }
+        if let Some(gpu) = self.gpu.as_ref() {
+            if want {
+                let grabbed = gpu
+                    .game_window
+                    .set_cursor_grab(CursorGrabMode::Locked)
+                    .or_else(|_| gpu.game_window.set_cursor_grab(CursorGrabMode::Confined))
+                    .is_ok();
+                if grabbed {
+                    gpu.game_window.set_cursor_visible(false);
+                    self.game_cursor_locked = true;
+                    self.game_cursor_hidden = true;
+                    self.input.last_mouse_pos = None;
+                    let scale = gpu.game_window.scale_factor().max(1.0) as f32;
+                    let sz = gpu.game_window.inner_size();
+                    let lw = (sz.width as f32 / scale).max(4.0);
+                    let lh = (sz.height as f32 / scale).max(4.0);
+                    let init_pos = self
+                        .saved_game_cursor_pos
+                        .map(|p| {
+                            egui::pos2(
+                                (p.x as f32 / scale).clamp(2.0, lw - 2.0),
+                                (p.y as f32 / scale).clamp(2.0, lh - 2.0),
+                            )
+                        })
+                        .unwrap_or_else(|| egui::pos2(lw * 0.5, lh * 0.5));
+                    self.locked_cursor_logical = Some(init_pos);
+                }
+            } else {
+                let _ = gpu.game_window.set_cursor_grab(CursorGrabMode::None);
+                self.game_cursor_locked = false;
+                if let Some(lp) = self.locked_cursor_logical.take() {
+                    let scale = gpu.game_window.scale_factor().max(1.0);
+                    let phys = winit::dpi::PhysicalPosition::new(
+                        lp.x as f64 * scale,
+                        lp.y as f64 * scale,
+                    );
+                    self.saved_game_cursor_pos = Some(phys);
+                    if !self.hud_on_top {
+                        let _ = gpu.game_window.set_cursor_position(phys);
+                    }
+                }
+                self.input.mouse_edge_turn_x = 0.0;
+                if self.game_cursor_hidden {
+                    gpu.game_window.set_cursor_visible(true);
+                    self.game_cursor_hidden = false;
+                }
+                self.input.last_mouse_pos = None;
+            }
+        } else {
+            self.game_cursor_locked = false;
+            self.locked_cursor_logical = None;
+        }
+    }
+
+    /// Applica un delta relativo del mouse (sia da `CursorMoved` libero sia da `DeviceEvent::MouseMotion` bloccato).
+    fn apply_relative_mouse_motion(&mut self, dx: f32, dy: f32, allow_fps_aim: bool) {
+        let sens = self.mouse_sens_pct / 100.0;
+        if (allow_fps_aim && self.camera.first_person) || self.input.mouse_right_down {
+            self.input.mouse_aim_dx += dx;
+            self.input.mouse_aim_dy += dy;
+        }
+        if self.input.mouse_middle_down {
+            if self.input.control_down {
+                if !self.camera.first_person {
+                    let pan_sens = 0.002 * sens;
+                    self.camera.screen_offset[0] =
+                        (self.camera.screen_offset[0] + dx * pan_sens).clamp(-0.85, 0.85);
+                    self.camera.screen_offset[1] =
+                        (self.camera.screen_offset[1] - dy * pan_sens).clamp(-0.85, 0.85);
+                }
+            } else if !self.camera.first_person {
+                if dx.abs() > 0.0 {
+                    self.world_turned_event = true;
+                    self.rotate_world_yaw(dx * 0.005 * sens);
+                }
+                if dy.abs() > 0.0 {
+                    self.world_turned_event = true;
+                    self.camera.pitch -= dy * 0.004 * sens;
+                    self.camera.clamp_pitch();
+                }
+            }
+        }
+    }
+
+    /// Commuta il focus tra la finestra del gioco e la finestra Opzioni (HUD)
+    /// ripristinando la posizione del mouse salvata all'ultima uscita dalla finestra di destinazione.
+    fn switch_active_window_preserving_cursor(&mut self, to_hud: bool) {
+        self.set_game_cursor_locked(false);
+        self.set_hud_on_top(to_hud);
+        self.input.last_mouse_pos = None;
+        if let Some(gpu) = self.gpu.as_ref() {
+            if to_hud && self.game_cursor_hidden {
+                gpu.game_window.set_cursor_visible(true);
+                self.game_cursor_hidden = false;
+            }
+            let (target_win, saved_pos) = if to_hud {
+                (&gpu.hud_window, self.saved_hud_cursor_pos)
+            } else {
+                (&gpu.game_window, self.saved_game_cursor_pos)
+            };
+            let size = target_win.inner_size();
+            let w = (size.width as f64).max(2.0);
+            let h = (size.height as f64).max(2.0);
+            let pos = match saved_pos {
+                Some(p) => winit::dpi::PhysicalPosition::new(
+                    p.x.clamp(1.0, w - 1.0),
+                    p.y.clamp(1.0, h - 1.0),
+                ),
+                None => winit::dpi::PhysicalPosition::new(w * 0.5, h * 0.5),
+            };
+            let _ = target_win.set_cursor_position(pos);
+        }
+        if !to_hud && self.mouse_lock_in_game {
+            self.set_game_cursor_locked(true);
         }
     }
 }
@@ -1016,8 +1151,14 @@ impl ApplicationHandler for App {
 
         match event {
             WindowEvent::CloseRequested => {
+                self.set_game_cursor_locked(false);
                 self.show_exit_confirm = true;
                 self.set_hud_on_top(true);
+            }
+            WindowEvent::Focused(focused) if is_game => {
+                if !focused {
+                    self.set_game_cursor_locked(false);
+                }
             }
             WindowEvent::Resized(size) => {
                 if let Some(gpu) = self.gpu.as_mut() {
@@ -1133,7 +1274,9 @@ impl ApplicationHandler for App {
                         KeyCode::KeyP if pressed && !event.repeat => {
                             if self.match_phase != MatchPhase::Finished {
                                 self.paused = !self.paused;
-                                if !self.paused {
+                                if self.paused {
+                                    self.set_game_cursor_locked(false);
+                                } else {
                                     self.last_frame = Instant::now();
                                 }
                             }
@@ -1141,57 +1284,73 @@ impl ApplicationHandler for App {
                         KeyCode::KeyH if pressed && !event.repeat => {
                             self.show_help = !self.show_help;
                             if self.show_help {
+                                self.set_game_cursor_locked(false);
                                 self.set_hud_on_top(true);
                                 self.export_help_markdown();
                             }
                         }
+                        KeyCode::KeyN if pressed && !event.repeat => {
+                            self.switch_active_window_preserving_cursor(is_game);
+                        }
                         KeyCode::Escape if pressed && !event.repeat => {
-                            self.show_exit_confirm = !self.show_exit_confirm;
-                            if self.show_exit_confirm {
-                                self.set_hud_on_top(true);
+                            if self.game_cursor_locked {
+                                // Primo ESC: libera il mouse dalla finestra di gioco senza aprire la modale di uscita
+                                self.set_game_cursor_locked(false);
+                            } else {
+                                self.show_exit_confirm = !self.show_exit_confirm;
+                                if self.show_exit_confirm {
+                                    self.set_hud_on_top(true);
+                                }
                             }
                         }
                         _ => {}
                     }
                 }
             }
-            WindowEvent::MouseInput { state, button, .. } if is_game => match button {
-                MouseButton::Left => {
-                    let pressed = state == ElementState::Pressed;
-                    if pressed && game_ui_consumed {
-                        return;
-                    }
-                    if pressed && !self.input.mouse_left_down {
-                        self.input.mouse_fire_pressed = true;
-                    }
-                    self.input.mouse_left_down = pressed;
+            WindowEvent::MouseInput { state, button, .. } if is_game => {
+                let pressed = state == ElementState::Pressed;
+                if pressed && !game_ui_consumed && self.mouse_lock_in_game && !self.game_cursor_locked
+                {
+                    self.set_game_cursor_locked(true);
                 }
-                MouseButton::Right => {
-                    self.input.mouse_right_down = state == ElementState::Pressed;
-                    if !self.camera.first_person
-                        && !self.input.mouse_right_down
-                        && !self.input.mouse_middle_down
-                    {
-                        self.input.last_mouse_pos = None;
+                match button {
+                    MouseButton::Left => {
+                        if pressed && game_ui_consumed && !self.game_cursor_locked {
+                            return;
+                        }
+                        if pressed && !self.input.mouse_left_down {
+                            self.input.mouse_fire_pressed = true;
+                        }
+                        self.input.mouse_left_down = pressed;
                     }
-                }
-                MouseButton::Middle => {
-                    self.input.mouse_middle_down = state == ElementState::Pressed;
-                    if !self.camera.first_person
-                        && !self.input.mouse_right_down
-                        && !self.input.mouse_middle_down
-                    {
-                        self.input.last_mouse_pos = None;
+                    MouseButton::Right => {
+                        self.input.mouse_right_down = pressed;
+                        if !self.camera.first_person
+                            && !self.input.mouse_right_down
+                            && !self.input.mouse_middle_down
+                        {
+                            self.input.last_mouse_pos = None;
+                        }
                     }
+                    MouseButton::Middle => {
+                        self.input.mouse_middle_down = pressed;
+                        if !self.camera.first_person
+                            && !self.input.mouse_right_down
+                            && !self.input.mouse_middle_down
+                        {
+                            self.input.last_mouse_pos = None;
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
-            },
+            }
             WindowEvent::CursorEntered { .. } if is_game => {
                 self.game_cursor_inside = true;
             }
             WindowEvent::CursorLeft { .. } if is_game => {
                 self.game_cursor_inside = false;
                 self.input.last_mouse_pos = None;
+                self.input.mouse_edge_turn_x = 0.0;
                 if self.game_cursor_hidden {
                     if let Some(ref gpu) = self.gpu {
                         gpu.game_window.set_cursor_visible(true);
@@ -1199,8 +1358,16 @@ impl ApplicationHandler for App {
                     self.game_cursor_hidden = false;
                 }
             }
+            WindowEvent::CursorMoved { position, .. } if is_hud => {
+                self.saved_hud_cursor_pos = Some(position);
+            }
             WindowEvent::CursorMoved { position, .. } if is_game => {
+                self.saved_game_cursor_pos = Some(position);
                 self.game_cursor_inside = true;
+                if self.game_cursor_locked {
+                    // Quando il cursore è bloccato nella finestra di gioco, i delta arrivano da `DeviceEvent::MouseMotion`
+                    return;
+                }
                 let fps_free_aim = self.camera.first_person;
                 if !self.paused
                     && !self.has_modal_open()
@@ -1209,34 +1376,7 @@ impl ApplicationHandler for App {
                     if let Some((lx, ly)) = self.input.last_mouse_pos {
                         let dx = (position.x - lx) as f32;
                         let dy = (position.y - ly) as f32;
-                        let sens = self.mouse_sens_pct / 100.0;
-                        if (fps_free_aim && !game_ui_consumed) || self.input.mouse_right_down {
-                            self.input.mouse_aim_dx += dx;
-                            self.input.mouse_aim_dy += dy;
-                        }
-                        if self.input.mouse_middle_down {
-                            if self.input.control_down {
-                                if !self.camera.first_person {
-                                    let pan_sens = 0.002 * sens;
-                                    self.camera.screen_offset[0] = (self.camera.screen_offset[0]
-                                        + dx * pan_sens)
-                                        .clamp(-0.85, 0.85);
-                                    self.camera.screen_offset[1] = (self.camera.screen_offset[1]
-                                        - dy * pan_sens)
-                                        .clamp(-0.85, 0.85);
-                                }
-                            } else if !self.camera.first_person {
-                                if dx.abs() > 0.0 {
-                                    self.world_turned_event = true;
-                                    self.rotate_world_yaw(dx * 0.005 * sens);
-                                }
-                                if dy.abs() > 0.0 {
-                                    self.world_turned_event = true;
-                                    self.camera.pitch -= dy * 0.004 * sens;
-                                    self.camera.clamp_pitch();
-                                }
-                            }
-                        }
+                        self.apply_relative_mouse_motion(dx, dy, !game_ui_consumed);
                     }
                     self.input.last_mouse_pos = Some((position.x, position.y));
                 } else {
@@ -1347,7 +1487,8 @@ impl ApplicationHandler for App {
                 self.input.trackpad_rot_vis = (delta as f32 * 0.15).clamp(-1.0, 1.0);
                 if !self.paused && !self.has_modal_open() && delta.abs() > 1e-4 {
                     self.world_turned_event = true;
-                    self.rotate_world_yaw(-(delta as f32) * 0.025);
+                    let scope_sens = self.camera.fps_scope_move_sens();
+                    self.rotate_world_yaw(-(delta as f32) * 0.025 * scope_sens);
                 }
             }
             WindowEvent::TouchpadPressure {
@@ -1383,16 +1524,54 @@ impl ApplicationHandler for App {
     //
     //blk
     //--------------------------------------
+    fn device_event(
+        &mut self,
+        _event_loop: &ActiveEventLoop,
+        _device_id: DeviceId,
+        event: DeviceEvent,
+    ) {
+        if let DeviceEvent::MouseMotion { delta: (dx, dy) } = event {
+            if self.game_cursor_locked && !self.paused && !self.has_modal_open() {
+                if let Some(gpu) = self.gpu.as_ref() {
+                    let scale = gpu.game_window.scale_factor().max(1.0) as f32;
+                    let sz = gpu.game_window.inner_size();
+                    let lw = (sz.width as f32 / scale).max(4.0);
+                    let lh = (sz.height as f32 / scale).max(4.0);
+                    let cur = self
+                        .locked_cursor_logical
+                        .unwrap_or_else(|| egui::pos2(lw * 0.5, lh * 0.5));
+                    let next = egui::pos2(
+                        (cur.x + dx as f32).clamp(1.0, lw - 1.0),
+                        (cur.y + dy as f32).clamp(1.0, lh - 1.0),
+                    );
+                    self.locked_cursor_logical = Some(next);
+                    self.saved_game_cursor_pos = Some(winit::dpi::PhysicalPosition::new(
+                        next.x as f64 * scale as f64,
+                        next.y as f64 * scale as f64,
+                    ));
+                }
+                self.apply_relative_mouse_motion(dx as f32, dy as f32, true);
+            }
+        }
+    }
+
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if self.should_exit {
+            self.set_game_cursor_locked(false);
             self.haptics.stop_all(&self.pad);
             std::thread::sleep(std::time::Duration::from_millis(25));
             event_loop.exit();
             return;
         }
+        if !self.mouse_lock_in_game || self.paused || self.has_modal_open() {
+            self.set_game_cursor_locked(false);
+        }
         let active = macos_window::app_is_active();
         if active != self.app_was_active {
             self.app_was_active = active;
+            if !active {
+                self.set_game_cursor_locked(false);
+            }
             if let Some(gpu) = self.gpu.as_ref() {
                 macos_window::sync_hud_level_with_app_state(
                     &gpu.hud_window,

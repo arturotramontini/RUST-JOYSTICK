@@ -216,7 +216,9 @@ pub struct UiStateMut<'a> {
     pub auto_yaw_deg_per_sec: &'a mut f32,
     pub auto_yaw_paused: &'a mut bool,
     pub mouse_sens_pct: &'a mut f32,
+    pub stick_sens_pct: &'a mut f32,
     pub game_cursor_mode: &'a mut GameCursorMode,
+    pub mouse_lock_in_game: &'a mut bool,
     pub sphere_alpha_pct: &'a mut f32,
     pub hud_alpha_pct: &'a mut f32,
     pub hud_bg_pct: &'a mut f32,
@@ -1810,6 +1812,13 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         .suffix("%")
                         .step_by(1.0),
                 );
+                ui.add(
+                    egui::Slider::new(state.stick_sens_pct, 10.0..=200.0)
+                        .text("Sensibilità stick")
+                        .suffix("%")
+                        .step_by(1.0),
+                )
+                .on_hover_text("Regola la sensibilità degli stick analogici del joystick (mira e rotazione vista).");
                 ui.horizontal(|ui| {
                     ui.label("Puntatore gioco:");
                     let modes = [
@@ -1844,6 +1853,13 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         }
                     }
                 });
+                ui.checkbox(
+                    state.mouse_lock_in_game,
+                    "Blocca mouse in gioco (esci con N o ESC)",
+                )
+                .on_hover_text(
+                    "Quando clicchi nell'area di gioco (o rientri con N), blocca il mouse dentro la finestra con rotazione libera a 360°; premi ESC per liberarlo o N per passare alle Opzioni.",
+                );
                 ui.add(
                     egui::Slider::new(state.sphere_alpha_pct, 0.0..=100.0)
                         .text("Opacità cubo")
@@ -1964,6 +1980,13 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         }
                     }
                 });
+                ui.checkbox(
+                    &mut state.camera.fps_scope_enabled,
+                    "Riquadro cannocchiale 1ª persona (da arretrato)",
+                )
+                .on_hover_text(
+                    "Quando il cannone è arretrato in 1ª persona, mostra in basso a 1/4 da sinistra la vista ingrandita nel cannocchiale con bersagli e mirini.",
+                );
 
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -3357,7 +3380,7 @@ pub fn draw_game_scores_overlay(
     enemies_remaining: u32,
     match_end_enemies_remaining: u32,
     active_enemies: usize,
-) {
+) -> f32 {
     let eff_for = |slot: usize| -> f32 {
         let shots = player_shots_fired[slot];
         if shots > 0 {
@@ -3383,8 +3406,9 @@ pub fn draw_game_scores_overlay(
         None
     };
 
+    let mut top_panel_bottom = 14.0_f32;
     if show_top_panel {
-        egui::Area::new(egui::Id::new("game_scores_overlay"))
+        let resp = egui::Area::new(egui::Id::new("game_scores_overlay"))
         .anchor(egui::Align2::LEFT_TOP, egui::vec2(14.0, 14.0))
         .interactable(false)
         .show(ctx, |ui| {
@@ -3576,6 +3600,7 @@ pub fn draw_game_scores_overlay(
                     );
                 });
         });
+        top_panel_bottom = resp.response.rect.bottom() + 8.0;
     }
 
     // Fascia inferiore centrale (senza riquadri né sfondi):
@@ -3914,6 +3939,7 @@ pub fn draw_game_scores_overlay(
                     });
             });
     }
+    top_panel_bottom
 }
 
 //--------------------------------------
@@ -4950,6 +4976,7 @@ pub fn draw_fps_hud_overlay(
     fps_zoom: f32,
     fps_pullback: f32,
     crosshair_screen: Option<egui::Pos2>,
+    scope_hud: Option<(egui::Rect, glam::Mat4, f32)>,
     recoil_frac: f32,
     view_proj: glam::Mat4,
     cam_eye: glam::Vec3,
@@ -5459,6 +5486,188 @@ pub fn draw_fps_hud_overlay(
             col,
             egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(0, 0, 0, 120)),
         ));
+    }
+
+    // 6b) Riquadro rettangolare cannocchiale ottico 1ª persona (solo quando arretrato e abilitato)
+    if let Some((srect, scope_vp, scope_mag)) = scope_hud {
+        let sc = srect.center();
+        let sp = painter.with_clip_rect(srect);
+        let scope_accent = if is_char_blocked {
+            egui::Color32::from_rgb(255, 165, 35)
+        } else if is_centered {
+            egui::Color32::from_rgb(255, 75, 110)
+        } else if is_locked {
+            egui::Color32::from_rgb(95, 255, 140)
+        } else {
+            egui::Color32::from_rgb(95, 230, 255)
+        };
+        let scope_dim = egui::Color32::from_rgba_unmultiplied(
+            scope_accent.r(),
+            scope_accent.g(),
+            scope_accent.b(),
+            90,
+        );
+        let scope_shadow = egui::Color32::from_rgba_unmultiplied(0, 0, 0, 165);
+
+        // Reticolo ottico coassiale (stadia orizzontale/verticale + tacche mil-dot + anello centrale)
+        let c_gap = 7.0_f32;
+        let h_segs = [
+            (egui::pos2(srect.left() + 8.0, sc.y), egui::pos2(sc.x - c_gap, sc.y)),
+            (egui::pos2(sc.x + c_gap, sc.y), egui::pos2(srect.right() - 8.0, sc.y)),
+            (egui::pos2(sc.x, srect.top() + 8.0), egui::pos2(sc.x, sc.y - c_gap)),
+            (egui::pos2(sc.x, sc.y + c_gap), egui::pos2(sc.x, srect.bottom() - 8.0)),
+        ];
+        for (a, b) in h_segs {
+            sp.line_segment([a, b], egui::Stroke::new(2.0_f32, scope_shadow));
+            sp.line_segment([a, b], egui::Stroke::new(1.0_f32, scope_dim));
+        }
+        // Tacche graduate lungo gli assi
+        let tick_step = (srect.height() * 0.12).clamp(10.0, 22.0);
+        for k in 1..=3 {
+            let off = tick_step * k as f32;
+            let len = if k == 2 { 5.0 } else { 3.0 };
+            for sgn in [-1.0_f32, 1.0_f32] {
+                sp.line_segment(
+                    [
+                        egui::pos2(sc.x + sgn * off, sc.y - len),
+                        egui::pos2(sc.x + sgn * off, sc.y + len),
+                    ],
+                    egui::Stroke::new(1.0_f32, scope_dim),
+                );
+                sp.line_segment(
+                    [
+                        egui::pos2(sc.x - len, sc.y + sgn * off),
+                        egui::pos2(sc.x + len, sc.y + sgn * off),
+                    ],
+                    egui::Stroke::new(1.0_f32, scope_dim),
+                );
+            }
+        }
+        let c_ring_r = (srect.height() * 0.14).clamp(11.0, 22.0);
+        sp.circle_stroke(sc, c_ring_r, egui::Stroke::new(1.3_f32, scope_accent));
+        sp.circle_filled(sc, 2.0_f32, scope_accent);
+
+        // Marcatori bersagli proiettati nel campo del cannocchiale
+        let mut locked_dist_m: Option<f32> = None;
+        for (idx, enemy) in enemies.iter().enumerate() {
+            if !enemy.is_inside_dome() {
+                continue;
+            }
+            let clip = scope_vp * enemy.pos.extend(1.0);
+            if clip.w <= 0.1 {
+                continue;
+            }
+            let ndc = clip.truncate() / clip.w;
+            if ndc.x.abs() > 1.02 || ndc.y.abs() > 1.02 {
+                continue;
+            }
+            let px = srect.left() + (ndc.x * 0.5 + 0.5) * srect.width();
+            let py = srect.top() + (0.5 - ndc.y * 0.5) * srect.height();
+            let is_c = centered_idx == Some(idx);
+            let is_l = locked_idx == Some(idx);
+            if is_c || is_l {
+                locked_dist_m = Some((enemy.pos - cam_eye).length());
+            }
+            let (b_col, half, stroke_w) = if is_c {
+                (egui::Color32::from_rgb(255, 70, 115), 11.0_f32, 1.8_f32)
+            } else if is_l {
+                (egui::Color32::from_rgb(95, 255, 140), 10.0_f32, 1.5_f32)
+            } else {
+                (
+                    egui::Color32::from_rgba_unmultiplied(120, 225, 255, 145),
+                    6.5_f32,
+                    1.0_f32,
+                )
+            };
+            let leg = (half * 0.48).max(3.0);
+            let corners = [
+                (
+                    egui::pos2(px - half, py - half),
+                    egui::pos2(px - half + leg, py - half),
+                    egui::pos2(px - half, py - half + leg),
+                ),
+                (
+                    egui::pos2(px + half, py - half),
+                    egui::pos2(px + half - leg, py - half),
+                    egui::pos2(px + half, py - half + leg),
+                ),
+                (
+                    egui::pos2(px - half, py + half),
+                    egui::pos2(px - half + leg, py + half),
+                    egui::pos2(px - half, py + half - leg),
+                ),
+                (
+                    egui::pos2(px + half, py + half),
+                    egui::pos2(px + half - leg, py + half),
+                    egui::pos2(px + half, py + half - leg),
+                ),
+            ];
+            for (c, hx, vy) in corners {
+                sp.line_segment([c, hx], egui::Stroke::new(stroke_w, b_col));
+                sp.line_segment([c, vy], egui::Stroke::new(stroke_w, b_col));
+            }
+        }
+
+        // Intestazione ottica dentro il riquadro (ingrandimento + stato aggancio)
+        let header_bg = egui::Rect::from_min_max(
+            srect.min,
+            egui::pos2(srect.right(), srect.top() + 18.0),
+        );
+        sp.rect_filled(
+            header_bg,
+            0.0,
+            egui::Color32::from_rgba_unmultiplied(5, 12, 20, 165),
+        );
+        sp.text(
+            egui::pos2(srect.left() + 6.0, srect.top() + 9.0),
+            egui::Align2::LEFT_CENTER,
+            format!("CANNOCCHIALE {scope_mag:.1}×"),
+            egui::FontId::monospace(10.5),
+            egui::Color32::from_rgb(185, 240, 255),
+        );
+        let status_txt = if is_char_blocked {
+            "BLOCCO".to_string()
+        } else if let Some(dm) = locked_dist_m {
+            if is_centered {
+                format!("CENTRATO {dm:.0}m")
+            } else {
+                format!("LOCK {dm:.0}m")
+            }
+        } else {
+            "RICERCA".to_string()
+        };
+        sp.text(
+            egui::pos2(srect.right() - 6.0, srect.top() + 9.0),
+            egui::Align2::RIGHT_CENTER,
+            status_txt,
+            egui::FontId::monospace(10.5),
+            scope_accent,
+        );
+
+        // Cornice rettangolare esterna del cannocchiale + angoli rinforzati
+        painter.rect_stroke(
+            srect.expand(1.5),
+            2.0,
+            egui::Stroke::new(3.0_f32, scope_shadow),
+            egui::StrokeKind::Outside,
+        );
+        painter.rect_stroke(
+            srect,
+            2.0,
+            egui::Stroke::new(1.6_f32, scope_accent),
+            egui::StrokeKind::Outside,
+        );
+        let cl = 10.0_f32;
+        let outer_corners = [
+            (srect.left_top(), egui::vec2(cl, 0.0), egui::vec2(0.0, cl)),
+            (srect.right_top(), egui::vec2(-cl, 0.0), egui::vec2(0.0, cl)),
+            (srect.left_bottom(), egui::vec2(cl, 0.0), egui::vec2(0.0, -cl)),
+            (srect.right_bottom(), egui::vec2(-cl, 0.0), egui::vec2(0.0, -cl)),
+        ];
+        for (pt, dx, dy) in outer_corners {
+            painter.line_segment([pt, pt + dx], egui::Stroke::new(2.6_f32, scope_accent));
+            painter.line_segment([pt, pt + dy], egui::Stroke::new(2.6_f32, scope_accent));
+        }
     }
 
     // 7) Promemoria comandi discreto sul bordo inferiore (sotto i punteggi, senza sovrapposizioni)

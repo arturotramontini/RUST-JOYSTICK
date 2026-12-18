@@ -43,6 +43,7 @@ impl App {
         self.camera.first_person = false;
         self.camera.fps_cannon_slot = saved.fps_cannon_slot.min(1);
         self.camera.fps_pullback_enabled = saved.fps_pullback_enabled;
+        self.camera.fps_scope_enabled = saved.fps_scope_enabled;
         self.camera.saved_third_person_pitch = None;
         self.camera.set_first_person(saved.first_person, &self.player);
         self.camera.screen_offset = [
@@ -266,7 +267,9 @@ impl App {
         self.auto_yaw_enabled = saved.auto_yaw_enabled;
         self.auto_yaw_deg_per_sec = saved.auto_yaw_deg_per_sec.clamp(-180.0, 180.0);
         self.mouse_sens_pct = saved.mouse_sens_pct.clamp(10.0, 200.0);
+        self.stick_sens_pct = saved.stick_sens_pct.clamp(10.0, 200.0);
         self.game_cursor_mode = saved.game_cursor_mode;
+        self.mouse_lock_in_game = saved.mouse_lock_in_game;
         self.sphere_alpha_pct = saved.sphere_alpha_pct.clamp(0.0, 100.0);
         self.nose_alpha_pct = saved.nose_alpha_pct.clamp(10.0, 100.0);
         self.hud_alpha_pct = saved.hud_alpha_pct.clamp(10.0, 100.0);
@@ -525,6 +528,7 @@ impl App {
             first_person: self.camera.first_person,
             fps_cannon_slot: self.camera.fps_cannon_slot.min(1),
             fps_pullback_enabled: self.camera.fps_pullback_enabled,
+            fps_scope_enabled: self.camera.fps_scope_enabled,
             swap_sticks: self.swap_sticks,
             invert_cannon_y: self.invert_cannon_y,
             rotate_turret_with_world: self.rotate_turret_with_world,
@@ -630,7 +634,9 @@ impl App {
             auto_yaw_enabled: self.auto_yaw_enabled,
             auto_yaw_deg_per_sec: self.auto_yaw_deg_per_sec,
             mouse_sens_pct: self.mouse_sens_pct,
+            stick_sens_pct: self.stick_sens_pct,
             game_cursor_mode: self.game_cursor_mode,
+            mouse_lock_in_game: self.mouse_lock_in_game,
             sphere_alpha_pct: self.sphere_alpha_pct,
             nose_alpha_pct: self.nose_alpha_pct,
             hud_alpha_pct: self.hud_alpha_pct,

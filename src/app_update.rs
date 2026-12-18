@@ -297,6 +297,7 @@ impl App {
                 .rem_euclid(std::f32::consts::TAU);
         }
         let mouse_sens = self.mouse_sens_pct / 100.0;
+        let stick_sens = self.stick_sens_pct / 100.0;
 
         let kb_target_x = (self.input.right as i32 - self.input.left as i32) as f32;
         let kb_target_y = ((self.input.forward as i32 - self.input.backward as i32)
@@ -358,8 +359,14 @@ impl App {
 
         // Se il tasto sparo è rilasciato e giro il mondo, termina la sequenza multisparo e ricalcola i bersagli
         let stick_rotates_world = !pad_square;
+        let edge_x = if self.game_cursor_locked || self.game_cursor_inside {
+            self.input.mouse_edge_turn_x.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
         let world_turned = self.world_turned_event
             || (stick_rotates_world && (lx.abs() > 1e-4 || ly.abs() > 1e-4))
+            || (!self.camera.first_person && edge_x.abs() > 1e-4)
             || (self.input.sprint
                 && (self.input.kb_smooth_x.abs() > 1e-4 || self.input.kb_smooth_y.abs() > 1e-4));
         self.world_turned_event = false;
@@ -380,7 +387,7 @@ impl App {
         if !self.camera.first_person {
             if pad_square {
                 if lx.abs() > 1e-4 || ly.abs() > 1e-4 {
-                    let pan_speed = 0.85 * rot_mult;
+                    let pan_speed = 0.85 * rot_mult * stick_sens;
                     self.camera.screen_offset[0] =
                         (self.camera.screen_offset[0] + lx * pan_speed * dt).clamp(-0.85, 0.85);
                     self.camera.screen_offset[1] =
@@ -388,14 +395,20 @@ impl App {
                 }
             } else {
                 if lx.abs() > 1e-4 {
-                    self.rotate_world_yaw(lx * 2.4 * rot_mult * dt);
+                    self.rotate_world_yaw(lx * 2.4 * rot_mult * stick_sens * dt);
                     if self.rotate_turret_with_world {
                         world_turned_turret = true;
                     }
                 }
                 if ly.abs() > 1e-4 {
-                    self.camera.pitch -= ly * 1.6 * rot_mult * dt;
+                    self.camera.pitch -= ly * 1.6 * rot_mult * stick_sens * dt;
                     self.camera.clamp_pitch();
+                }
+            }
+            if !pad_square && edge_x.abs() > 1e-4 {
+                self.rotate_world_yaw(edge_x * 2.4 * rot_mult * dt);
+                if self.rotate_turret_with_world {
+                    world_turned_turret = true;
                 }
             }
             if self.input.sprint
@@ -434,7 +447,7 @@ impl App {
                 // Modalità First Person Shoot: cannone selezionato (G1 o G2) con DualSense, Mouse (movimento libero) e Tastiera
                 let aim_x = (rx + lx).clamp(-1.0, 1.0);
                 let aim_y = (ry + ly).clamp(-1.0, 1.0);
-                let kb_x = self.input.kb_smooth_x;
+                let kb_x = (self.input.kb_smooth_x + edge_x).clamp(-1.0, 1.0);
                 let kb_y = self.input.kb_smooth_y;
                 let stick_turned = aim_x.abs() > 0.0 || aim_y.abs() > 0.0;
                 let kb_turned = kb_x.abs() > 1e-4 || kb_y.abs() > 1e-4;
@@ -452,6 +465,8 @@ impl App {
                 let slot_ms_active = self.is_multishot_active(slot);
                 if !slot_ms_active && turret_turned {
                     let zoom_sens = 1.0 - 0.55 * self.camera.fps_zoom.clamp(0.0, 1.0);
+                    let scope_sens = self.camera.fps_scope_move_sens();
+                    let total_sens = zoom_sens * scope_sens;
                     let cannon_ay = if self.invert_cannon_y { -aim_y } else { aim_y };
                     let cannon_mdy = if self.invert_cannon_y {
                         -mouse_dy
@@ -468,10 +483,11 @@ impl App {
                     } else {
                         MIN_NOSE_PITCH_RAD
                     };
-                    let delta_yaw = (aim_x + kb_x) * 2.4 * rot_mult * zoom_sens * dt
-                        + mouse_dx * 0.003 * mouse_sens * zoom_sens;
-                    let delta_pitch = (-cannon_ay + kb_y) * 1.8 * rot_mult * zoom_sens * dt
-                        - cannon_mdy * 0.006 * mouse_sens * zoom_sens;
+                    let delta_yaw = (aim_x * stick_sens + kb_x) * 2.4 * rot_mult * total_sens * dt
+                        + mouse_dx * 0.003 * mouse_sens * total_sens;
+                    let delta_pitch =
+                        (-cannon_ay * stick_sens + kb_y) * 1.8 * rot_mult * total_sens * dt
+                            - cannon_mdy * 0.006 * mouse_sens * total_sens;
                     let next_yaw = self.player.cannon_yaw(slot) + delta_yaw;
                     let mut next_pitch = (self.player.cannon_pitch(slot) + delta_pitch)
                         .clamp(fps_min_pitch, fps_max_pitch);
@@ -545,8 +561,8 @@ impl App {
                 ControlDevice::Joystick1 => {
                     if !slot_ms_active && (rx.abs() > 0.0 || ry.abs() > 0.0) {
                         let cannon_ry = if self.invert_cannon_y { -ry } else { ry };
-                        next_yaw += rx * 2.4 * rot_mult * dt;
-                        next_pitch = (next_pitch - cannon_ry * 1.8 * rot_mult * dt)
+                        next_yaw += rx * 2.4 * rot_mult * stick_sens * dt;
+                        next_pitch = (next_pitch - cannon_ry * 1.8 * rot_mult * stick_sens * dt)
                             .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
                         manual_aim_active[slot] = true;
                         if ry.abs() > 0.0 {
@@ -872,11 +888,9 @@ impl App {
             let no_pyramid = is_no_pyramid_mode(self.player_scan_scale[slot]);
             let is_target_mode =
                 self.player_scan_scale[slot] == SCAN_SCALE_TARGET_MODE && !self.player_auto[slot];
-            let scan_scale = if no_pyramid {
-                0.0
-            } else {
-                self.player_scan_scale[slot].min(4) as f32
-            };
+            let scan_scale = self
+                .camera
+                .effective_scan_scale(slot, self.player_scan_scale[slot]);
             let totally_manual = no_pyramid && !self.player_auto[slot];
             self.sticky_release_cooldown[slot] = (self.sticky_release_cooldown[slot] - dt).max(0.0);
             if !is_target_mode {
@@ -1531,14 +1545,24 @@ impl App {
             {
                 let spawn_origin = self.effective_cannon_tip(slot);
                 let spawn_dir = self.player.cannon_dir(slot);
+                let (shot_speed, shot_length) =
+                    if self.camera.fps_is_pulled_back() && slot == fps_slot {
+                        // Da lontano in 1ª persona: laser quasi istantaneo (~0,12–0,14 s fino al centro cupola)
+                        (
+                            LASER_SPEED + self.camera.fps_pullback * 6.5,
+                            1.35 + self.camera.fps_pullback * 0.045,
+                        )
+                    } else {
+                        (LASER_SPEED, 1.35)
+                    };
                 // Il raggio laser esce sempre dritto lungo l'asse del cannone (non curva nel vuoto)
                 self.lasers.push(LaserShot {
                     owner: slot as u8,
                     target_id: None,
                     pos: spawn_origin,
                     dir: spawn_dir,
-                    speed: LASER_SPEED,
-                    length: 1.35,
+                    speed: shot_speed,
+                    length: shot_length,
                     ttl: 4.5,
                 });
                 // Mostra brevemente la mesh `cannone_rinculo` (canna arretrata + fiamma laser)
@@ -1594,8 +1618,10 @@ impl App {
         // Mantiene la camera FPS sempre agganciata 1:1 al cannone selezionato (anche dopo Sniffer/AI/Multisparo)
         self.camera.sync_from_fps_cannon(&self.player);
 
-        // Feedback DualSense LOCK: scatta quando il bersaglio agganciato dal cannone su Joystick1
-        // è centrato dal laser-mirino (cerchio rosso #FF0000FF, pronto per sparare)
+        // Feedback DualSense LOCK: invia un micro-impulso tattile continuo ogni ~150 ms
+        // finché un bersaglio è centrato sul raggio di tiro (cerchio rosso in x1..x4,
+        // oppure cerchio magenta 2× in modalità Nessuna / Target), così si percepisce
+        // al tatto che si può sparare anche senza guardare il mirino.
         let joy_slot = if self.camera.first_person && self.player_enabled[fps_slot] {
             Some(fps_slot)
         } else {
@@ -1604,17 +1630,44 @@ impl App {
             })
         };
         let cur_joy_centered = joy_slot.and_then(|s| {
-            let lid = self.locked_enemy_id[s]?;
-            let enemy = self.enemies.iter().find(|e| e.id == lid)?;
             let sight_start = self.effective_cannon_tip(s);
             let beam_dir = self.player.cannon_dir(s);
-            let to_e = enemy.pos - sight_start;
-            let proj = to_e.dot(beam_dir);
-            let perp = (to_e - beam_dir * proj).length();
-            (proj > 0.1 && perp <= enemy.radius).then_some(lid)
+            if is_no_pyramid_mode(self.player_scan_scale[s]) {
+                // Cerchio magenta 2× (Nessuna / Target): qualunque nemico in cupola entro il raggio efficace manuale
+                self.enemies
+                    .iter()
+                    .filter(|e| e.is_inside_dome())
+                    .filter_map(|e| {
+                        let to_e = e.pos - sight_start;
+                        let proj = to_e.dot(beam_dir);
+                        if proj <= 0.1 {
+                            return None;
+                        }
+                        let perp = (to_e - beam_dir * proj).length();
+                        (perp <= manual_effective_hit_radius(e.radius)).then_some((e.id, proj))
+                    })
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(id, _)| id)
+            } else {
+                // Cerchio rosso (x1..x4): bersaglio agganciato centrato dal laser-mirino
+                let lid = self.locked_enemy_id[s]?;
+                let enemy = self.enemies.iter().find(|e| e.id == lid && e.is_inside_dome())?;
+                let to_e = enemy.pos - sight_start;
+                let proj = to_e.dot(beam_dir);
+                let perp = (to_e - beam_dir * proj).length();
+                (proj > 0.1 && perp <= enemy.radius).then_some(lid)
+            }
         });
-        if cur_joy_centered.is_some() && cur_joy_centered != self.prev_joy_locked_id {
-            self.haptics.trigger_lock_acquired(&self.haptics_options);
+        if cur_joy_centered.is_some() {
+            const LOCK_PULSE_INTERVAL_SECS: f32 = 0.15;
+            if cur_joy_centered != self.prev_joy_locked_id || self.joy_lock_pulse_timer <= 0.0 {
+                self.haptics.trigger_lock_acquired(&self.haptics_options);
+                self.joy_lock_pulse_timer = LOCK_PULSE_INTERVAL_SECS;
+            } else {
+                self.joy_lock_pulse_timer = (self.joy_lock_pulse_timer - dt).max(0.0);
+            }
+        } else {
+            self.joy_lock_pulse_timer = 0.0;
         }
         self.prev_joy_locked_id = cur_joy_centered;
 

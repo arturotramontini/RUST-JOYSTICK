@@ -7,9 +7,13 @@ use serde::{Deserialize, Serialize};
 use crate::enemies::EnemyOptions;
 use crate::haptics::HapticsOptions;
 
+/// Ampiezza in pixel logici delle 4 bande trasparenti sui bordi della finestra di gioco.
+pub const MOUSE_EDGE_BAND_PX: f32 = 48.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum GameCursorMode {
     #[default]
+    #[serde(alias = "Hidden")]
     Default,
     CrosshairOs,
     CustomOs,
@@ -799,6 +803,8 @@ pub struct SavedState {
     pub fps_cannon_slot: u8,
     #[serde(default)]
     pub fps_pullback_enabled: bool,
+    #[serde(default = "default_true")]
+    pub fps_scope_enabled: bool,
     #[serde(default)]
     pub swap_sticks: bool,
     #[serde(default)]
@@ -1000,8 +1006,12 @@ pub struct SavedState {
     pub rot_speed_pct: f32,
     #[serde(default = "default_speed_pct")]
     pub mouse_sens_pct: f32,
+    #[serde(default = "default_speed_pct")]
+    pub stick_sens_pct: f32,
     #[serde(default)]
     pub game_cursor_mode: GameCursorMode,
+    #[serde(default = "default_true")]
+    pub mouse_lock_in_game: bool,
     #[serde(default = "default_sphere_alpha_pct")]
     pub sphere_alpha_pct: f32,
     #[serde(default = "default_sphere_alpha_pct")]
@@ -1064,6 +1074,7 @@ impl SavedState {
             first_person: false,
             fps_cannon_slot: 0,
             fps_pullback_enabled: false,
+            fps_scope_enabled: true,
             swap_sticks: false,
             invert_cannon_y: false,
             rotate_turret_with_world: false,
@@ -1164,7 +1175,9 @@ impl SavedState {
             move_speed_pct: 150.0,
             rot_speed_pct: 150.0,
             mouse_sens_pct: 100.0,
+            stick_sens_pct: 100.0,
             game_cursor_mode: GameCursorMode::Default,
+            mouse_lock_in_game: true,
             sphere_alpha_pct: 100.0,
             nose_alpha_pct: 100.0,
             hud_alpha_pct: 91.0,
@@ -1739,6 +1752,8 @@ pub struct InputState {
     pub last_mouse_pos: Option<(f64, f64)>,
     pub mouse_aim_dx: f32,
     pub mouse_aim_dy: f32,
+    /// Rotazione continua laterale (-1.0..=1.0) attivata quando il mouse è sulle bande laterali della finestra gioco.
+    pub mouse_edge_turn_x: f32,
     pub trackpad_aim_dx: f32,
     pub trackpad_aim_dy: f32,
     pub trackpad_pressure: f32,
@@ -2479,6 +2494,9 @@ pub struct CameraState {
     /// Se `true`, in 1ª persona la rotella mouse/pinch arretra la postazione fino a `FPS_MAX_PULLBACK_DIST`
     /// permettendo di sparare anche da fuori cupola; se `false`, resta fisso al centro astronave (zoom ottico classico).
     pub fps_pullback_enabled: bool,
+    /// Se `true`, quando il cannone è arretrato in 1ª persona mostra il riquadro rettangolare
+    /// del cannocchiale ottico in basso (a circa 1/4 della larghezza finestra dal bordo sinistro).
+    pub fps_scope_enabled: bool,
     /// Offset del centro scena in coordinate schermo NDC (`[x, y]` in `-0.85..=0.85`),
     /// regolabile col joystick tenendo premuto Quadrato + Stick SX.
     pub screen_offset: [f32; 2],
@@ -2510,6 +2528,7 @@ impl Default for CameraState {
             first_person: false,
             fps_cannon_slot: 0,
             fps_pullback_enabled: false,
+            fps_scope_enabled: true,
             screen_offset: default_camera_screen_offset(),
             fps_zoom: 0.0,
             fps_wheel_zoom: 0.0,
@@ -2568,6 +2587,65 @@ impl CameraState {
     /// True quando siamo in 1ª persona e arretrati rispetto al centro dell'astronave.
     pub fn fps_is_pulled_back(&self) -> bool {
         self.fps_pullback_enabled && self.first_person && self.fps_pullback > 0.05
+    }
+
+    /// True quando il riquadro cannocchiale ottico 1ª persona deve essere mostrato
+    /// (opzione attiva e cannone effettivamente arretrato).
+    pub fn fps_scope_visible(&self) -> bool {
+        self.fps_scope_enabled && self.fps_is_pulled_back()
+    }
+
+    /// Fattore di restringimento telescopico del cono di aggancio quando il cannone è arretrato
+    /// in 1ª persona: compensa `fps_pullback` mantenendo la sezione di intercettazione nella cupola
+    /// stretta e selettiva tra bersagli vicini (come mirando in un cannocchiale).
+    pub fn fps_scope_lock_scale_factor(&self, slot: usize) -> f32 {
+        if self.fps_is_pulled_back() && slot == self.fps_slot() {
+            const REF_DIST: f32 = 22.0;
+            (REF_DIST / (REF_DIST + self.fps_pullback)).clamp(0.08, 1.0)
+        } else {
+            1.0
+        }
+    }
+
+    /// Scala effettiva della piramide di aggancio per lo slot, inclusa la compensazione
+    /// telescopica quando il cannone in 1ª persona è arretrato.
+    pub fn effective_scan_scale(&self, slot: usize, raw_scan_scale: u8) -> f32 {
+        if is_no_pyramid_mode(raw_scan_scale) {
+            0.0
+        } else {
+            (raw_scan_scale.min(4) as f32) * self.fps_scope_lock_scale_factor(slot)
+        }
+    }
+
+    /// FOV verticale (in gradi) della telecamera cannocchiale da arretrati:
+    /// cresce l'ingrandimento con l'arretramento (~2.5× vicino alla cupola fino a ~9.5× a 4.5×R).
+    pub fn fps_scope_fov_deg(&self) -> f32 {
+        let mag = (1.8 + self.fps_pullback / 28.0).clamp(2.5, 9.5);
+        (60.0 / mag).clamp(6.0, 24.0)
+    }
+
+    /// Ingrandimento ottico nominale del cannocchiale rispetto al FOV base 60°.
+    pub fn fps_scope_magnification(&self) -> f32 {
+        60.0 / self.fps_scope_fov_deg().max(1.0)
+    }
+
+    /// Moltiplicatore di sensibilità movimenti quando il riquadro cannocchiale 1ª persona è attivo:
+    /// riduce la sensibilità di tutti i movimenti (stick, mouse, tastiera) proporzionalmente all'ingrandimento.
+    pub fn fps_scope_move_sens(&self) -> f32 {
+        if self.fps_scope_visible() {
+            (1.0 / self.fps_scope_magnification()).clamp(0.18, 0.42)
+        } else {
+            1.0
+        }
+    }
+
+    /// Posizione e base ortonormale `(eye, fwd, up)` del cannocchiale coassiale al cannone attivo.
+    pub fn fps_scope_eye_and_basis(&self, player: &PlayerState) -> (Vec3, Vec3, Vec3) {
+        let slot = self.fps_slot();
+        let eye = self.fps_cannon_tip(player);
+        let fwd = player.cannon_dir(slot).normalize_or_zero();
+        let (_, up) = cannon_aim_basis(fwd);
+        (eye, fwd, up)
     }
 
     /// Limiti angolari `(max_yaw_off, max_pitch_up, max_pitch_down)` del brandeggio parziale
@@ -2704,11 +2782,25 @@ impl CameraState {
         let fwd = Vec3::new(sy * cp, sp, -cy * cp).normalize();
         let local_up = Vec3::new(-sy * sp, cp, cy * sp).normalize();
         let base = self.fps_cannon_base(player);
+        // Mantiene la camera ancorata a una quota di riferimento (default_turret_scale = 3.6)
+        // con margine di sicurezza sopra la canna, così lo slider "Torretta e cannone" (1x..10x)
+        // regola effettivamente la dimensione visibile del cannone anche in 1ª persona.
+        let ref_scale = default_turret_scale();
         let (eye_up, eye_fwd) = if player.use_turret_mesh {
             let s = player.turret_mesh_scale();
-            (0.56 * s, 0.12 * player.nose_front_len())
+            let s_ref = TURRET_MESH_UNIT_SCALE * ref_scale;
+            let ref_front = CANNON_MUZZLE_Z * s_ref;
+            let fwd_factor = if pulled_back { 0.08 } else { 0.12 };
+            let eye_up = (0.335 * s + 0.11).max(0.56 * s_ref);
+            let eye_fwd = fwd_factor * player.nose_front_len().min(ref_front);
+            (eye_up, eye_fwd)
         } else {
-            (1.75 * player.nose_radius(), 0.10 * player.nose_front_len())
+            let ref_r = NOSE_RADIUS * ref_scale;
+            let ref_front = (PLAYER_RADIUS + NOSE_PROTRUSION) * ref_scale;
+            let fwd_factor = if pulled_back { 0.08 } else { 0.10 };
+            let eye_up = (player.nose_radius() + 0.09).max(1.75 * ref_r);
+            let eye_fwd = fwd_factor * player.nose_front_len().min(ref_front);
+            (eye_up, eye_fwd)
         };
         let eye = base + local_up * eye_up + fwd * eye_fwd;
         // Convergenza (boresight) dell'asse ottico FPS sulla linea di tiro reale del cannone

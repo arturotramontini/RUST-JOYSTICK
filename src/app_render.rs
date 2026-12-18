@@ -258,6 +258,95 @@ impl App {
         gpu.queue
             .write_buffer(&gpu.camera_buffer, 0, bytemuck::cast_slice(&[cam_uniform]));
 
+        // Riquadro cannocchiale 1ª persona (solo quando opzione attiva e cannone arretrato):
+        // rettangolare in basso, centrato a circa 1/4 larghezza finestra dal bordo sinistro.
+        let mut scope_viewport: Option<(u32, u32, u32, u32)> = None;
+        let mut scope_view_proj: Option<Mat4> = None;
+        if self.camera.fps_scope_visible()
+            && gpu.game_config.width >= 320
+            && gpu.game_config.height >= 240
+        {
+            let phys_w = gpu.game_config.width as f32;
+            let phys_h = gpu.game_config.height as f32;
+            let margin_x = (phys_w * 0.015).max(12.0);
+            let margin_bottom = (phys_h * 0.045).max(30.0);
+            let max_w_from_h = (phys_h * 0.32) * 1.6;
+            let vw = (phys_w * 0.25).min(max_w_from_h).clamp(160.0, phys_w * 0.42);
+            let vh = (vw / 1.6).clamp(100.0, phys_h * 0.36);
+            let center_x = phys_w * 0.25;
+            let vx = (center_x - vw * 0.5).clamp(margin_x, (phys_w - vw - margin_x).max(margin_x));
+            let vy = (phys_h - vh - margin_bottom).clamp(margin_x, (phys_h - vh).max(0.0));
+            let vxi = vx.round() as u32;
+            let vyi = vy.round() as u32;
+            let vwi = (vw.round() as u32).min(gpu.game_config.width.saturating_sub(vxi));
+            let vhi = (vh.round() as u32).min(gpu.game_config.height.saturating_sub(vyi));
+            if vwi >= 64 && vhi >= 40 {
+                let (scope_eye_local, scope_fwd_local, scope_up_local) =
+                    self.camera.fps_scope_eye_and_basis(&self.player);
+                let scope_eye_world = road_plane_rot * scope_eye_local;
+                let scope_target_world =
+                    road_plane_rot * (scope_eye_local + scope_fwd_local * 50.0);
+                let scope_up_world = road_plane_rot * scope_up_local;
+                let scope_view_world =
+                    Mat4::look_at_rh(scope_eye_world, scope_target_world, scope_up_world);
+                let scope_view = scope_view_world * Mat4::from_mat3(road_plane_rot);
+                let scope_aspect = vwi as f32 / vhi.max(1) as f32;
+                let scope_proj = Mat4::perspective_rh(
+                    self.camera.fps_scope_fov_deg().to_radians(),
+                    scope_aspect,
+                    0.15,
+                    far_plane,
+                );
+                let s_uni_vp = scope_proj * scope_view_world;
+                let s_vp = scope_proj * scope_view;
+                let scope_uni_uniform = CameraUniform {
+                    view_proj: s_uni_vp.to_cols_array_2d(),
+                    camera_pos: [
+                        scope_eye_world.x,
+                        scope_eye_world.y,
+                        scope_eye_world.z,
+                        if self.depth_lighting_fog { 1.0 } else { 0.0 },
+                    ],
+                    sky_params,
+                };
+                let scope_cam_uniform = CameraUniform {
+                    view_proj: s_vp.to_cols_array_2d(),
+                    camera_pos: [
+                        scope_eye_local.x,
+                        scope_eye_local.y,
+                        scope_eye_local.z,
+                        if self.depth_lighting_fog { 1.0 } else { 0.0 },
+                    ],
+                    sky_params,
+                };
+                gpu.queue.write_buffer(
+                    &gpu.scope_universe_camera_buffer,
+                    0,
+                    bytemuck::cast_slice(&[scope_uni_uniform]),
+                );
+                gpu.queue.write_buffer(
+                    &gpu.scope_camera_buffer,
+                    0,
+                    bytemuck::cast_slice(&[scope_cam_uniform]),
+                );
+                if !self.show_universe {
+                    // Sfondo opaco scuro nel riquadro cannocchiale anche con sfera universo disattiva
+                    let bg_inst = SphereInstance {
+                        pos_and_radius: [0.0, 0.0, 0.0, universe_radius],
+                        color: [0.0025, 0.006, 0.028, 1.0],
+                        yaw_and_pad: [0.0, 0.0, 0.0, 0.0],
+                    };
+                    gpu.queue.write_buffer(
+                        &gpu.universe_sphere_instance_buffer,
+                        0,
+                        bytemuck::cast_slice(&[bg_inst]),
+                    );
+                }
+                scope_viewport = Some((vxi, vyi, vwi, vhi));
+                scope_view_proj = Some(s_vp);
+            }
+        }
+
         if self.show_universe
             && (self.universe_gpu_dirty || (universe_radius - self.last_universe_radius).abs() > 0.05)
         {
@@ -757,11 +846,9 @@ impl App {
             } else {
                 (self.camera.effective_cannon_tip(&self.player, slot), self.player.cannon_dir(slot))
             };
-            let scan_scale = if is_no_pyramid_mode(self.player_scan_scale[slot]) {
-                0.0
-            } else {
-                self.player_scan_scale[slot].min(4) as f32
-            };
+            let scan_scale = self
+                .camera
+                .effective_scan_scale(slot, self.player_scan_scale[slot]);
             if scan_scale <= 0.0 {
                 continue;
             }
@@ -844,11 +931,9 @@ impl App {
                 (sight_start, beam_dir)
             };
             let s_col = sight_colors[slot];
-            let scan_scale = if is_no_pyramid_mode(self.player_scan_scale[slot]) {
-                0.0
-            } else {
-                self.player_scan_scale[slot].min(4) as f32
-            };
+            let scan_scale = self
+                .camera
+                .effective_scan_scale(slot, self.player_scan_scale[slot]);
             let slot_locked = locked_idx[slot];
             let dome_hit = ray_hit_dome(cone_origin, cone_dir);
             let beam_dome_hit = if multishot_active[slot] {
@@ -2439,7 +2524,9 @@ impl App {
                 auto_yaw_deg_per_sec: &mut self.auto_yaw_deg_per_sec,
                 auto_yaw_paused: &mut self.auto_yaw_paused,
                 mouse_sens_pct: &mut self.mouse_sens_pct,
+                stick_sens_pct: &mut self.stick_sens_pct,
                 game_cursor_mode: &mut self.game_cursor_mode,
+                mouse_lock_in_game: &mut self.mouse_lock_in_game,
                 sphere_alpha_pct: &mut self.sphere_alpha_pct,
                 hud_alpha_pct: &mut self.hud_alpha_pct,
                 hud_bg_pct: &mut self.hud_bg_pct,
@@ -2482,6 +2569,7 @@ impl App {
         let mut game_exit_action: Option<bool> = None;
         let mut game_cancel_exit = false;
         let mut cursor_in_game_area = false;
+        let mut edge_turn_x = 0.0_f32;
         let game_overlay = {
             let game_raw_input = gpu.game_egui_state.take_egui_input(&gpu.game_window);
             let game_full_output = gpu.game_egui_ctx.run(game_raw_input, |ctx| {
@@ -2525,7 +2613,7 @@ impl App {
                 };
                 let char_fire_blocked_kinds =
                     char_fire_blocked_full.map(|o| o.map(|(kind, _, _)| kind));
-                if self.show_game_scores || self.show_game_bottom_hud {
+                let scores_bottom_y = if self.show_game_scores || self.show_game_bottom_hud {
                     draw_game_scores_overlay(
                         ctx,
                         self.show_game_scores,
@@ -2552,7 +2640,34 @@ impl App {
                         enemies_remaining,
                         self.match_end_enemies_remaining,
                         self.enemies.iter().filter(|e| e.is_inside_dome()).count(),
-                    );
+                    )
+                } else {
+                    14.0
+                };
+                if self.game_cursor_locked {
+                    egui::Area::new(egui::Id::new("mouse_lock_badge_overlay"))
+                        .anchor(egui::Align2::LEFT_TOP, egui::vec2(14.0, scores_bottom_y))
+                        .interactable(false)
+                        .show(ctx, |ui| {
+                            egui::Frame::NONE
+                                .fill(egui::Color32::from_rgba_unmultiplied(10, 22, 34, 210))
+                                .stroke(egui::Stroke::new(
+                                    1.2_f32,
+                                    egui::Color32::from_rgba_unmultiplied(85, 220, 255, 195),
+                                ))
+                                .corner_radius(6.0)
+                                .inner_margin(egui::Margin::symmetric(10, 5))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        egui::RichText::new(
+                                            "🔒 Mouse confinato  ·  N Opzioni  ·  ESC sblocca",
+                                        )
+                                        .strong()
+                                        .size(12.5)
+                                        .color(egui::Color32::from_rgb(155, 240, 255)),
+                                    );
+                                });
+                        });
                 }
                 if draw_game_clock_overlay(
                     ctx,
@@ -2589,6 +2704,24 @@ impl App {
                     } else {
                         None
                     };
+                    let scope_hud = scope_viewport.zip(scope_view_proj).map(
+                        |((vxi, vyi, vwi, vhi), s_vp)| {
+                            let sr = ctx.screen_rect();
+                            let phys_w = gpu.game_config.width.max(1) as f32;
+                            let phys_h = gpu.game_config.height.max(1) as f32;
+                            let rect = egui::Rect::from_min_size(
+                                egui::pos2(
+                                    sr.left() + (vxi as f32 / phys_w) * sr.width(),
+                                    sr.top() + (vyi as f32 / phys_h) * sr.height(),
+                                ),
+                                egui::vec2(
+                                    (vwi as f32 / phys_w) * sr.width(),
+                                    (vhi as f32 / phys_h) * sr.height(),
+                                ),
+                            );
+                            (rect, s_vp, self.camera.fps_scope_magnification())
+                        },
+                    );
                     draw_fps_hud_overlay(
                         ctx,
                         fps_slot,
@@ -2597,6 +2730,7 @@ impl App {
                         self.camera.fps_zoom,
                         self.camera.fps_pullback,
                         fps_crosshair_screen,
+                        scope_hud,
                         recoil_frac,
                         view_proj,
                         fps_eye,
@@ -2773,14 +2907,252 @@ impl App {
                 let over_ui = ctx.is_pointer_over_area() || ctx.wants_pointer_input();
                 cursor_in_game_area =
                     self.game_cursor_inside && !modal_open && !over_ui;
-                if cursor_in_game_area {
+                let edge_cursor_pos = if !modal_open && !self.paused {
+                    if self.game_cursor_locked {
+                        self.locked_cursor_logical
+                    } else if cursor_in_game_area {
+                        ctx.pointer_latest_pos()
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                if let Some(pos) = edge_cursor_pos {
+                    {
+                        let sr = ctx.screen_rect();
+                        let band = crate::state::MOUSE_EDGE_BAND_PX
+                            .min(sr.width() * 0.16)
+                            .min(sr.height() * 0.16)
+                            .max(24.0);
+                        let left_t = ((sr.left() + band - pos.x) / band).clamp(0.0, 1.0);
+                        let right_t = ((pos.x - (sr.right() - band)) / band).clamp(0.0, 1.0);
+                        let top_t = ((sr.top() + band - pos.y) / band).clamp(0.0, 1.0);
+                        let bottom_t = ((pos.y - (sr.bottom() - band)) / band).clamp(0.0, 1.0);
+
+                        if left_t > 0.0 {
+                            edge_turn_x = -(0.35 + 0.65 * left_t);
+                        } else if right_t > 0.0 {
+                            edge_turn_x = 0.35 + 0.65 * right_t;
+                        }
+
+                        if left_t > 0.0 || right_t > 0.0 || top_t > 0.0 || bottom_t > 0.0 {
+                            let painter = ctx.layer_painter(egui::LayerId::new(
+                                egui::Order::Foreground,
+                                egui::Id::new("game_mouse_edge_bands"),
+                            ));
+                            // Lampeggio netto (~3 Hz) basato sul clock reale (indipendente dallo scintillio stelle)
+                            let t_sec = self.app_start_instant.elapsed().as_secs_f32();
+                            let blink = if (t_sec * 3.0).fract() < 0.55 {
+                                1.0_f32
+                            } else {
+                                0.10_f32
+                            };
+                            if left_t > 0.0 {
+                                let alpha = ((52.0 + 88.0 * left_t) * blink) as u8;
+                                let rect = egui::Rect::from_min_max(
+                                    sr.left_top(),
+                                    egui::pos2(sr.left() + band, sr.bottom()),
+                                );
+                                painter.rect_filled(
+                                    rect,
+                                    0.0,
+                                    egui::Color32::from_rgba_unmultiplied(70, 215, 255, alpha),
+                                );
+                                painter.line_segment(
+                                    [
+                                        egui::pos2(sr.left() + band, sr.top()),
+                                        egui::pos2(sr.left() + band, sr.bottom()),
+                                    ],
+                                    egui::Stroke::new(
+                                        2.0_f32,
+                                        egui::Color32::from_rgba_unmultiplied(
+                                            130,
+                                            240,
+                                            255,
+                                            ((alpha as f32 + 95.0 * blink).min(245.0)) as u8,
+                                        ),
+                                    ),
+                                );
+                                let cy = pos.y.clamp(sr.top() + 24.0, sr.bottom() - 24.0);
+                                let cx = sr.left() + band * 0.5;
+                                painter.text(
+                                    egui::pos2(cx, cy),
+                                    egui::Align2::CENTER_CENTER,
+                                    "◀",
+                                    egui::FontId::proportional(22.0),
+                                    egui::Color32::from_rgba_unmultiplied(
+                                        225,
+                                        252,
+                                        255,
+                                        (80.0 + 175.0 * blink) as u8,
+                                    ),
+                                );
+                            }
+                            if right_t > 0.0 {
+                                let alpha = ((52.0 + 88.0 * right_t) * blink) as u8;
+                                let rect = egui::Rect::from_min_max(
+                                    egui::pos2(sr.right() - band, sr.top()),
+                                    sr.right_bottom(),
+                                );
+                                painter.rect_filled(
+                                    rect,
+                                    0.0,
+                                    egui::Color32::from_rgba_unmultiplied(70, 215, 255, alpha),
+                                );
+                                painter.line_segment(
+                                    [
+                                        egui::pos2(sr.right() - band, sr.top()),
+                                        egui::pos2(sr.right() - band, sr.bottom()),
+                                    ],
+                                    egui::Stroke::new(
+                                        2.0_f32,
+                                        egui::Color32::from_rgba_unmultiplied(
+                                            130,
+                                            240,
+                                            255,
+                                            ((alpha as f32 + 95.0 * blink).min(245.0)) as u8,
+                                        ),
+                                    ),
+                                );
+                                let cy = pos.y.clamp(sr.top() + 24.0, sr.bottom() - 24.0);
+                                let cx = sr.right() - band * 0.5;
+                                painter.text(
+                                    egui::pos2(cx, cy),
+                                    egui::Align2::CENTER_CENTER,
+                                    "▶",
+                                    egui::FontId::proportional(22.0),
+                                    egui::Color32::from_rgba_unmultiplied(
+                                        225,
+                                        252,
+                                        255,
+                                        (80.0 + 175.0 * blink) as u8,
+                                    ),
+                                );
+                            }
+                            if top_t > 0.0 {
+                                let alpha = ((46.0 + 82.0 * top_t) * blink) as u8;
+                                let rect = egui::Rect::from_min_max(
+                                    sr.left_top(),
+                                    egui::pos2(sr.right(), sr.top() + band),
+                                );
+                                painter.rect_filled(
+                                    rect,
+                                    0.0,
+                                    egui::Color32::from_rgba_unmultiplied(255, 200, 90, alpha),
+                                );
+                                painter.line_segment(
+                                    [
+                                        egui::pos2(sr.left(), sr.top() + band),
+                                        egui::pos2(sr.right(), sr.top() + band),
+                                    ],
+                                    egui::Stroke::new(
+                                        1.8_f32,
+                                        egui::Color32::from_rgba_unmultiplied(
+                                            255,
+                                            225,
+                                            135,
+                                            ((alpha as f32 + 90.0 * blink).min(235.0)) as u8,
+                                        ),
+                                    ),
+                                );
+                            }
+                            if bottom_t > 0.0 {
+                                let alpha = ((46.0 + 82.0 * bottom_t) * blink) as u8;
+                                let rect = egui::Rect::from_min_max(
+                                    egui::pos2(sr.left(), sr.bottom() - band),
+                                    sr.right_bottom(),
+                                );
+                                painter.rect_filled(
+                                    rect,
+                                    0.0,
+                                    egui::Color32::from_rgba_unmultiplied(255, 200, 90, alpha),
+                                );
+                                painter.line_segment(
+                                    [
+                                        egui::pos2(sr.left(), sr.bottom() - band),
+                                        egui::pos2(sr.right(), sr.bottom() - band),
+                                    ],
+                                    egui::Stroke::new(
+                                        1.8_f32,
+                                        egui::Color32::from_rgba_unmultiplied(
+                                            255,
+                                            225,
+                                            135,
+                                            ((alpha as f32 + 90.0 * blink).min(235.0)) as u8,
+                                        ),
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                }
+                if cursor_in_game_area || self.game_cursor_locked {
                     match self.game_cursor_mode {
-                        GameCursorMode::Default | GameCursorMode::CustomOs => {}
+                        GameCursorMode::Default | GameCursorMode::CustomOs => {
+                            if self.game_cursor_locked {
+                                if let Some(pos) = self.locked_cursor_logical {
+                                    // Durante il confinamento (CursorGrabMode::Locked) il cursore OS è congelato:
+                                    // disegna una freccetta nitida nella posizione virtuale così si vede sempre dov'è rispetto alle bande.
+                                    let painter = ctx.layer_painter(egui::LayerId::new(
+                                        egui::Order::Foreground,
+                                        egui::Id::new("locked_virtual_cursor_arrow"),
+                                    ));
+                                    // Freccetta composta da due poligoni convessi (punta + coda) nitidi e senza artefatti
+                                    let fill =
+                                        egui::Color32::from_rgba_unmultiplied(245, 250, 255, 235);
+                                    let border = egui::Stroke::new(
+                                        1.4_f32,
+                                        egui::Color32::from_rgba_unmultiplied(12, 16, 24, 230),
+                                    );
+                                    let head = vec![
+                                        pos,
+                                        pos + egui::vec2(0.0, 15.5),
+                                        pos + egui::vec2(11.5, 11.0),
+                                    ];
+                                    let tail = vec![
+                                        pos + egui::vec2(3.6, 11.2),
+                                        pos + egui::vec2(6.4, 10.2),
+                                        pos + egui::vec2(9.6, 16.5),
+                                        pos + egui::vec2(7.0, 17.8),
+                                    ];
+                                    painter.add(egui::Shape::convex_polygon(tail, fill, border));
+                                    painter.add(egui::Shape::convex_polygon(head, fill, border));
+                                }
+                            }
+                        }
                         GameCursorMode::CrosshairOs => {
-                            ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
+                            if self.game_cursor_locked {
+                                if let Some(pos) = self.locked_cursor_logical {
+                                    let painter = ctx.layer_painter(egui::LayerId::new(
+                                        egui::Order::Foreground,
+                                        egui::Id::new("locked_virtual_cursor_cross"),
+                                    ));
+                                    let bg = egui::Stroke::new(
+                                        3.0_f32,
+                                        egui::Color32::from_rgba_unmultiplied(10, 14, 22, 200),
+                                    );
+                                    let fg = egui::Stroke::new(1.5_f32, egui::Color32::WHITE);
+                                    let arm = 9.0_f32;
+                                    for (a, b) in [
+                                        (pos + egui::vec2(-arm, 0.0), pos + egui::vec2(arm, 0.0)),
+                                        (pos + egui::vec2(0.0, -arm), pos + egui::vec2(0.0, arm)),
+                                    ] {
+                                        painter.line_segment([a, b], bg);
+                                        painter.line_segment([a, b], fg);
+                                    }
+                                }
+                            } else {
+                                ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
+                            }
                         }
                         GameCursorMode::InGame => {
-                            if let Some(pos) = ctx.pointer_latest_pos() {
+                            let reticle_pos = if self.game_cursor_locked {
+                                self.locked_cursor_logical
+                            } else {
+                                ctx.pointer_latest_pos()
+                            };
+                            if let Some(pos) = reticle_pos {
                                 let firing = self.input.mouse_left_down;
                                 let aiming = self.input.mouse_right_down;
                                 let color = if firing {
@@ -2823,8 +3195,9 @@ impl App {
             });
             gpu.game_egui_state
                 .handle_platform_output(&gpu.game_window, game_full_output.platform_output);
-            let want_hidden =
-                cursor_in_game_area && self.game_cursor_mode == GameCursorMode::InGame;
+            self.input.mouse_edge_turn_x = edge_turn_x;
+            let want_hidden = self.game_cursor_locked
+                || (cursor_in_game_area && self.game_cursor_mode == GameCursorMode::InGame);
             if want_hidden != self.game_cursor_hidden {
                 gpu.game_window.set_cursor_visible(!want_hidden);
                 self.game_cursor_hidden = want_hidden;
@@ -2883,7 +3256,369 @@ impl App {
             );
         }
 
-        // Pass 1: Scena 3D pulita sulla finestra Gioco 3D
+        // Helper condiviso per disegnare la scena 3D sia nel pass principale sia nel cannocchiale PiP
+        let draw_3d_scene = |pass: &mut wgpu::RenderPass<'_>, is_scope: bool| {
+            let (cam_bg, uni_bg) = if is_scope {
+                (&gpu.scope_camera_bind_group, &gpu.scope_universe_camera_bind_group)
+            } else {
+                (&gpu.camera_bind_group, &gpu.universe_camera_bind_group)
+            };
+            pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
+
+            // -1. Sfera universo esterna (nera, vista dall'interno) + stelle puntiformi ancorate al Nord del piano
+            if self.show_universe || is_scope {
+                pass.set_pipeline(&gpu.universe_sphere_pipeline);
+                pass.set_bind_group(0, uni_bg, &[]);
+                pass.set_vertex_buffer(0, gpu.universe_sphere_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.universe_sphere_instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.universe_sphere_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint16,
+                );
+                pass.draw_indexed(0..gpu.universe_sphere_index_count, 0, 0..1);
+            }
+            if self.show_universe {
+                let deepsky_count = self.universe_deepsky.len().min(MAX_UNIVERSE_DEEPSKY) as u32;
+                if deepsky_count > 0 {
+                    pass.set_pipeline(&gpu.universe_deepsky_pipeline);
+                    pass.set_bind_group(0, uni_bg, &[]);
+                    pass.set_vertex_buffer(0, gpu.universe_star_vertex_buffer.slice(..));
+                    pass.set_vertex_buffer(1, gpu.universe_deepsky_instance_buffer.slice(..));
+                    pass.set_index_buffer(
+                        gpu.universe_star_index_buffer.slice(..),
+                        wgpu::IndexFormat::Uint16,
+                    );
+                    pass.draw_indexed(0..6, 0, 0..deepsky_count);
+                }
+
+                let star_count = self.universe_stars.len().min(MAX_UNIVERSE_STARS) as u32;
+                if star_count > 0 {
+                    pass.set_pipeline(&gpu.universe_star_pipeline);
+                    pass.set_bind_group(0, uni_bg, &[]);
+                    pass.set_vertex_buffer(0, gpu.universe_star_vertex_buffer.slice(..));
+                    pass.set_vertex_buffer(1, gpu.universe_star_instance_buffer.slice(..));
+                    pass.set_index_buffer(
+                        gpu.universe_star_index_buffer.slice(..),
+                        wgpu::IndexFormat::Uint16,
+                    );
+                    pass.draw_indexed(0..6, 0, 0..star_count);
+                }
+            }
+
+            // 0. Piano terreno texturizzato 128×128 (0: nessuno, 1: erba, 2: sabbia, 3: terriccio, 4: vetro)
+            if self.ground_terrain >= 1 && self.ground_terrain <= 4 {
+                let bg = &gpu.ground_bind_groups[(self.ground_terrain - 1) as usize];
+                if self.ground_terrain == 4 {
+                    pass.set_pipeline(&gpu.ground_glass_pipeline);
+                } else {
+                    pass.set_pipeline(&gpu.ground_pipeline);
+                }
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_bind_group(1, bg, &[]);
+                pass.set_vertex_buffer(0, gpu.ground_vertex_buffer.slice(..));
+                pass.draw(0..6, 0..1);
+            }
+
+            // 0b. Linee guida alzo e arco cupola esterna (#808000F0, priorità minima nel disegno)
+            if !aim_guide_verts.is_empty() {
+                pass.set_pipeline(&gpu.bg_line_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_vertex_buffer(0, gpu.aim_guide_vertex_buffer.slice(..));
+                pass.draw(0..aim_guide_verts.len() as u32, 0..1);
+            }
+
+            // 0c. Linee gestione avversari (es. avversario -> torretta #80808080)
+            if !enemy_line_verts.is_empty() {
+                pass.set_pipeline(&gpu.bg_line_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_vertex_buffer(0, gpu.enemy_line_vertex_buffer.slice(..));
+                pass.draw(0..enemy_line_verts.len() as u32, 0..1);
+            }
+
+            // 1. Griglia 3D (tondo irregolare con bordi sfumati coerente coi terreni)
+            if self.show_grid {
+                pass.set_pipeline(&gpu.grid_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_vertex_buffer(0, gpu.grid_vertex_buffer.slice(..));
+                pass.draw(0..gpu.grid_vertex_count, 0..1);
+            }
+
+            // 2. Freccia direzionale e bussola 3D
+            if !arrow_verts.is_empty() {
+                pass.set_pipeline(&gpu.line_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_vertex_buffer(0, gpu.arrow_vertex_buffer.slice(..));
+                pass.draw(0..arrow_verts.len() as u32, 0..1);
+            }
+
+            // 3. Naso (parallelepipedo + piramide) e raggi laser
+            if !cyl_instances.is_empty() {
+                pass.set_pipeline(&gpu.cylinder_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.cylinder_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.cylinder_instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.cylinder_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint16,
+                );
+                if open_cyl_count > 0 {
+                    pass.draw_indexed(
+                        0..gpu.cylinder_open_index_count,
+                        0,
+                        0..open_cyl_count as u32,
+                    );
+                }
+                if cyl_instances.len() > open_cyl_count {
+                    pass.draw_indexed(
+                        0..gpu.cylinder_index_count,
+                        0,
+                        open_cyl_count as u32..cyl_instances.len() as u32,
+                    );
+                }
+            }
+
+            // 3b. Torretta e cannoni 3D texturizzati (nascosti nel cannocchiale coassiale)
+            if !is_scope {
+                if !turret_mesh_instances.is_empty() {
+                    let m = gpu.active_turret_mesh(draw_turret_mh);
+                    pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                    pass.set_bind_group(0, cam_bg, &[]);
+                    pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                    pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                    pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                    pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..m.index_count, 0, 0..turret_mesh_instances.len() as u32);
+                }
+                if !cannon_mesh_instances.is_empty() {
+                    let m = gpu.active_cannon_mesh(draw_turret_mh);
+                    pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                    pass.set_bind_group(0, cam_bg, &[]);
+                    pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                    pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                    pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                    pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..m.index_count, 0, 0..cannon_mesh_instances.len() as u32);
+                }
+                if !cannon_recoil_mesh_instances.is_empty() {
+                    let m = gpu.active_cannon_recoil_mesh(draw_turret_mh);
+                    pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                    pass.set_bind_group(0, cam_bg, &[]);
+                    pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                    pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                    pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                    pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(
+                        0..m.index_count,
+                        0,
+                        0..cannon_recoil_mesh_instances.len() as u32,
+                    );
+                }
+            }
+
+            // 4. Scafo cubo (con alpha blending) e marker origine
+            pass.set_pipeline(&gpu.sphere_pipeline);
+            pass.set_bind_group(0, cam_bg, &[]);
+            pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
+            pass.set_vertex_buffer(0, gpu.sphere_vertex_buffer.slice(..));
+            pass.set_vertex_buffer(1, gpu.sphere_instance_buffer.slice(..));
+            pass.set_index_buffer(gpu.sphere_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw_indexed(0..gpu.sphere_index_count, 0, 0..instances.len() as u32);
+
+            // 5. Contorni spigoli + crocetta verde sulla cupola + cerchi lock 3D
+            if !outline_verts.is_empty() {
+                pass.set_pipeline(&gpu.line_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_vertex_buffer(0, gpu.outline_vertex_buffer.slice(..));
+                pass.draw(0..outline_verts.len() as u32, 0..1);
+            }
+
+            // 6. Cupola di protezione interna (opzionale, rosa chiarissimo trasparente) + cupola esterna
+            if self.show_barrier_dome {
+                if barrier_wire_draw_count > 0 {
+                    pass.set_pipeline(&gpu.line_pipeline);
+                    pass.set_bind_group(0, cam_bg, &[]);
+                    pass.set_vertex_buffer(0, gpu.barrier_wire_vertex_buffer.slice(..));
+                    pass.draw(0..barrier_wire_draw_count, 0..1);
+                }
+
+                pass.set_pipeline(&gpu.barrier_dome_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_vertex_buffer(0, gpu.barrier_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.barrier_instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.barrier_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint16,
+                );
+                pass.draw_indexed(0..gpu.barrier_index_count, 0, 0..1);
+            }
+
+            if self.show_outer_dome && dome_wire_draw_count > 0 {
+                pass.set_pipeline(&gpu.line_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_vertex_buffer(0, gpu.dome_wire_vertex_buffer.slice(..));
+                pass.draw(0..dome_wire_draw_count, 0..1);
+            }
+
+            if self.show_outer_dome || self.outer_dome_flicker_timer > 0.0 {
+                pass.set_pipeline(&gpu.dome_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_vertex_buffer(0, gpu.dome_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.dome_instance_buffer.slice(..));
+                pass.set_index_buffer(gpu.dome_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                pass.draw_indexed(0..gpu.dome_index_count, 0, 0..1);
+            }
+
+            if !hex_fill_verts.is_empty() {
+                pass.set_pipeline(&gpu.hex_fill_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_vertex_buffer(0, gpu.hex_fill_vertex_buffer.slice(..));
+                pass.draw(0..hex_fill_verts.len() as u32, 0..1);
+            }
+
+            // 7. Puntini/sfere (scintille, impatti cupola) + nemici Sonda, Caccia, Corazzato, asteroidi e personaggi
+            if !dot_instances.is_empty() {
+                pass.set_pipeline(&gpu.sphere_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.dot_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.dot_instance_buffer.slice(..));
+                pass.set_index_buffer(gpu.dot_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                pass.draw_indexed(0..gpu.dot_index_count, 0, 0..dot_instances.len() as u32);
+            }
+            if !scout_mesh_instances.is_empty() {
+                let m = gpu.active_scout_mesh(draw_scout_mh);
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..scout_mesh_instances.len() as u32);
+            }
+            if !asteroide1_mesh_instances.is_empty() {
+                let m = &gpu.asteroide1_mesh;
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..asteroide1_mesh_instances.len() as u32);
+            }
+            if !asteroide2_mesh_instances.is_empty() {
+                let m = &gpu.asteroide2_mesh;
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..asteroide2_mesh_instances.len() as u32);
+            }
+            for (mesh, instances) in [
+                (&gpu.pachul_mesh, &pachul_mesh_instances),
+                (&gpu.daryl_mesh, &daryl_mesh_instances),
+                (&gpu.daryl_left_leg_mesh, &daryl_left_leg_mesh_instances),
+                (&gpu.daryl_right_leg_mesh, &daryl_right_leg_mesh_instances),
+                (&gpu.galatto_mesh, &galatto_mesh_instances),
+                (&gpu.galatto_left_arm_mesh, &galatto_left_arm_mesh_instances),
+            ] {
+                if !instances.is_empty() {
+                    pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                    pass.set_bind_group(0, cam_bg, &[]);
+                    pass.set_bind_group(1, &mesh.texture_bind_group, &[]);
+                    pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                    pass.set_vertex_buffer(1, mesh.instance_buffer.slice(..));
+                    pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..mesh.index_count, 0, 0..instances.len() as u32);
+                }
+            }
+            if !striker_mesh_instances.is_empty() {
+                let m = gpu.active_striker_mesh(draw_striker_mh);
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..striker_mesh_instances.len() as u32);
+            }
+            if !heavy_mesh_instances.is_empty() {
+                let m = gpu.active_heavy_mesh(draw_heavy_mh);
+                pass.set_pipeline(&gpu.textured_mesh_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_bind_group(1, &m.texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
+                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.index_count, 0, 0..heavy_mesh_instances.len() as u32);
+            }
+            if !enemy_frustum_instances.is_empty() {
+                pass.set_pipeline(&gpu.sphere_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.enemy_frustum_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.enemy_frustum_instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.enemy_frustum_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint16,
+                );
+                pass.draw_indexed(
+                    0..gpu.enemy_frustum_index_count,
+                    0,
+                    0..enemy_frustum_instances.len() as u32,
+                );
+            }
+            if !enemy_octa_instances.is_empty() {
+                pass.set_pipeline(&gpu.sphere_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.enemy_octa_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.enemy_octa_instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.enemy_octa_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint16,
+                );
+                pass.draw_indexed(
+                    0..gpu.enemy_octa_index_count,
+                    0,
+                    0..enemy_octa_instances.len() as u32,
+                );
+            }
+            if !enemy_cube_instances.is_empty() {
+                pass.set_pipeline(&gpu.sphere_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
+                pass.set_vertex_buffer(0, gpu.enemy_cube_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, gpu.enemy_cube_instance_buffer.slice(..));
+                pass.set_index_buffer(
+                    gpu.enemy_cube_index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint16,
+                );
+                pass.draw_indexed(
+                    0..gpu.enemy_cube_index_count,
+                    0,
+                    0..enemy_cube_instances.len() as u32,
+                );
+            }
+
+            // 8. Scie chimiche tossiche (nubi morbide + ragnatele/spore) dei Corazzati
+            if !toxic_fill_verts.is_empty() {
+                pass.set_pipeline(&gpu.hex_fill_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_vertex_buffer(0, gpu.toxic_fill_vertex_buffer.slice(..));
+                pass.draw(0..toxic_fill_verts.len() as u32, 0..1);
+            }
+            if !toxic_line_verts.is_empty() {
+                pass.set_pipeline(&gpu.bg_line_pipeline);
+                pass.set_bind_group(0, cam_bg, &[]);
+                pass.set_vertex_buffer(0, gpu.toxic_line_vertex_buffer.slice(..));
+                pass.draw(0..toxic_line_verts.len() as u32, 0..1);
+            }
+        };
+
+        // Pass 1: Scena 3D principale con MSAA 4x
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main_pass"),
@@ -2912,356 +3647,35 @@ impl App {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
+            draw_3d_scene(&mut pass, false);
+        }
 
-            // -1. Sfera universo esterna (nera, vista dall'interno) + stelle puntiformi ancorate al Nord del piano
-            if self.show_universe {
-                pass.set_pipeline(&gpu.universe_sphere_pipeline);
-                pass.set_bind_group(0, &gpu.universe_camera_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.universe_sphere_vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, gpu.universe_sphere_instance_buffer.slice(..));
-                pass.set_index_buffer(
-                    gpu.universe_sphere_index_buffer.slice(..),
-                    wgpu::IndexFormat::Uint16,
-                );
-                pass.draw_indexed(0..gpu.universe_sphere_index_count, 0, 0..1);
-
-                let deepsky_count = self.universe_deepsky.len().min(MAX_UNIVERSE_DEEPSKY) as u32;
-                if deepsky_count > 0 {
-                    pass.set_pipeline(&gpu.universe_deepsky_pipeline);
-                    pass.set_bind_group(0, &gpu.universe_camera_bind_group, &[]);
-                    pass.set_vertex_buffer(0, gpu.universe_star_vertex_buffer.slice(..));
-                    pass.set_vertex_buffer(1, gpu.universe_deepsky_instance_buffer.slice(..));
-                    pass.set_index_buffer(
-                        gpu.universe_star_index_buffer.slice(..),
-                        wgpu::IndexFormat::Uint16,
-                    );
-                    pass.draw_indexed(0..6, 0, 0..deepsky_count);
-                }
-
-                let star_count = self.universe_stars.len().min(MAX_UNIVERSE_STARS) as u32;
-                if star_count > 0 {
-                    pass.set_pipeline(&gpu.universe_star_pipeline);
-                    pass.set_bind_group(0, &gpu.universe_camera_bind_group, &[]);
-                    pass.set_vertex_buffer(0, gpu.universe_star_vertex_buffer.slice(..));
-                    pass.set_vertex_buffer(1, gpu.universe_star_instance_buffer.slice(..));
-                    pass.set_index_buffer(
-                        gpu.universe_star_index_buffer.slice(..),
-                        wgpu::IndexFormat::Uint16,
-                    );
-                    pass.draw_indexed(0..6, 0, 0..star_count);
-                }
-            }
-
-            // 0. Piano terreno texturizzato 128×128 (0: nessuno, 1: erba, 2: sabbia, 3: terriccio, 4: vetro)
-            if self.ground_terrain >= 1 && self.ground_terrain <= 4 {
-                let bg = &gpu.ground_bind_groups[(self.ground_terrain - 1) as usize];
-                if self.ground_terrain == 4 {
-                    pass.set_pipeline(&gpu.ground_glass_pipeline);
-                } else {
-                    pass.set_pipeline(&gpu.ground_pipeline);
-                }
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, bg, &[]);
-                pass.set_vertex_buffer(0, gpu.ground_vertex_buffer.slice(..));
-                pass.draw(0..6, 0..1);
-            }
-
-            // 0b. Linee guida alzo e arco cupola esterna (#808000F0, priorità minima nel disegno)
-            if !aim_guide_verts.is_empty() {
-                pass.set_pipeline(&gpu.bg_line_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.aim_guide_vertex_buffer.slice(..));
-                pass.draw(0..aim_guide_verts.len() as u32, 0..1);
-            }
-
-            // 0c. Linee gestione avversari (es. avversario -> torretta #80808080)
-            if !enemy_line_verts.is_empty() {
-                pass.set_pipeline(&gpu.bg_line_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.enemy_line_vertex_buffer.slice(..));
-                pass.draw(0..enemy_line_verts.len() as u32, 0..1);
-            }
-
-            // 1. Griglia 3D (tondo irregolare con bordi sfumati coerente coi terreni)
-            if self.show_grid {
-                pass.set_pipeline(&gpu.grid_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.grid_vertex_buffer.slice(..));
-                pass.draw(0..gpu.grid_vertex_count, 0..1);
-            }
-
-            // 2. Freccia direzionale e bussola 3D
-            if !arrow_verts.is_empty() {
-                pass.set_pipeline(&gpu.line_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.arrow_vertex_buffer.slice(..));
-                pass.draw(0..arrow_verts.len() as u32, 0..1);
-            }
-
-            // 3. Naso (parallelepipedo + piramide) e raggi laser
-            if !cyl_instances.is_empty() {
-                pass.set_pipeline(&gpu.cylinder_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.cylinder_vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, gpu.cylinder_instance_buffer.slice(..));
-                pass.set_index_buffer(
-                    gpu.cylinder_index_buffer.slice(..),
-                    wgpu::IndexFormat::Uint16,
-                );
-                if open_cyl_count > 0 {
-                    pass.draw_indexed(
-                        0..gpu.cylinder_open_index_count,
-                        0,
-                        0..open_cyl_count as u32,
-                    );
-                }
-                if cyl_instances.len() > open_cyl_count {
-                    pass.draw_indexed(
-                        0..gpu.cylinder_index_count,
-                        0,
-                        open_cyl_count as u32..cyl_instances.len() as u32,
-                    );
-                }
-            }
-
-            // 3b. Torretta e cannoni 3D texturizzati (RUST-TEXTURE, Basso o Medio-Alto _MH)
-            if !turret_mesh_instances.is_empty() {
-                let m = gpu.active_turret_mesh(draw_turret_mh);
-                pass.set_pipeline(&gpu.textured_mesh_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &m.texture_bind_group, &[]);
-                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
-                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..m.index_count, 0, 0..turret_mesh_instances.len() as u32);
-            }
-            if !cannon_mesh_instances.is_empty() {
-                let m = gpu.active_cannon_mesh(draw_turret_mh);
-                pass.set_pipeline(&gpu.textured_mesh_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &m.texture_bind_group, &[]);
-                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
-                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..m.index_count, 0, 0..cannon_mesh_instances.len() as u32);
-            }
-            if !cannon_recoil_mesh_instances.is_empty() {
-                let m = gpu.active_cannon_recoil_mesh(draw_turret_mh);
-                pass.set_pipeline(&gpu.textured_mesh_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &m.texture_bind_group, &[]);
-                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
-                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(
-                    0..m.index_count,
-                    0,
-                    0..cannon_recoil_mesh_instances.len() as u32,
-                );
-            }
-
-            // 4. Scafo cubo (con alpha blending) e marker origine
-            pass.set_pipeline(&gpu.sphere_pipeline);
-            pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-            pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
-            pass.set_vertex_buffer(0, gpu.sphere_vertex_buffer.slice(..));
-            pass.set_vertex_buffer(1, gpu.sphere_instance_buffer.slice(..));
-            pass.set_index_buffer(gpu.sphere_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-            pass.draw_indexed(0..gpu.sphere_index_count, 0, 0..instances.len() as u32);
-
-            // 5. Contorni spigoli + crocetta verde sulla cupola
-            if !outline_verts.is_empty() {
-                pass.set_pipeline(&gpu.line_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.outline_vertex_buffer.slice(..));
-                pass.draw(0..outline_verts.len() as u32, 0..1);
-            }
-
-            // 6. Cupola di protezione interna (opzionale, rosa chiarissimo trasparente) + cupola esterna
-            if self.show_barrier_dome {
-                if barrier_wire_draw_count > 0 {
-                    pass.set_pipeline(&gpu.line_pipeline);
-                    pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                    pass.set_vertex_buffer(0, gpu.barrier_wire_vertex_buffer.slice(..));
-                    pass.draw(0..barrier_wire_draw_count, 0..1);
-                }
-
-                pass.set_pipeline(&gpu.barrier_dome_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.barrier_vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, gpu.barrier_instance_buffer.slice(..));
-                pass.set_index_buffer(
-                    gpu.barrier_index_buffer.slice(..),
-                    wgpu::IndexFormat::Uint16,
-                );
-                pass.draw_indexed(0..gpu.barrier_index_count, 0, 0..1);
-            }
-
-            if self.show_outer_dome && dome_wire_draw_count > 0 {
-                pass.set_pipeline(&gpu.line_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.dome_wire_vertex_buffer.slice(..));
-                pass.draw(0..dome_wire_draw_count, 0..1);
-            }
-
-            if self.show_outer_dome || self.outer_dome_flicker_timer > 0.0 {
-                pass.set_pipeline(&gpu.dome_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.dome_vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, gpu.dome_instance_buffer.slice(..));
-                pass.set_index_buffer(gpu.dome_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-                pass.draw_indexed(0..gpu.dome_index_count, 0, 0..1);
-            }
-
-            if !hex_fill_verts.is_empty() {
-                pass.set_pipeline(&gpu.hex_fill_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.hex_fill_vertex_buffer.slice(..));
-                pass.draw(0..hex_fill_verts.len() as u32, 0..1);
-            }
-
-            // 7. Puntini/sfere (scintille, impatti cupola) + nemici Sonda (tronco di piramide), Caccia (ottaedro) e Corazzato (cubo)
-            if !dot_instances.is_empty() {
-                pass.set_pipeline(&gpu.sphere_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.dot_vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, gpu.dot_instance_buffer.slice(..));
-                pass.set_index_buffer(gpu.dot_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-                pass.draw_indexed(0..gpu.dot_index_count, 0, 0..dot_instances.len() as u32);
-            }
-            if !scout_mesh_instances.is_empty() {
-                let m = gpu.active_scout_mesh(draw_scout_mh);
-                pass.set_pipeline(&gpu.textured_mesh_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &m.texture_bind_group, &[]);
-                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
-                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..m.index_count, 0, 0..scout_mesh_instances.len() as u32);
-            }
-            if !asteroide1_mesh_instances.is_empty() {
-                let m = &gpu.asteroide1_mesh;
-                pass.set_pipeline(&gpu.textured_mesh_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &m.texture_bind_group, &[]);
-                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
-                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..m.index_count, 0, 0..asteroide1_mesh_instances.len() as u32);
-            }
-            if !asteroide2_mesh_instances.is_empty() {
-                let m = &gpu.asteroide2_mesh;
-                pass.set_pipeline(&gpu.textured_mesh_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &m.texture_bind_group, &[]);
-                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
-                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..m.index_count, 0, 0..asteroide2_mesh_instances.len() as u32);
-            }
-            for (mesh, instances) in [
-                (&gpu.pachul_mesh, &pachul_mesh_instances),
-                (&gpu.daryl_mesh, &daryl_mesh_instances),
-                (&gpu.daryl_left_leg_mesh, &daryl_left_leg_mesh_instances),
-                (&gpu.daryl_right_leg_mesh, &daryl_right_leg_mesh_instances),
-                (&gpu.galatto_mesh, &galatto_mesh_instances),
-                (&gpu.galatto_left_arm_mesh, &galatto_left_arm_mesh_instances),
-            ] {
-                if !instances.is_empty() {
-                    pass.set_pipeline(&gpu.textured_mesh_pipeline);
-                    pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                    pass.set_bind_group(1, &mesh.texture_bind_group, &[]);
-                    pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-                    pass.set_vertex_buffer(1, mesh.instance_buffer.slice(..));
-                    pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(0..mesh.index_count, 0, 0..instances.len() as u32);
-                }
-            }
-            if !striker_mesh_instances.is_empty() {
-                let m = gpu.active_striker_mesh(draw_striker_mh);
-                pass.set_pipeline(&gpu.textured_mesh_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &m.texture_bind_group, &[]);
-                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
-                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..m.index_count, 0, 0..striker_mesh_instances.len() as u32);
-            }
-            if !heavy_mesh_instances.is_empty() {
-                let m = gpu.active_heavy_mesh(draw_heavy_mh);
-                pass.set_pipeline(&gpu.textured_mesh_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &m.texture_bind_group, &[]);
-                pass.set_vertex_buffer(0, m.vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, m.instance_buffer.slice(..));
-                pass.set_index_buffer(m.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..m.index_count, 0, 0..heavy_mesh_instances.len() as u32);
-            }
-            if !enemy_frustum_instances.is_empty() {
-                pass.set_pipeline(&gpu.sphere_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.enemy_frustum_vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, gpu.enemy_frustum_instance_buffer.slice(..));
-                pass.set_index_buffer(
-                    gpu.enemy_frustum_index_buffer.slice(..),
-                    wgpu::IndexFormat::Uint16,
-                );
-                pass.draw_indexed(
-                    0..gpu.enemy_frustum_index_count,
-                    0,
-                    0..enemy_frustum_instances.len() as u32,
-                );
-            }
-            if !enemy_octa_instances.is_empty() {
-                pass.set_pipeline(&gpu.sphere_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.enemy_octa_vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, gpu.enemy_octa_instance_buffer.slice(..));
-                pass.set_index_buffer(
-                    gpu.enemy_octa_index_buffer.slice(..),
-                    wgpu::IndexFormat::Uint16,
-                );
-                pass.draw_indexed(
-                    0..gpu.enemy_octa_index_count,
-                    0,
-                    0..enemy_octa_instances.len() as u32,
-                );
-            }
-            if !enemy_cube_instances.is_empty() {
-                pass.set_pipeline(&gpu.sphere_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_bind_group(1, &gpu.asteroid_atlas_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.enemy_cube_vertex_buffer.slice(..));
-                pass.set_vertex_buffer(1, gpu.enemy_cube_instance_buffer.slice(..));
-                pass.set_index_buffer(
-                    gpu.enemy_cube_index_buffer.slice(..),
-                    wgpu::IndexFormat::Uint16,
-                );
-                pass.draw_indexed(
-                    0..gpu.enemy_cube_index_count,
-                    0,
-                    0..enemy_cube_instances.len() as u32,
-                );
-            }
-
-            // 8. Scie chimiche tossiche (nubi morbide + ragnatele/spore) dei Corazzati
-            if !toxic_fill_verts.is_empty() {
-                pass.set_pipeline(&gpu.hex_fill_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.toxic_fill_vertex_buffer.slice(..));
-                pass.draw(0..toxic_fill_verts.len() as u32, 0..1);
-            }
-            if !toxic_line_verts.is_empty() {
-                pass.set_pipeline(&gpu.bg_line_pipeline);
-                pass.set_bind_group(0, &gpu.camera_bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.toxic_line_vertex_buffer.slice(..));
-                pass.draw(0..toxic_line_verts.len() as u32, 0..1);
-            }
+        // Pass 1a: Riquadro rettangolare cannocchiale 1ª persona (solo quando arretrato e abilitato)
+        if let Some((vxi, vyi, vwi, vhi)) = scope_viewport {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("fps_scope_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &gpu.msaa_view,
+                    resolve_target: Some(&game_color_view),
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &gpu.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_viewport(vxi as f32, vyi as f32, vwi as f32, vhi as f32, 0.0, 1.0);
+            pass.set_scissor_rect(vxi, vyi, vwi, vhi);
+            draw_3d_scene(&mut pass, true);
         }
 
         // Pass 1b: Minimappa 2D radar in overlay sulla finestra GPU 3D
