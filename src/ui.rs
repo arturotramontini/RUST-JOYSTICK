@@ -2369,7 +2369,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
             "Mouse Centrale premuto + movimento: ruota mondo, minimappa e inclina il piano (come Stick SX / L3); con Ctrl premuto: sposta il centro scena (Pan, come □ + Stick SX).",
             "Shift + Frecce / WASD: ruota e inclina la vista del mondo.",
             "Rotellina Mouse / L2–R2: Zoom in 3ª persona (0.5 m – 500 m).",
-            "1ª Persona (FPS, G1 o G2): Mira con Stick DualSense, movimento Mouse (senza tasto DX) o Tastiera (WASD/Frecce/Q-E) | Zoom ottico con L2, Mouse DX, Rotellina o Shift | Fuoco con R1/R2, Mouse SX o Spazio/F.",
+            "1ª Persona (FPS, G1 o G2): Mira con Stick DualSense, movimento Mouse (senza tasto DX) o Tastiera (WASD/Frecce/Q-E) | Zoom con L2 (allontana) / R2 (avvicina, o D-Pad Su se R2 spara), Rotellina, Mouse DX o Shift | Fuoco con R1/R2, Mouse SX o Spazio/F.",
             "V / C / △: 1ª/3ª Persona | Create: Reset Vista | R / ○: Reset Posizione | P: Pausa/Riprendi.",
             "H: apri/chiudi Help e salva la guida in ~/Downloads/rust_joystick_help.md | Esc: conferma uscita (S salva, N esci, Esc annulla).",
         ],
@@ -5681,7 +5681,7 @@ pub fn draw_fps_hud_overlay(
     // 7) Promemoria comandi discreto sul bordo inferiore (sotto i punteggi, senza sovrapposizioni)
     let slot_tag = if fps_slot == 0 { "G1" } else { "G2" };
     let hint_text = format!(
-        "FPS {slot_tag}  ·  Mira: Stick/Mouse/WASD  ·  Zoom: L2/Mouse DX/Rotella/Shift  ·  Fuoco: R1-R2/SX/Spazio  ·  △/V/C: 3ª"
+        "FPS {slot_tag}  ·  Mira: Stick/Mouse/WASD  ·  Zoom: L2-R2/Mouse DX/Rotella/Shift  ·  Fuoco: R1-R2/SX/Spazio  ·  △/V/C: 3ª"
     );
     let hint_col = egui::Color32::from_rgba_unmultiplied(195, 240, 250, 210);
     let hint_galley = painter.layout_no_wrap(

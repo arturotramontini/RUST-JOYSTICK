@@ -99,7 +99,6 @@ impl App {
         let mut ry = 0.0f32;
         let mut pad_r1 = false;
         let mut pad_square = false;
-        let mut pad_l2_zoom = 0.0f32;
         let mut jump = self.input.jump_pressed;
         let kb_fire = self.input.fire_pressed || self.input.fire_held;
         let mouse_fire = self.input.mouse_left_down || self.input.mouse_fire_pressed;
@@ -218,11 +217,38 @@ impl App {
                 self.camera.sync_from_fps_cannon(&self.player);
             }
             if self.camera.first_person {
-                pad_l2_zoom = if st.l2 {
+                let l2_out = if st.l2_analog > 0.02 {
+                    st.l2_analog.clamp(0.0, 1.0)
+                } else if st.l2 {
                     1.0
                 } else {
-                    st.l2_analog.clamp(0.0, 1.0)
+                    0.0
                 };
+                let r2_in = if self.haptics_options.r2_fire_enabled {
+                    0.0
+                } else if st.r2_analog > 0.02 {
+                    st.r2_analog.clamp(0.0, 1.0)
+                } else if st.r2 {
+                    1.0
+                } else {
+                    0.0
+                };
+                let dpad_in = if self.haptics_options.r2_fire_enabled && st.dpad_up {
+                    0.65
+                } else {
+                    0.0
+                };
+                let zoom_out_delta = l2_out - r2_in - dpad_in;
+                if self.camera.fps_pullback_enabled {
+                    let pb_step = (self.camera.fps_pullback_target * 1.4).max(18.0);
+                    self.camera.fps_pullback_target = (self.camera.fps_pullback_target
+                        + zoom_out_delta * pb_step * dt)
+                        .clamp(0.0, FPS_MAX_PULLBACK_DIST);
+                } else {
+                    self.camera.fps_wheel_zoom = (self.camera.fps_wheel_zoom
+                        - zoom_out_delta * 0.95 * dt)
+                        .clamp(0.0, 1.0);
+                }
             } else {
                 let zoom_step = (self.camera.distance * 1.4).max(1.5);
                 let zoom_in = if self.haptics_options.r2_fire_enabled {
@@ -250,14 +276,12 @@ impl App {
         }
 
         if self.camera.first_person {
-            let shift_or_rmb_zoom = if self.input.sprint || self.input.mouse_right_down {
+            let shift_or_rmb_zoom: f32 = if self.input.sprint || self.input.mouse_right_down {
                 1.0
             } else {
                 0.0
             };
-            let target_zoom = pad_l2_zoom
-                .max(shift_or_rmb_zoom)
-                .max(self.camera.fps_wheel_zoom.clamp(0.0, 1.0));
+            let target_zoom = shift_or_rmb_zoom.max(self.camera.fps_wheel_zoom.clamp(0.0, 1.0));
             let alpha = (dt * 12.0).clamp(0.0, 1.0);
             self.camera.fps_zoom += (target_zoom - self.camera.fps_zoom) * alpha;
             if self.camera.fps_pullback_enabled {

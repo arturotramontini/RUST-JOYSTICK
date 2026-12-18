@@ -2812,17 +2812,17 @@ impl CameraState {
             let s = player.turret_mesh_scale();
             let front = player.nose_front_len();
             // A 1x l'occhio arretra e sale in proporzione così il cannone appare molto più piccolo
-            // e basso nella finestra (occupa meno spazio) restando sempre visibile (~20°..27° < 30°).
-            let up_k = lerp_scale(2.40, 0.56, if pulled_back { 0.44 } else { 0.41 });
-            let fwd_k = lerp_scale(-2.25, 0.12, if pulled_back { 0.10 } else { 0.26 });
+            // (< metà rispetto alla versione precedente) restando sempre visibile (~21°..25° < 30°).
+            let up_k = lerp_scale(6.00, 0.56, if pulled_back { 0.44 } else { 0.41 });
+            let fwd_k = lerp_scale(-6.50, 0.12, if pulled_back { 0.10 } else { 0.26 });
             let eye_up = (up_k * s).max(0.335 * s + 0.08);
             let eye_fwd = fwd_k * front;
             (eye_up, eye_fwd)
         } else {
             let nr = player.nose_radius();
             let front = player.nose_front_len();
-            let up_k = lerp_scale(12.0, 1.75, if pulled_back { 1.38 } else { 1.28 });
-            let fwd_k = lerp_scale(-2.10, 0.10, if pulled_back { 0.08 } else { 0.24 });
+            let up_k = lerp_scale(30.0, 1.75, if pulled_back { 1.38 } else { 1.28 });
+            let fwd_k = lerp_scale(-6.20, 0.10, if pulled_back { 0.08 } else { 0.24 });
             let eye_up = (up_k * nr).max(nr + 0.07);
             let eye_fwd = fwd_k * front;
             (eye_up, eye_fwd)
