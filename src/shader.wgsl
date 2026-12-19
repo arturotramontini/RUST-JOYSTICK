@@ -1172,3 +1172,27 @@ fn fs_star(in: StarVertexOutput) -> @location(0) vec4<f32> {
     let rgb = mix(in.color.rgb, vec3<f32>(1.0, 1.0, 1.0), hot * 0.25) * twinkle;
     return vec4<f32>(rgb, clamp(core * in.color.a * twinkle, 0.0, 1.0));
 }
+
+// --- Maschera circolare depth-only per il cannocchiale PiP 1ª persona ---
+struct ScopeMaskOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_scope_mask(@builtin(vertex_index) vid: u32) -> ScopeMaskOut {
+    let x = f32((vid & 1u) << 2u) - 1.0;
+    let y = f32((vid & 2u) << 1u) - 1.0;
+    var out: ScopeMaskOut;
+    out.clip_pos = vec4<f32>(x, y, 0.0, 1.0);
+    out.uv = vec2<f32>(x, y);
+    return out;
+}
+
+@fragment
+fn fs_scope_mask(in: ScopeMaskOut) -> @location(0) vec4<f32> {
+    if (dot(in.uv, in.uv) <= 1.0) {
+        discard;
+    }
+    return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+}

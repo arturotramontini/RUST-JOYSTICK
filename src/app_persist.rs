@@ -44,6 +44,9 @@ impl App {
         self.camera.fps_cannon_slot = saved.fps_cannon_slot.min(1);
         self.camera.fps_pullback_enabled = saved.fps_pullback_enabled;
         self.camera.fps_scope_enabled = saved.fps_scope_enabled;
+        self.camera.fps_deadzone_box_visible = saved.fps_deadzone_box_visible;
+        self.camera.fps_deadzone_h_pct = saved.fps_deadzone_h_pct.clamp(20.0, 150.0);
+        self.camera.fps_deadzone_v_pct = saved.fps_deadzone_v_pct.clamp(20.0, 150.0);
         self.camera.saved_third_person_pitch = None;
         self.camera.set_first_person(saved.first_person, &self.player);
         self.camera.screen_offset = [
@@ -529,6 +532,9 @@ impl App {
             fps_cannon_slot: self.camera.fps_cannon_slot.min(1),
             fps_pullback_enabled: self.camera.fps_pullback_enabled,
             fps_scope_enabled: self.camera.fps_scope_enabled,
+            fps_deadzone_box_visible: self.camera.fps_deadzone_box_visible,
+            fps_deadzone_h_pct: self.camera.fps_deadzone_h_pct,
+            fps_deadzone_v_pct: self.camera.fps_deadzone_v_pct,
             swap_sticks: self.swap_sticks,
             invert_cannon_y: self.invert_cannon_y,
             rotate_turret_with_world: self.rotate_turret_with_world,

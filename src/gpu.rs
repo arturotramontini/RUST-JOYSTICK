@@ -91,6 +91,7 @@ pub struct GpuState {
     pub universe_sphere_pipeline: wgpu::RenderPipeline,
     pub universe_deepsky_pipeline: wgpu::RenderPipeline,
     pub universe_star_pipeline: wgpu::RenderPipeline,
+    pub scope_mask_pipeline: wgpu::RenderPipeline,
     pub universe_sphere_vertex_buffer: wgpu::Buffer,
     pub universe_sphere_index_buffer: wgpu::Buffer,
     pub universe_sphere_index_count: u32,
@@ -865,6 +866,52 @@ impl GpuState {
                     format: wgpu::TextureFormat::Depth32Float,
                     depth_write_enabled: false,
                     depth_compare: wgpu::CompareFunction::Less,
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: MSAA_SAMPLE_COUNT,
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
+                multiview: None,
+                cache: None,
+            });
+
+        let scope_mask_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("scope_mask_layout"),
+            bind_group_layouts: &[],
+            push_constant_ranges: &[],
+        });
+        let scope_mask_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("scope_mask_pipeline"),
+                layout: Some(&scope_mask_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_scope_mask"),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_scope_mask"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: config.format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::empty(),
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: true,
+                    depth_compare: wgpu::CompareFunction::Always,
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
                 }),
@@ -1799,6 +1846,7 @@ impl GpuState {
             universe_sphere_pipeline,
             universe_deepsky_pipeline,
             universe_star_pipeline,
+            scope_mask_pipeline,
             universe_sphere_vertex_buffer,
             universe_sphere_index_buffer,
             universe_sphere_index_count,

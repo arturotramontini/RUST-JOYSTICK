@@ -1495,7 +1495,10 @@ mod tests {
             Some(1)
         );
         assert_eq!(find_nearest_ahead_enemy(origin, dir, &list), Some(1));
-        assert_eq!(find_enemy_on_meridian(origin, 0.0, 1.4, &list, 2.0, None), Some(1));
+        assert_eq!(
+            find_enemy_on_meridian(origin, 0.0, crate::state::MIN_NOSE_PITCH_RAD, 1.4, &list, 2.0, None),
+            Some(1)
+        );
     }
 
     #[test]

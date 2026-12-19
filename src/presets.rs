@@ -11,7 +11,7 @@ pub const CUSTOM_FIRST_LAUNCH_PRESET_IDX: usize = usize::MAX;
 /// (nome mostrato, contenuto JSON). Il JSON vuoto = default precedente (classico) di primo avvio.
 pub const PRESETS: &[(&str, &str)] = &[
     (
-        "Default di fabbrica (18/12/2026)",
+        "Default di fabbrica (19/12/2026)",
         include_str!("../assets/presets/default_attuale.json"),
     ),
     (

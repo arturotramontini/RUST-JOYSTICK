@@ -1325,10 +1325,26 @@ mod tests {
             make_enemy(2, Vec3::new(0.5, 22.0, -15.0)), // Nord, alzo ~53°: dentro il meridiano Nord
         ];
         // A yaw = 0 (Nord), anche se il cannone guarda orizzontale, trova subito il bersaglio #2 in alto
-        let hit_north = find_enemy_on_meridian(base, 0.0, PlayerState::max_pitch_for(1), &enemies, 1.0, None);
+        let hit_north = find_enemy_on_meridian(
+            base,
+            0.0,
+            crate::state::MIN_NOSE_PITCH_RAD,
+            PlayerState::max_pitch_for(1),
+            &enemies,
+            1.0,
+            None,
+        );
         assert_eq!(hit_north, Some(1));
         // A yaw = PI (Sud), nessun bersaglio sul meridiano Sud
-        let hit_south = find_enemy_on_meridian(base, std::f32::consts::PI, PlayerState::max_pitch_for(1), &enemies, 1.0, None);
+        let hit_south = find_enemy_on_meridian(
+            base,
+            std::f32::consts::PI,
+            crate::state::MIN_NOSE_PITCH_RAD,
+            PlayerState::max_pitch_for(1),
+            &enemies,
+            1.0,
+            None,
+        );
         assert_eq!(hit_south, None);
 
         // Verifica colpi richiesti per abbattere ciascuna categoria

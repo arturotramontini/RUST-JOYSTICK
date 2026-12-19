@@ -852,7 +852,8 @@ impl App {
             if self.auto_threat_timer[slot] <= 0.0 {
                 self.auto_threat_timer[slot] = AUTO_THREAT_CHECK_SECS;
                 let base = self.effective_cannon_base(slot);
-                let max_pitch = PlayerState::max_pitch_for(slot);
+                let min_pitch = self.camera.effective_min_pitch(slot);
+                let max_pitch = self.camera.effective_max_pitch(slot);
                 let other_prio = self.auto_priority_id[1 - slot];
                 // Cerca il bersaglio raggiungibile con proiezione al piano più vicina alla torretta entro 4x cupola interna
                 // (dando automaticamente priorità a quelli nella zona rossa 2x essendo più vicini)
@@ -867,7 +868,7 @@ impl App {
                             }
                             let v = (e.pos - base).normalize_or_zero();
                             let pitch = v.y.clamp(-1.0, 1.0).asin();
-                            (pitch >= MIN_NOSE_PITCH_RAD - 0.02 && pitch <= max_pitch + 0.04)
+                            (pitch >= min_pitch - 0.02 && pitch <= max_pitch + 0.04)
                                 .then_some((e.id, d2))
                         })
                         .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -912,7 +913,9 @@ impl App {
                 self.multishot_shot_ids[slot].clear();
                 continue;
             }
-            let max_pitch = PlayerState::max_pitch_for(slot);
+            let min_pitch = self.camera.effective_min_pitch(slot);
+            let max_pitch = self.camera.effective_max_pitch(slot);
+            let other_cannon_active = self.player_enabled[1 - slot] && !self.camera.first_person;
             let aim_dir = self.player.cannon_dir(slot);
             let aim_origin = self.effective_cannon_tip(slot);
             let no_pyramid = is_no_pyramid_mode(self.player_scan_scale[slot]);
@@ -990,6 +993,7 @@ impl App {
                 find_enemy_on_meridian(
                     self.effective_cannon_base(slot),
                     self.player.cannon_yaw(slot),
+                    min_pitch,
                     max_pitch,
                     &self.enemies,
                     scan_scale,
@@ -1066,7 +1070,7 @@ impl App {
                         .y
                         .clamp(-1.0, 1.0)
                         .asin()
-                        .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                        .clamp(min_pitch, max_pitch);
 
                     let cur_yaw = self.player.cannon_yaw(slot);
                     let cur_pitch = self.player.cannon_pitch(slot);
@@ -1111,12 +1115,14 @@ impl App {
                     let next_yaw = cur_yaw + step_toward_delta(&mut yaw_err, yaw_speed, gain, dt);
                     let next_pitch = (cur_pitch
                         + step_toward_delta(&mut pitch_err, pitch_speed, gain, dt))
-                    .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
-                    self.player.apply_cannon_aim(
+                    .clamp(min_pitch, max_pitch);
+                    self.player.apply_cannon_aim_with_limits(
                         slot,
                         next_yaw,
                         next_pitch,
-                        self.player_enabled[1 - slot],
+                        min_pitch,
+                        max_pitch,
+                        other_cannon_active,
                     );
                 } else if use_auto_elev && !manual_pitch_active[slot] {
                     // Mentre il giocatore ruota solo in orizzontale (longitudine/azimut), adegua al volo
@@ -1128,19 +1134,21 @@ impl App {
                             .y
                             .clamp(-1.0, 1.0)
                             .asin()
-                            .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                            .clamp(min_pitch, max_pitch);
                         let cur_yaw = self.player.cannon_yaw(slot);
                         let cur_pitch = self.player.cannon_pitch(slot);
                         let mut pitch_err = desired_pitch - cur_pitch;
                         let pitch_speed = (7.2 * rot_mult).max(3.5);
                         let next_pitch = (cur_pitch
                             + step_toward_delta(&mut pitch_err, pitch_speed, 14.0, dt))
-                        .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
-                        self.player.apply_cannon_aim(
+                        .clamp(min_pitch, max_pitch);
+                        self.player.apply_cannon_aim_with_limits(
                             slot,
                             cur_yaw,
                             next_pitch,
-                            self.player_enabled[1 - slot],
+                            min_pitch,
+                            max_pitch,
+                            other_cannon_active,
                         );
                     }
                 }
@@ -1172,9 +1180,9 @@ impl App {
                             ((ENEMY_LOCK_TAN * scan_scale).atan() + 0.25).clamp(0.55, 1.25);
                         let desired_yaw = other_yaw + side * escape_offset;
                         let desired_pitch = if other_pitch > 0.75 {
-                            0.30_f32.clamp(MIN_NOSE_PITCH_RAD, max_pitch)
+                            0.30_f32.clamp(min_pitch, max_pitch)
                         } else {
-                            cur_pitch.clamp(0.10_f32.max(MIN_NOSE_PITCH_RAD), max_pitch.min(0.65))
+                            cur_pitch.clamp(0.10_f32.max(min_pitch), max_pitch.min(0.65))
                         };
                         let mut yaw_err = (desired_yaw - cur_yaw + std::f32::consts::PI)
                             .rem_euclid(std::f32::consts::TAU)
@@ -1184,12 +1192,14 @@ impl App {
                             cur_yaw + step_toward_delta(&mut yaw_err, 3.2 * rot_mult, 8.0, dt);
                         let next_pitch = (cur_pitch
                             + step_toward_delta(&mut pitch_err, 2.4 * rot_mult, 8.0, dt))
-                        .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
-                        self.player.apply_cannon_aim(
+                        .clamp(min_pitch, max_pitch);
+                        self.player.apply_cannon_aim_with_limits(
                             slot,
                             next_yaw,
                             next_pitch,
-                            self.player_enabled[1 - slot],
+                            min_pitch,
+                            max_pitch,
+                            other_cannon_active,
                         );
                     }
                 }
@@ -1274,7 +1284,7 @@ impl App {
                     }
                     let v = (e.pos - base).normalize_or_zero();
                     let pitch = v.y.clamp(-1.0, 1.0).asin();
-                    if pitch < MIN_NOSE_PITCH_RAD - 0.02 || pitch > max_pitch + 0.04 {
+                    if pitch < min_pitch - 0.02 || pitch > max_pitch + 0.04 {
                         return false;
                     }
                     if slot == 0 && self.player_enabled[1] {
@@ -1325,7 +1335,7 @@ impl App {
                                 .y
                                 .clamp(-1.0, 1.0)
                                 .asin()
-                                .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                                .clamp(min_pitch, max_pitch);
                             let cur_yaw = self.player.cannon_yaw(slot);
                             let cur_pitch = self.player.cannon_pitch(slot);
                             let mut yaw_err = (desired_yaw - cur_yaw + std::f32::consts::PI)
@@ -1336,12 +1346,14 @@ impl App {
                                 cur_yaw + step_toward_delta(&mut yaw_err, 3.2 * rot_mult, 8.0, dt);
                             let next_pitch = (cur_pitch
                                 + step_toward_delta(&mut pitch_err, 2.4 * rot_mult, 8.0, dt))
-                            .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
-                            self.player.apply_cannon_aim(
+                            .clamp(min_pitch, max_pitch);
+                            self.player.apply_cannon_aim_with_limits(
                                 slot,
                                 next_yaw,
                                 next_pitch,
-                                self.player_enabled[1 - slot],
+                                min_pitch,
+                                max_pitch,
+                                other_cannon_active,
                             );
                         }
                     }
@@ -1363,7 +1375,7 @@ impl App {
                                 }
                                 let v = (e.pos - base).normalize_or_zero();
                                 let pitch = v.y.clamp(-1.0, 1.0).asin();
-                                if pitch < MIN_NOSE_PITCH_RAD - 0.02 || pitch > max_pitch + 0.04 {
+                                if pitch < min_pitch - 0.02 || pitch > max_pitch + 0.04 {
                                     return false;
                                 }
                                 if slot == 0 && self.player_enabled[1] {
@@ -1401,7 +1413,7 @@ impl App {
                                 }
                                 let v = (e.pos - base).normalize_or_zero();
                                 let pitch = v.y.clamp(-1.0, 1.0).asin();
-                                if pitch < MIN_NOSE_PITCH_RAD - 0.02 || pitch > max_pitch + 0.04 {
+                                if pitch < min_pitch - 0.02 || pitch > max_pitch + 0.04 {
                                     return false;
                                 }
                                 if slot == 0 && self.player_enabled[1] {
@@ -1437,7 +1449,7 @@ impl App {
                             .y
                             .clamp(-1.0, 1.0)
                             .asin()
-                            .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
+                            .clamp(min_pitch, max_pitch);
                         let cur_yaw = self.player.cannon_yaw(slot);
                         let cur_pitch = self.player.cannon_pitch(slot);
                         let mut yaw_err = (desired_yaw - cur_yaw + std::f32::consts::PI)
@@ -1449,12 +1461,14 @@ impl App {
                             cur_yaw + step_toward_delta(&mut yaw_err, 3.2 * rot_mult, 8.0, dt);
                         let next_pitch = (cur_pitch
                             + step_toward_delta(&mut pitch_err, 2.4 * rot_mult, 8.0, dt))
-                        .clamp(MIN_NOSE_PITCH_RAD, max_pitch);
-                        self.player.apply_cannon_aim(
+                        .clamp(min_pitch, max_pitch);
+                        self.player.apply_cannon_aim_with_limits(
                             slot,
                             next_yaw,
                             next_pitch,
-                            self.player_enabled[1 - slot],
+                            min_pitch,
+                            max_pitch,
+                            other_cannon_active,
                         );
 
                         let cur_origin = self.effective_cannon_tip(slot);
@@ -1594,6 +1608,7 @@ impl App {
                     speed: shot_speed,
                     length: shot_length,
                     ttl: 4.5,
+                    from_outside_dome: dome_ellipsoid_norm(spawn_origin) > 1.0 + 1e-4,
                 });
                 // Mostra brevemente la mesh `cannone_rinculo` (canna arretrata + fiamma laser)
                 let rate_mult = if self.player_double_fire_rate[slot] { 0.5 } else { 1.0 };
@@ -1857,14 +1872,16 @@ impl App {
                     let owner = (laser.owner as usize).min(1);
                     self.player_misses[owner] += 1;
                 }
-                if self.dome_hits.len() >= MAX_DOT_INSTANCES / 2 {
-                    self.dome_hits.remove(0);
+                if !laser.from_outside_dome {
+                    if self.dome_hits.len() >= MAX_DOT_INSTANCES / 2 {
+                        self.dome_hits.remove(0);
+                    }
+                    self.dome_hits.push(DomeHitDot {
+                        pos: hit_pos,
+                        ttl: 2.5,
+                        max_ttl: 2.5,
+                    });
                 }
-                self.dome_hits.push(DomeHitDot {
-                    pos: hit_pos,
-                    ttl: 2.5,
-                    max_ttl: 2.5,
-                });
                 continue;
             }
 
@@ -2188,6 +2205,7 @@ impl App {
                     speed: LASER_SPEED,
                     length: 1.45,
                     ttl: 4.5,
+                    from_outside_dome: dome_ellipsoid_norm(req.origin) > 1.0 + 1e-4,
                 });
                 if self.match_phase != MatchPhase::Finished {
                     self.character_stats[req.shooter.index()].shots_fired += 1;

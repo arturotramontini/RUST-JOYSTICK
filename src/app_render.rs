@@ -258,9 +258,9 @@ impl App {
         gpu.queue
             .write_buffer(&gpu.camera_buffer, 0, bytemuck::cast_slice(&[cam_uniform]));
 
-        // Riquadro cannocchiale 1ª persona (solo quando opzione attiva e cannone arretrato):
-        // rettangolare compatto (ridotto di 1/3), posizionato a destra vicino alla minimappa
-        // senza mai sovrapporsi ad essa.
+        // Cannocchiale ottico circolare 1ª persona (solo quando opzione attiva e cannone arretrato):
+        // dimensione piena (senza riduzione) con viewport quadrato mascherato a cerchio,
+        // posizionato a destra vicino alla minimappa senza mai sovrapporsi ad essa.
         let mut scope_viewport: Option<(u32, u32, u32, u32)> = None;
         let mut scope_view_proj: Option<Mat4> = None;
         if self.camera.fps_scope_visible()
@@ -273,34 +273,39 @@ impl App {
             let margin_x = (14.0 * dpi).max(12.0);
             let margin_bottom = (30.0 * dpi).max(24.0);
             let gap = 12.0 * dpi;
-            let max_w_from_h = (phys_h * 0.215) * 1.6;
-            let vw = (phys_w * 0.167)
-                .min(max_w_from_h)
-                .clamp((110.0 * dpi).min(phys_w * 0.28), phys_w * 0.28);
-            let vh = (vw / 1.6).clamp((70.0 * dpi).min(phys_h * 0.24), phys_h * 0.24);
+            let diameter = (phys_w * 0.25)
+                .min(phys_h * 0.36)
+                .clamp((160.0 * dpi).min(phys_w * 0.42), phys_w * 0.42);
             let minimap_px = 320.0 * dpi;
             let (vx, vy) = if self.show_minimap {
-                let left_of_map = phys_w - margin_x - minimap_px - gap - vw;
+                let left_of_map = phys_w - margin_x - minimap_px - gap - diameter;
                 if left_of_map >= margin_x {
                     // Affiancato subito a sinistra della minimappa, allineato sul bordo inferiore
-                    (left_of_map, (phys_h - vh - margin_bottom).max(margin_x))
+                    (left_of_map, (phys_h - diameter - margin_bottom).max(margin_x))
                 } else {
                     // Finestra molto stretta: impilato subito sopra la minimappa sul bordo destro
-                    let above_map = (phys_h - margin_bottom - minimap_px - gap - vh).max(margin_x);
-                    ((phys_w - margin_x - vw).max(margin_x), above_map)
+                    let above_map =
+                        (phys_h - margin_bottom - minimap_px - gap - diameter).max(margin_x);
+                    ((phys_w - margin_x - diameter).max(margin_x), above_map)
                 }
             } else {
                 // Senza minimappa: ancorato in basso a destra
                 (
-                    (phys_w - margin_x - vw).max(margin_x),
-                    (phys_h - vh - margin_bottom).max(margin_x),
+                    (phys_w - margin_x - diameter).max(margin_x),
+                    (phys_h - diameter - margin_bottom).max(margin_x),
                 )
             };
             let vxi = vx.round() as u32;
             let vyi = vy.round() as u32;
-            let vwi = (vw.round() as u32).min(gpu.game_config.width.saturating_sub(vxi));
-            let vhi = (vh.round() as u32).min(gpu.game_config.height.saturating_sub(vyi));
-            if vwi >= 64 && vhi >= 40 {
+            let max_side = gpu
+                .game_config
+                .width
+                .saturating_sub(vxi)
+                .min(gpu.game_config.height.saturating_sub(vyi));
+            let side = (diameter.round() as u32).min(max_side);
+            let vwi = side;
+            let vhi = side;
+            if vwi >= 64 && vhi >= 64 {
                 let (scope_eye_local, scope_fwd_local, scope_up_local) =
                     self.camera.fps_scope_eye_and_basis(&self.player);
                 let scope_eye_world = road_plane_rot * scope_eye_local;
@@ -922,7 +927,8 @@ impl App {
                     if self.player_multishot[slot] > 0 {
                         let v = (e.pos - base).normalize_or_zero();
                         let pitch = v.y.clamp(-1.0, 1.0).asin();
-                        pitch >= MIN_NOSE_PITCH_RAD - 0.02 && pitch <= max_pitch + 0.04
+                        let min_pitch = self.camera.effective_min_pitch(slot);
+                        pitch >= min_pitch - 0.02 && pitch <= max_pitch + 0.04
                     } else {
                         true
                     }
@@ -1179,28 +1185,30 @@ impl App {
                     } else {
                         160.0
                     };
-                    let (sight_end, beam_col) = if let Some(t_block) = upper_block_t {
-                        (
-                            sight_start + beam_dir * t_block.clamp(0.05, max_len),
-                            [1.0, 0.65, 0.10, 1.0],
-                        )
-                    } else if let Some(idx) = slot_locked {
-                        let enemy = &self.enemies[idx];
-                        let to_e = enemy.pos - sight_start;
-                        let proj = to_e.dot(beam_dir);
-                        let perp = (to_e - beam_dir * proj).length();
-                        let enemy_vis_r = enemy.radius;
-                        let end = if proj > 0.1 && proj < max_len && perp <= enemy_vis_r {
-                            let half_chord = (enemy_vis_r * enemy_vis_r - perp * perp).max(0.0).sqrt();
-                            let t_hit = (proj - half_chord).max(0.1);
-                            sight_start + beam_dir * t_hit
+                    let (sight_end, beam_col, hit_enemy_or_block) =
+                        if let Some(t_block) = upper_block_t {
+                            (
+                                sight_start + beam_dir * t_block.clamp(0.05, max_len),
+                                [1.0, 0.65, 0.10, 1.0],
+                                true,
+                            )
+                        } else if let Some(idx) = slot_locked {
+                            let enemy = &self.enemies[idx];
+                            let to_e = enemy.pos - sight_start;
+                            let proj = to_e.dot(beam_dir);
+                            let perp = (to_e - beam_dir * proj).length();
+                            let enemy_vis_r = enemy.radius;
+                            if proj > 0.1 && proj < max_len && perp <= enemy_vis_r {
+                                let half_chord =
+                                    (enemy_vis_r * enemy_vis_r - perp * perp).max(0.0).sqrt();
+                                let t_hit = (proj - half_chord).max(0.1);
+                                (sight_start + beam_dir * t_hit, s_col, true)
+                            } else {
+                                (sight_start + beam_dir * max_len, s_col, false)
+                            }
                         } else {
-                            sight_start + beam_dir * max_len
+                            (sight_start + beam_dir * max_len, s_col, false)
                         };
-                        (end, s_col)
-                    } else {
-                        (sight_start + beam_dir * max_len, s_col)
-                    };
                     crosshair_world_pos[slot] = Some(sight_end);
                     let sight_r = 0.0045_f32 * self.player.scale.sqrt();
                     cyl_instances.push(CylinderInstance {
@@ -1208,38 +1216,15 @@ impl App {
                         end_and_pad: [sight_end.x, sight_end.y, sight_end.z, -sight_r],
                         color: beam_col,
                     });
-                    if dot_instances.len() < MAX_DOT_INSTANCES {
+                    let sight_from_outside =
+                        crate::state::dome_ellipsoid_norm(sight_start) > 1.0 + 1e-4;
+                    if (!sight_from_outside || hit_enemy_or_block)
+                        && dot_instances.len() < MAX_DOT_INSTANCES
+                    {
                         dot_instances.push(SphereInstance {
                             pos_and_radius: [sight_end.x, sight_end.y, sight_end.z, 0.24],
                             color: beam_col,
                             yaw_and_pad: [0.0, 1.0, 0.0, 0.0],
-                        });
-                    }
-                }
-            } else {
-                if let Some((_, hit_pos)) = dome_hit {
-                    let n = Vec3::new(
-                        hit_pos.x / (DOME_RADIUS_XZ * DOME_RADIUS_XZ),
-                        hit_pos.y / (DOME_HEIGHT_Y * DOME_HEIGHT_Y),
-                        hit_pos.z / (DOME_RADIUS_XZ * DOME_RADIUS_XZ),
-                    )
-                    .normalize_or_zero();
-                    let up_ref = if n.y.abs() > 0.92 { Vec3::Z } else { Vec3::Y };
-                    let t1 = n.cross(up_ref).normalize_or_zero();
-                    let t2 = n.cross(t1).normalize_or_zero();
-                    let p = hit_pos - n * 0.06;
-                    let cross_r = 0.60_f32;
-                    for (a, b) in [
-                        (p - t1 * cross_r, p + t1 * cross_r),
-                        (p - t2 * cross_r, p + t2 * cross_r),
-                    ] {
-                        outline_verts.push(LineVertex {
-                            world_pos: a.to_array(),
-                            color: s_col,
-                        });
-                        outline_verts.push(LineVertex {
-                            world_pos: b.to_array(),
-                            color: s_col,
                         });
                     }
                 }
@@ -2770,6 +2755,58 @@ impl App {
                             (rect, s_vp, self.camera.fps_scope_magnification())
                         },
                     );
+                    let fps_deadzone_rect = if self.camera.fps_is_pulled_back()
+                        && self.camera.fps_deadzone_box_visible
+                    {
+                        let (max_yaw, max_pitch_up, max_pitch_down) =
+                            self.camera.fps_pullback_cone_limits();
+                        if max_yaw > 1e-3 && (max_pitch_up + max_pitch_down) > 1e-3 {
+                            let c_base = self.camera.effective_cannon_base(&self.player, fps_slot);
+                            let dist = self.camera.fps_pullback.max(24.0);
+                            let sr = ctx.screen_rect();
+                            let project_ang = |yaw: f32, pitch: f32| -> Option<egui::Pos2> {
+                                let d = Self::dir_from_yaw_pitch(yaw, pitch);
+                                let pt = c_base + d * dist;
+                                let clip = view_proj * pt.extend(1.0);
+                                if clip.w > 1e-4 {
+                                    let ndc = clip.truncate() / clip.w;
+                                    Some(egui::pos2(
+                                        sr.left() + (ndc.x * 0.5 + 0.5) * sr.width(),
+                                        sr.top() + (0.5 - ndc.y * 0.5) * sr.height(),
+                                    ))
+                                } else {
+                                    None
+                                }
+                            };
+                            let vy = self.camera.fps_view_yaw;
+                            let vp = self.camera.fps_view_pitch;
+                            if let (Some(p_l), Some(p_r), Some(p_t), Some(p_b)) = (
+                                project_ang(vy - max_yaw, vp),
+                                project_ang(vy + max_yaw, vp),
+                                project_ang(vy, vp + max_pitch_up),
+                                project_ang(vy, vp - max_pitch_down),
+                            ) {
+                                let x0 = p_l.x.min(p_r.x).clamp(sr.left() + 4.0, sr.right() - 4.0);
+                                let x1 = p_l.x.max(p_r.x).clamp(sr.left() + 4.0, sr.right() - 4.0);
+                                let y0 = p_t.y.min(p_b.y).clamp(sr.top() + 4.0, sr.bottom() - 4.0);
+                                let y1 = p_t.y.max(p_b.y).clamp(sr.top() + 4.0, sr.bottom() - 4.0);
+                                if x1 - x0 >= 12.0 && y1 - y0 >= 12.0 {
+                                    Some(egui::Rect::from_min_max(
+                                        egui::pos2(x0, y0),
+                                        egui::pos2(x1, y1),
+                                    ))
+                                } else {
+                                    None
+                                }
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
                     draw_fps_hud_overlay(
                         ctx,
                         fps_slot,
@@ -2778,6 +2815,7 @@ impl App {
                         self.camera.fps_zoom,
                         self.camera.fps_pullback,
                         fps_crosshair_screen,
+                        fps_deadzone_rect,
                         scope_hud,
                         recoil_frac,
                         view_proj,
@@ -3157,7 +3195,8 @@ impl App {
                         }
                     }
                 }
-                if cursor_in_game_area || self.game_cursor_locked {
+                let fps_hide_mouse_cursor = self.camera.first_person && !self.paused;
+                if !fps_hide_mouse_cursor && (cursor_in_game_area || self.game_cursor_locked) {
                     match self.game_cursor_mode {
                         GameCursorMode::Default | GameCursorMode::CustomOs => {
                             if self.game_cursor_locked {
@@ -3266,13 +3305,19 @@ impl App {
             gpu.game_egui_state
                 .handle_platform_output(&gpu.game_window, game_full_output.platform_output);
             self.input.mouse_edge_turn_x = edge_turn_x;
+            let fps_hide_os_cursor =
+                self.camera.first_person && !self.paused && cursor_in_game_area;
             let want_hidden = self.game_cursor_locked
+                || fps_hide_os_cursor
                 || (cursor_in_game_area && self.game_cursor_mode == GameCursorMode::InGame);
             if want_hidden != self.game_cursor_hidden {
                 gpu.game_window.set_cursor_visible(!want_hidden);
                 self.game_cursor_hidden = want_hidden;
             }
-            if cursor_in_game_area && self.game_cursor_mode == GameCursorMode::CustomOs {
+            if !want_hidden
+                && cursor_in_game_area
+                && self.game_cursor_mode == GameCursorMode::CustomOs
+            {
                 if let Some(ref custom) = self.custom_game_cursor {
                     gpu.game_window.set_cursor(custom.clone());
                 }
@@ -3495,7 +3540,7 @@ impl App {
             pass.set_index_buffer(gpu.sphere_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
             pass.draw_indexed(0..gpu.sphere_index_count, 0, 0..instances.len() as u32);
 
-            // 5. Contorni spigoli + crocetta verde sulla cupola + cerchi lock 3D (senza piramide nel cannocchiale)
+            // 5. Contorni spigoli + cerchi lock 3D (senza piramide nel cannocchiale)
             let outline_draw_count = if is_scope {
                 outline_scope_count
             } else {
@@ -3735,7 +3780,7 @@ impl App {
             draw_3d_scene(&mut pass, false);
         }
 
-        // Pass 1a: Riquadro rettangolare cannocchiale 1ª persona (solo quando arretrato e abilitato)
+        // Pass 1a: Cannocchiale ottico circolare 1ª persona (solo quando arretrato e abilitato)
         if let Some((vxi, vyi, vwi, vhi)) = scope_viewport {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("fps_scope_pass"),
@@ -3760,6 +3805,9 @@ impl App {
             });
             pass.set_viewport(vxi as f32, vyi as f32, vwi as f32, vhi as f32, 0.0, 1.0);
             pass.set_scissor_rect(vxi, vyi, vwi, vhi);
+            // Maschera depth-only: blocca i 4 angoli fuori dal cerchio preservando la scena 3D sottostante
+            pass.set_pipeline(&gpu.scope_mask_pipeline);
+            pass.draw(0..3, 0..1);
             draw_3d_scene(&mut pass, true);
         }
 

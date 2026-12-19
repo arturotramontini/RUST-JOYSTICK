@@ -127,6 +127,7 @@ pub const HEAVY_ORBIT_RADIUS: f32 = DOME_RADIUS_XZ * 2.0;
 pub const MIN_PITCH_RAD: f32 = -90.0 * std::f32::consts::PI / 180.0;
 pub const MAX_PITCH_RAD: f32 = 90.0 * std::f32::consts::PI / 180.0;
 pub const MIN_NOSE_PITCH_RAD: f32 = -20.0 * std::f32::consts::PI / 180.0;
+pub const FPS_PULLBACK_MIN_PITCH_RAD: f32 = -72.0 * std::f32::consts::PI / 180.0;
 pub const MAX_LOWER_CANNON_PITCH_RAD: f32 = 65.0 * std::f32::consts::PI / 180.0;
 pub const MAX_NOSE_PITCH_RAD: f32 = 89.0 * std::f32::consts::PI / 180.0;
 
@@ -336,6 +337,10 @@ pub fn list_saved_match_names() -> Vec<String> {
 //--------------------------------------
 pub fn default_true() -> bool {
     true
+}
+
+fn default_fps_deadzone_pct() -> f32 {
+    100.0
 }
 
 fn default_interstellar_speed() -> f32 {
@@ -807,6 +812,12 @@ pub struct SavedState {
     pub fps_pullback_enabled: bool,
     #[serde(default = "default_true")]
     pub fps_scope_enabled: bool,
+    #[serde(default = "default_true")]
+    pub fps_deadzone_box_visible: bool,
+    #[serde(default = "default_fps_deadzone_pct")]
+    pub fps_deadzone_h_pct: f32,
+    #[serde(default = "default_fps_deadzone_pct")]
+    pub fps_deadzone_v_pct: f32,
     #[serde(default)]
     pub swap_sticks: bool,
     #[serde(default)]
@@ -1077,6 +1088,9 @@ impl SavedState {
             fps_cannon_slot: 0,
             fps_pullback_enabled: false,
             fps_scope_enabled: true,
+            fps_deadzone_box_visible: true,
+            fps_deadzone_h_pct: 100.0,
+            fps_deadzone_v_pct: 100.0,
             swap_sticks: false,
             invert_cannon_y: false,
             rotate_turret_with_world: false,
@@ -1845,6 +1859,8 @@ pub struct LaserShot {
     pub speed: f32,
     pub length: f32,
     pub ttl: f32,
+    /// True se il colpo laser è partito dall'esterno della cupola (es. 1ª persona arretrata).
+    pub from_outside_dome: bool,
 }
 
 pub struct DomeHitDot {
@@ -2328,7 +2344,27 @@ impl PlayerState {
         target_pitch: f32,
         other_enabled: bool,
     ) {
-        let clamped_pitch = target_pitch.clamp(MIN_NOSE_PITCH_RAD, Self::max_pitch_for(slot));
+        self.apply_cannon_aim_with_limits(
+            slot,
+            target_yaw,
+            target_pitch,
+            MIN_NOSE_PITCH_RAD,
+            Self::max_pitch_for(slot),
+            other_enabled,
+        );
+    }
+
+    /// Come `apply_cannon_aim`, ma con limiti espliciti `(min_pitch, max_pitch)` (es. `-72°` in 1ª persona arretrata).
+    pub fn apply_cannon_aim_with_limits(
+        &mut self,
+        slot: usize,
+        target_yaw: f32,
+        target_pitch: f32,
+        min_pitch: f32,
+        max_pitch: f32,
+        other_enabled: bool,
+    ) {
+        let clamped_pitch = target_pitch.clamp(min_pitch, max_pitch);
         let (final_yaw, final_pitch) = if !other_enabled {
             (target_yaw, clamped_pitch)
         } else {
@@ -2499,6 +2535,13 @@ pub struct CameraState {
     /// Se `true`, quando il cannone è arretrato in 1ª persona mostra il riquadro rettangolare
     /// del cannocchiale ottico in basso (a circa 1/4 della larghezza finestra dal bordo sinistro).
     pub fps_scope_enabled: bool,
+    /// Se `true`, in 1ª persona arretrata mostra il riquadro sobrio e trasparente dei 4 limiti
+    /// oltre i quali il puntatore trascina la rotazione del mondo.
+    pub fps_deadzone_box_visible: bool,
+    /// Ampiezza orizzontale (SX/DX) in % della zona morta di rotazione mondo in 1ª persona arretrata (`20..=150`).
+    pub fps_deadzone_h_pct: f32,
+    /// Ampiezza verticale (SU/GIÙ) in % della zona morta di rotazione mondo in 1ª persona arretrata (`20..=150`).
+    pub fps_deadzone_v_pct: f32,
     /// Offset del centro scena in coordinate schermo NDC (`[x, y]` in `-0.85..=0.85`),
     /// regolabile col joystick tenendo premuto Quadrato + Stick SX.
     pub screen_offset: [f32; 2],
@@ -2531,6 +2574,9 @@ impl Default for CameraState {
             fps_cannon_slot: 0,
             fps_pullback_enabled: false,
             fps_scope_enabled: true,
+            fps_deadzone_box_visible: true,
+            fps_deadzone_h_pct: 100.0,
+            fps_deadzone_v_pct: 100.0,
             screen_offset: default_camera_screen_offset(),
             fps_zoom: 0.0,
             fps_wheel_zoom: 0.0,
@@ -2591,6 +2637,25 @@ impl CameraState {
         self.fps_pullback_enabled && self.first_person && self.fps_pullback > 0.05
     }
 
+    /// Pitch minimo consentito per il cannone `slot`:
+    /// `-72°` quando il cannone FPS è arretrato (per mirare dall'alto verso la cupola), altrimenti `MIN_NOSE_PITCH_RAD` (`-20°`).
+    pub fn effective_min_pitch(&self, slot: usize) -> f32 {
+        if self.fps_is_pulled_back() && slot == self.fps_slot() {
+            FPS_PULLBACK_MIN_PITCH_RAD
+        } else {
+            MIN_NOSE_PITCH_RAD
+        }
+    }
+
+    /// Pitch massimo consentito per il cannone `slot` (`80°` per G1 in 1ª persona, altrimenti `PlayerState::max_pitch_for`).
+    pub fn effective_max_pitch(&self, slot: usize) -> f32 {
+        if self.first_person && slot == self.fps_slot() && slot == 0 {
+            80.0_f32.to_radians()
+        } else {
+            PlayerState::max_pitch_for(slot)
+        }
+    }
+
     /// True quando il riquadro cannocchiale ottico 1ª persona deve essere mostrato
     /// (opzione attiva e cannone effettivamente arretrato).
     pub fn fps_scope_visible(&self) -> bool {
@@ -2625,10 +2690,10 @@ impl CameraState {
     }
 
     /// FOV verticale (in gradi) della telecamera cannocchiale da arretrati:
-    /// cresce l'ingrandimento con l'arretramento (~2.5× vicino alla cupola fino a ~9.5× a 4.5×R).
+    /// cresce l'ingrandimento con l'arretramento (~5.0× vicino alla cupola fino a ~19.0× a 4.5×R).
     pub fn fps_scope_fov_deg(&self) -> f32 {
-        let mag = (1.8 + self.fps_pullback / 28.0).clamp(2.5, 9.5);
-        (60.0 / mag).clamp(6.0, 24.0)
+        let mag = (1.8 + self.fps_pullback / 28.0).clamp(2.5, 9.5) * 2.0;
+        (60.0 / mag).clamp(3.0, 12.0)
     }
 
     /// Ingrandimento ottico nominale del cannocchiale rispetto al FOV base 60°.
@@ -2664,12 +2729,17 @@ impl CameraState {
             return (0.0, 0.0, 0.0);
         }
         let ramp = (d / (DOME_RADIUS_XZ * 0.45)).clamp(0.0, 1.0);
-        let dome_half_yaw = (DOME_RADIUS_XZ / d.max(1.0)).atan() * FPS_PULLBACK_CONE_SCALE;
-        let max_yaw = dome_half_yaw.min(28.0_f32.to_radians()) * ramp;
-        let dome_pitch_up = (DOME_HEIGHT_Y / d.max(1.0)).atan() * FPS_PULLBACK_CONE_SCALE;
-        let max_pitch_up = dome_pitch_up.min(38.0_f32.to_radians()) * ramp;
-        let dome_pitch_down = (DOME_HEIGHT_Y * 0.55 / d.max(1.0)).atan() * FPS_PULLBACK_CONE_SCALE;
-        let max_pitch_down = dome_pitch_down.min(18.0_f32.to_radians()) * ramp;
+        let h_scale = (self.fps_deadzone_h_pct / 100.0).clamp(0.20, 1.50);
+        let v_scale = (self.fps_deadzone_v_pct / 100.0).clamp(0.20, 1.50);
+        let dome_half_yaw =
+            (DOME_RADIUS_XZ / d.max(1.0)).atan() * FPS_PULLBACK_CONE_SCALE * h_scale;
+        let max_yaw = dome_half_yaw.min(40.0_f32.to_radians()) * ramp;
+        let dome_pitch_up =
+            (DOME_HEIGHT_Y / d.max(1.0)).atan() * FPS_PULLBACK_CONE_SCALE * v_scale;
+        let max_pitch_up = dome_pitch_up.min(48.0_f32.to_radians()) * ramp;
+        let dome_pitch_down =
+            (DOME_HEIGHT_Y * 0.55 / d.max(1.0)).atan() * FPS_PULLBACK_CONE_SCALE * v_scale;
+        let max_pitch_down = dome_pitch_down.min(28.0_f32.to_radians()) * ramp;
         (max_yaw, max_pitch_up, max_pitch_down)
     }
 
@@ -4237,6 +4307,7 @@ pub fn has_centered_enemy_in_dome(origin: Vec3, dir: Vec3, enemies: &[Enemy]) ->
 pub fn find_enemy_on_meridian(
     cannon_base: Vec3,
     yaw: f32,
+    min_pitch: f32,
     max_pitch: f32,
     enemies: &[Enemy],
     scan_scale: f32,
@@ -4264,7 +4335,7 @@ pub fn find_enemy_on_meridian(
             continue;
         }
         let pitch = (v.y / dist).clamp(-1.0, 1.0).asin();
-        if pitch < MIN_NOSE_PITCH_RAD || pitch > max_pitch {
+        if pitch < min_pitch || pitch > max_pitch {
             continue;
         }
         let lat = (v.x * horiz_right.x + v.z * horiz_right.z).abs();
