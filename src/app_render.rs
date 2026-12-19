@@ -355,10 +355,11 @@ impl App {
                     bytemuck::cast_slice(&[scope_cam_uniform]),
                 );
                 if !self.show_universe {
-                    // Sfondo opaco scuro nel riquadro cannocchiale anche con sfera universo disattiva
+                    // Sfondo opaco personalizzato nel riquadro cannocchiale quando la sfera universo è disattiva
+                    let bg_lin = crate::state::srgb_u8_to_linear_rgb(self.bg_color_no_universe);
                     let bg_inst = SphereInstance {
                         pos_and_radius: [0.0, 0.0, 0.0, universe_radius],
-                        color: [0.0025, 0.006, 0.028, 1.0],
+                        color: [bg_lin[0], bg_lin[1], bg_lin[2], 1.0],
                         yaw_and_pad: [0.0, 0.0, 0.0, 0.0],
                     };
                     gpu.queue.write_buffer(
@@ -2500,6 +2501,7 @@ impl App {
                 interstellar_geometric_asteroids: &mut self.interstellar_geometric_asteroids,
                 show_barrier_dome: &mut self.show_barrier_dome,
                 show_universe: &mut self.show_universe,
+                bg_color_no_universe: &mut self.bg_color_no_universe,
                 universe_twinkle: &mut self.universe_twinkle,
                 show_outer_wire: &mut self.show_outer_wire,
                 show_barrier_wire: &mut self.show_barrier_wire,
@@ -2646,7 +2648,11 @@ impl App {
                 };
                 let char_fire_blocked_kinds =
                     char_fire_blocked_full.map(|o| o.map(|(kind, _, _)| kind));
-                let scores_bottom_y = if self.show_game_scores || self.show_game_bottom_hud {
+                let scores_bottom_y = if self.show_game_scores
+                    || self.show_game_bottom_hud
+                    || self.match_phase == MatchPhase::Finished
+                    || self.paused
+                {
                     draw_game_scores_overlay(
                         ctx,
                         self.show_game_scores,
@@ -2673,6 +2679,7 @@ impl App {
                         enemies_remaining,
                         self.match_end_enemies_remaining,
                         self.enemies.iter().filter(|e| e.is_inside_dome()).count(),
+                        self.character_stats,
                     )
                 } else {
                     14.0
@@ -3756,12 +3763,16 @@ impl App {
                     view: &gpu.msaa_view,
                     resolve_target: Some(&game_color_view),
                     ops: wgpu::Operations {
-                        // Blu molto scuro (~#08102F in sRGB) quando la sfera universo è disattiva
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.0025,
-                            g: 0.006,
-                            b: 0.028,
-                            a: 1.0,
+                        // Colore sfondo personalizzabile quando la sfera universo è disattiva (default #08102F)
+                        load: wgpu::LoadOp::Clear({
+                            let bg_lin =
+                                crate::state::srgb_u8_to_linear_rgb(self.bg_color_no_universe);
+                            wgpu::Color {
+                                r: bg_lin[0] as f64,
+                                g: bg_lin[1] as f64,
+                                b: bg_lin[2] as f64,
+                                a: 1.0,
+                            }
                         }),
                         store: wgpu::StoreOp::Store,
                     },

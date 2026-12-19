@@ -49,6 +49,40 @@ impl App {
         self.camera.fps_deadzone_v_pct = saved.fps_deadzone_v_pct.clamp(20.0, 150.0);
         self.camera.saved_third_person_pitch = None;
         self.camera.set_first_person(saved.first_person, &self.player);
+        if self.camera.first_person && self.camera.fps_pullback_enabled {
+            let pb = if saved.fps_pullback.is_finite() {
+                saved.fps_pullback.clamp(0.0, FPS_MAX_PULLBACK_DIST)
+            } else {
+                0.0
+            };
+            self.camera.fps_pullback = pb;
+            self.camera.fps_pullback_target = pb;
+            if pb > 0.05 {
+                if let Some(vy) = saved.fps_view_yaw.filter(|v| v.is_finite()) {
+                    self.camera.fps_view_yaw = vy;
+                }
+                if let Some(vp) = saved.fps_view_pitch.filter(|v| v.is_finite()) {
+                    self.camera.fps_view_pitch =
+                        vp.clamp(-65.0_f32.to_radians(), -3.0_f32.to_radians());
+                } else {
+                    self.camera.fps_view_pitch = self
+                        .camera
+                        .fps_view_pitch
+                        .clamp(-65.0_f32.to_radians(), -3.0_f32.to_radians());
+                }
+                let slot = self.camera.fps_slot();
+                let clamped_p = self.camera.fps_view_pitch.clamp(
+                    self.camera.effective_min_pitch(slot),
+                    self.camera.effective_max_pitch(slot),
+                );
+                if slot == 0 {
+                    self.player.nose_pitch = clamped_p;
+                } else {
+                    self.player.cannon2_pitch = clamped_p;
+                }
+                self.camera.sync_from_fps_cannon(&self.player);
+            }
+        }
         self.camera.screen_offset = [
             saved.camera_screen_offset[0].clamp(-0.85, 0.85),
             saved.camera_screen_offset[1].clamp(-0.85, 0.85),
@@ -147,6 +181,7 @@ impl App {
         self.camera_follow_character = saved.camera_follow_character;
         self.show_barrier_dome = saved.show_barrier_dome;
         self.show_universe = saved.show_universe;
+        self.bg_color_no_universe = saved.bg_color_no_universe;
         self.universe_twinkle = saved.universe_twinkle;
         if saved.universe_stars.is_empty() {
             self.universe_stars = generate_universe_stars(&mut self.rng, UNIVERSE_STAR_COUNT);
@@ -531,6 +566,27 @@ impl App {
             first_person: self.camera.first_person,
             fps_cannon_slot: self.camera.fps_cannon_slot.min(1),
             fps_pullback_enabled: self.camera.fps_pullback_enabled,
+            fps_pullback: if self.camera.first_person && self.camera.fps_pullback_enabled {
+                self.camera.fps_pullback_target.clamp(0.0, FPS_MAX_PULLBACK_DIST)
+            } else {
+                0.0
+            },
+            fps_view_yaw: if self.camera.first_person
+                && self.camera.fps_pullback_enabled
+                && self.camera.fps_pullback_target > 0.05
+            {
+                Some(self.camera.fps_view_yaw)
+            } else {
+                None
+            },
+            fps_view_pitch: if self.camera.first_person
+                && self.camera.fps_pullback_enabled
+                && self.camera.fps_pullback_target > 0.05
+            {
+                Some(self.camera.fps_view_pitch)
+            } else {
+                None
+            },
             fps_scope_enabled: self.camera.fps_scope_enabled,
             fps_deadzone_box_visible: self.camera.fps_deadzone_box_visible,
             fps_deadzone_h_pct: self.camera.fps_deadzone_h_pct,
@@ -673,6 +729,7 @@ impl App {
                 ho
             },
             show_universe: self.show_universe,
+            bg_color_no_universe: self.bg_color_no_universe,
             universe_twinkle: self.universe_twinkle,
             universe_stars: self.universe_stars.clone(),
             universe_deepsky: self.universe_deepsky.clone(),

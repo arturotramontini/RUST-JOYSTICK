@@ -5,3 +5,5 @@ quando salvo partita , se non c'è un nome , usa un modello fatto così: "partit
 dove i placeholder sono anno,mese,giorno,ora,minuto,secondi.
 -fatto
 
+- organizzare un pò meglio la GUI , non mettere nulla nel riquadro principale , solo in sottoriquadri.
+

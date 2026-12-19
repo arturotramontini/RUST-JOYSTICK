@@ -159,6 +159,7 @@ pub struct UiStateMut<'a> {
     pub interstellar_geometric_asteroids: &'a mut bool,
     pub show_barrier_dome: &'a mut bool,
     pub show_universe: &'a mut bool,
+    pub bg_color_no_universe: &'a mut [u8; 3],
     pub universe_twinkle: &'a mut bool,
     pub show_outer_wire: &'a mut bool,
     pub show_barrier_wire: &'a mut bool,
@@ -242,6 +243,26 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
 
     let bg_a = (*state.hud_bg_pct / 100.0 * 255.0).clamp(25.0, 255.0) as u8;
     ctx.style_mut(|s| {
+        s.text_styles.insert(
+            egui::TextStyle::Small,
+            egui::FontId::proportional(11.5),
+        );
+        s.text_styles.insert(
+            egui::TextStyle::Body,
+            egui::FontId::proportional(14.0),
+        );
+        s.text_styles.insert(
+            egui::TextStyle::Button,
+            egui::FontId::proportional(14.0),
+        );
+        s.text_styles.insert(
+            egui::TextStyle::Monospace,
+            egui::FontId::monospace(13.5),
+        );
+        s.text_styles.insert(
+            egui::TextStyle::Heading,
+            egui::FontId::proportional(20.0),
+        );
         s.visuals.panel_fill = egui::Color32::from_rgba_unmultiplied(12, 14, 20, bg_a);
         // Menu a tendina (ComboBox) e tooltip restano ben leggibili sopra i controlli sottostanti
         s.visuals.window_fill = egui::Color32::from_rgba_unmultiplied(16, 20, 28, 220);
@@ -256,20 +277,6 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
         s.visuals.widgets.active.bg_fill =
             egui::Color32::from_rgba_unmultiplied(52, 65, 88, 180);
     });
-    egui::TopBottomPanel::bottom("hud_opacity_panel").show(ctx, |ui| {
-        ui.add(
-            egui::Slider::new(state.hud_alpha_pct, 10.0..=100.0)
-                .text("Trasparenza finestra HUD")
-                .suffix("%")
-                .step_by(1.0),
-        );
-        ui.add(
-            egui::Slider::new(state.hud_bg_pct, 10.0..=100.0)
-                .text("Opacità sfondo HUD")
-                .suffix("%")
-                .step_by(1.0),
-        );
-    });
     egui::CentralPanel::default()
         .frame(
             egui::Frame::central_panel(&ctx.style())
@@ -277,6 +284,25 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 .inner_margin(egui::Margin::same(12)),
         )
         .show(ctx, |ui| {
+            let mut force_panels_open: Option<bool> = None;
+            ui.horizontal(|ui| {
+                if ui
+                    .button("Minimizza tutti")
+                    .on_hover_text("Chiude tutti i sotto-riquadri delle opzioni.")
+                    .clicked()
+                {
+                    force_panels_open = Some(false);
+                }
+                if ui
+                    .button("Espandi tutti")
+                    .on_hover_text("Espande tutti i sotto-riquadri delle opzioni.")
+                    .clicked()
+                {
+                    force_panels_open = Some(true);
+                }
+            });
+            ui.add_space(6.0);
+
             egui::ScrollArea::vertical().show(ui, |ui| {
                 // Riquadro 1: FPS & Telemetria (minimizzabile)
                 egui::Frame::group(ui.style())
@@ -292,6 +318,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         )
                         .id_salt("fps_telemetry_box")
                         .default_open(true)
+                        .open(force_panels_open)
                         .show(ui, |ui| {
                             ui.label(
                                 egui::RichText::new(format!(
@@ -423,6 +450,17 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                 state.enemies_barrier_destroyed,
                                 state.enemies_retreated
                             ));
+                            if let Some((char_total, char_detail)) =
+                                format_character_kills_summary(&state.character_stats)
+                            {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "Personaggi: {} abb. ({})",
+                                        char_total, char_detail
+                                    ))
+                                    .color(egui::Color32::from_rgb(255, 195, 110)),
+                                );
+                            }
                             ui.add_space(4.0);
                             if ui.button("Azzera punteggi").clicked() {
                                 actions.reset_scores_clicked = true;
@@ -486,6 +524,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         )
                         .id_salt("match_countdown_box")
                         .default_open(true)
+                        .open(force_panels_open)
                         .show(ui, |ui| {
                             let big_clock = if is_continuous {
                                 if state.paused {
@@ -693,6 +732,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                 "player2_box"
                             })
                             .default_open(true)
+                            .open(force_panels_open)
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.checkbox(my_enabled, "Giocatore attivo");
@@ -890,6 +930,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         )
                         .id_salt("audio_panel_box")
                         .default_open(true)
+                        .open(force_panels_open)
                         .show(ui, |ui| {
                             if !state.audio_available {
                                 ui.small(
@@ -1182,6 +1223,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         )
                         .id_salt("dualsense_feedback_box")
                         .default_open(true)
+                        .open(force_panels_open)
                         .show(ui, |ui| {
                             if feedback_ready {
                                 let transport = if state.pad_usb_connected && bt_ready {
@@ -1317,6 +1359,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     state.active_striker_trails_count,
                     state.active_toxic_trails_count,
                     state.armed_toxic_carriers_count,
+                    force_panels_open,
                 ) {
                     actions.regenerate_spawn_origins_clicked = true;
                 }
@@ -1334,6 +1377,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         )
                         .id_salt("pachul_character_box")
                         .default_open(true)
+                        .open(force_panels_open)
                         .show(ui, |ui| {
                             ui.checkbox(
                                 state.block_fire_on_character,
@@ -1374,6 +1418,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                         )
                                         .id_salt(("character_sub_box", idx))
                                         .default_open(true)
+                                        .open(force_panels_open)
                                         .show(ui, |ui| {
                                             let mut follow_this = *state.pachul_camera_follow
                                                 && *state.camera_follow_character == kind;
@@ -1523,68 +1568,618 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 ui.add_space(6.0);
 
                 // Riquadro 3: Ruota Colore interattiva con codice RGBA #rrggbbaa
-                draw_color_wheel_box(ui, state.color_wheel_hsva, state.color_wheel_hex);
+                draw_color_wheel_box(
+                    ui,
+                    state.color_wheel_hsva,
+                    state.color_wheel_hex,
+                    force_panels_open,
+                );
 
-                ui.add_space(6.0);
-                ui.checkbox(state.swap_sticks, "Inverti stick (SX <-> DX)");
-                ui.checkbox(state.invert_cannon_y, "Inverti su/giù cannone (Stick DX / Mouse DX)");
-                ui.checkbox(
-                    state.rotate_turret_with_world,
-                    "Gira mondo ruota anche torretta",
-                );
-                ui.horizontal(|ui| {
-                    ui.label("Pausa azimut 45°:");
-                    ui.add(
-                        egui::DragValue::new(state.yaw_detent_ms)
-                            .range(0..=1000)
-                            .speed(2.0)
-                            .suffix(" ms"),
-                    )
-                    .on_hover_text(
-                        "Durata della breve pausa sui multipli di 45° durante la rotazione mondo (0 = OFF).",
-                    );
-                    if *state.yaw_detent_ms == 0 {
-                        ui.small("(OFF)");
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.checkbox(state.show_joystick_widget, "Mostra joystick");
-                    ui.checkbox(state.show_trackpad_widget, "Mostra trackpad");
-                    ui.checkbox(state.show_magic_mouse_widget, "Mostra Magic Mouse");
-                });
-                ui.horizontal(|ui| {
-                    ui.checkbox(state.show_grid, "Griglia");
-                    ui.checkbox(state.show_compass, "Bussola");
-                    ui.checkbox(state.show_minimap, "Minimappa");
-                    ui.checkbox(state.show_arrow, "Freccia");
-                });
-                ui.horizontal(|ui| {
-                    ui.checkbox(state.show_outer_dome, "Cupola esterna");
-                    ui.checkbox(state.show_barrier_dome, "Cupola protezione interna");
-                });
-                ui.checkbox(state.show_dome_breaches, "Squarcio con alone su cupola")
-                    .on_hover_text(
-                        "Mostra lo squarcio luminoso con alone sulla cupola esterna quando un avversario la attraversa.",
-                    );
-                ui.checkbox(state.show_alarm_rings, "Cerchi pre-allarme / allarme")
-                    .on_hover_text(
-                        "Mostra le circonferenze gialle (pre-allarme) e rossa (allarme) attorno alla torretta.",
-                    );
-                ui.checkbox(
-                    state.alarm_priority_target,
-                    "Priorità bersagli in pre-allarme / allarme",
-                )
-                .on_hover_text(
-                    "Se attivo, con Sniffer o Automatico i cannoni interrompono il bersaglio attuale per individuare e centrare subito l'avversario entrato nei cerchi giallo (pre-allarme) o rosso (allarme).",
-                );
-                ui.checkbox(
-                    state.sniffer_aim_line,
-                    "Sniffer: bersaglio più vicino alla linea di tiro",
-                )
-                .on_hover_text(
-                    "Se attivo, lo Sniffer cerca il bersaglio più vicino alla linea di tiro attuale del cannone invece del più vicino alla torretta.",
-                );
                 ui.add_space(4.0);
+                // Sottoriquadro: Vista & 1ª Persona (FPS)
+                egui::Frame::group(ui.style())
+                    .fill(hud_group_fill())
+                    .show(ui, |ui| {
+                        let fps_slot_tag = if state.camera.fps_slot() == 0 { "G1" } else { "G2" };
+                        let view_hdr = if state.camera.first_person {
+                            format!("Vista & 1ª Persona (FPS — {fps_slot_tag})")
+                        } else {
+                            "Vista & 1ª Persona (3ª Persona)".to_string()
+                        };
+                        egui::CollapsingHeader::new(
+                            egui::RichText::new(view_hdr)
+                                .strong()
+                                .color(egui::Color32::from_rgb(130, 240, 175)),
+                        )
+                        .id_salt("view_fps_box")
+                        .default_open(false)
+                        .open(force_panels_open)
+                        .show(ui, |ui| {
+                            let (view_text, view_bg) = if state.camera.first_person {
+                                (
+                                    format!(" Vista: 1ª Persona (FPS — {fps_slot_tag}) "),
+                                    egui::Color32::from_rgb(35, 130, 65),
+                                )
+                            } else {
+                                (
+                                    " Vista: 3ª Persona ".to_string(),
+                                    egui::Color32::from_rgb(165, 45, 45),
+                                )
+                            };
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new(view_text)
+                                            .strong()
+                                            .color(egui::Color32::WHITE),
+                                    )
+                                    .fill(view_bg),
+                                )
+                                .on_hover_text(
+                                    "Passa tra 3ª Persona e 1ª Persona (First Person Shoot su Cannone 1 o Cannone 2). Scorciatoia: Triangolo o V/C.",
+                                )
+                                .clicked()
+                            {
+                                let slot = state.camera.fps_slot();
+                                if !state.camera.first_person {
+                                    state.player_enabled[slot] = true;
+                                }
+                                state
+                                    .camera
+                                    .set_first_person(!state.camera.first_person, state.player);
+                            }
+                            ui.horizontal(|ui| {
+                                ui.label("Cannone 1ª persona:");
+                                let mut selected = state.camera.fps_cannon_slot.min(1);
+                                let c1 = ui.radio_value(&mut selected, 0, "Cannone 1 (G1)");
+                                let c2 = ui.radio_value(&mut selected, 1, "Cannone 2 (G2)");
+                                if c1.changed() || c2.changed() {
+                                    state.camera.fps_cannon_slot = selected;
+                                    if state.camera.first_person {
+                                        state.player_enabled[selected as usize] = true;
+                                        state.camera.sync_from_fps_cannon(state.player);
+                                    }
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Postazione 1ª persona:");
+                                let mut pullback = state.camera.fps_pullback_enabled;
+                                let m_center = ui
+                                    .radio_value(&mut pullback, false, "Centro nave")
+                                    .on_hover_text(
+                                        "Modalità classica: cannone sempre al centro dell'astronave; la rotella fa zoom ottico.",
+                                    );
+                                let m_pull = ui
+                                    .radio_value(&mut pullback, true, "Arretramento (fuori cupola)")
+                                    .on_hover_text(
+                                        "La rotella allontana la postazione di sparo fino a 4,5× il raggio della cupola, con sparo anche da fuori cupola e doppia rotazione.",
+                                    );
+                                if m_center.changed() || m_pull.changed() {
+                                    state.camera.fps_pullback_enabled = pullback;
+                                    if !pullback {
+                                        state.camera.fps_pullback = 0.0;
+                                        state.camera.fps_pullback_target = 0.0;
+                                        if state.camera.first_person {
+                                            state.camera.sync_from_fps_cannon(state.player);
+                                        }
+                                    } else {
+                                        state.camera.fps_wheel_zoom = 0.0;
+                                    }
+                                }
+                            });
+                            ui.checkbox(
+                                &mut state.camera.fps_scope_enabled,
+                                "Cannocchiale 1ª persona (da arretrato)",
+                            )
+                            .on_hover_text(
+                                "Quando il cannone è arretrato in 1ª persona, mostra a destra vicino alla minimappa la vista ingrandita nel cannocchiale circolare con bersagli e mirini.",
+                            );
+                            ui.checkbox(
+                                &mut state.camera.fps_deadzone_box_visible,
+                                "Riquadro limiti rotazione mondo (1ª pers. arretrata)",
+                            )
+                            .on_hover_text(
+                                "Evidenzia con linee sobrie e trasparenti l'area rettangolare entro cui il puntatore si muove senza ruotare il mondo.",
+                            );
+                            let mut dz_changed = false;
+                            ui.horizontal(|ui| {
+                                ui.label("Limiti rotazione H (SX/DX):");
+                                dz_changed |= ui
+                                    .add(
+                                        egui::Slider::new(
+                                            &mut state.camera.fps_deadzone_h_pct,
+                                            20.0..=150.0,
+                                        )
+                                        .fixed_decimals(0)
+                                        .suffix("%"),
+                                    )
+                                    .on_hover_text(
+                                        "Ampiezza orizzontale della zona libera prima che il mondo ruoti lateralmente.",
+                                    )
+                                    .changed();
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Limiti rotazione V (SU/GIÙ):");
+                                dz_changed |= ui
+                                    .add(
+                                        egui::Slider::new(
+                                            &mut state.camera.fps_deadzone_v_pct,
+                                            20.0..=150.0,
+                                        )
+                                        .fixed_decimals(0)
+                                        .suffix("%"),
+                                    )
+                                    .on_hover_text(
+                                        "Ampiezza verticale della zona libera prima che la visuale si inclini.",
+                                    )
+                                    .changed();
+                            });
+                            if dz_changed && state.camera.fps_is_pulled_back() {
+                                state.camera.sync_from_fps_cannon(state.player);
+                            }
+                            ui.add_space(3.0);
+                            ui.horizontal(|ui| {
+                                if ui.button("Reset Pos").clicked() {
+                                    actions.reset_clicked = true;
+                                }
+                                if ui.button("Reset Vista").clicked() {
+                                    actions.reset_view_clicked = true;
+                                }
+                            });
+                        });
+                    });
+
+                ui.add_space(4.0);
+                // Sottoriquadro: Controlli, Sensibilità & Puntatore
+                egui::Frame::group(ui.style())
+                    .fill(hud_group_fill())
+                    .show(ui, |ui| {
+                        egui::CollapsingHeader::new(
+                            egui::RichText::new("Controlli, Sensibilità & Puntatore")
+                                .strong()
+                                .color(egui::Color32::from_rgb(135, 220, 255)),
+                        )
+                        .id_salt("controls_sens_box")
+                        .default_open(false)
+                        .open(force_panels_open)
+                        .show(ui, |ui| {
+                            ui.checkbox(state.swap_sticks, "Inverti stick (SX <-> DX)");
+                            ui.checkbox(
+                                state.invert_cannon_y,
+                                "Inverti su/giù cannone (Stick DX / Mouse DX)",
+                            );
+                            ui.checkbox(
+                                state.rotate_turret_with_world,
+                                "Gira mondo ruota anche torretta",
+                            );
+                            ui.horizontal(|ui| {
+                                ui.label("Pausa azimut 45°:");
+                                ui.add(
+                                    egui::DragValue::new(state.yaw_detent_ms)
+                                        .range(0..=1000)
+                                        .speed(2.0)
+                                        .suffix(" ms"),
+                                )
+                                .on_hover_text(
+                                    "Durata della breve pausa sui multipli di 45° durante la rotazione mondo (0 = OFF).",
+                                );
+                                if *state.yaw_detent_ms == 0 {
+                                    ui.small("(OFF)");
+                                }
+                            });
+                            ui.checkbox(
+                                state.alarm_priority_target,
+                                "Priorità bersagli in pre-allarme / allarme",
+                            )
+                            .on_hover_text(
+                                "Se attivo, con Sniffer o Automatico i cannoni interrompono il bersaglio attuale per individuare e centrare subito l'avversario entrato nei cerchi giallo (pre-allarme) o rosso (allarme).",
+                            );
+                            ui.checkbox(
+                                state.sniffer_aim_line,
+                                "Sniffer: bersaglio più vicino alla linea di tiro",
+                            )
+                            .on_hover_text(
+                                "Se attivo, lo Sniffer cerca il bersaglio più vicino alla linea di tiro attuale del cannone invece del più vicino alla torretta.",
+                            );
+                            ui.add_space(3.0);
+                            ui.add(
+                                egui::Slider::new(state.move_speed_pct, 10.0..=150.0)
+                                    .text("Velocità")
+                                    .suffix("%")
+                                    .step_by(1.0),
+                            );
+                            ui.add(
+                                egui::Slider::new(state.rot_speed_pct, 10.0..=150.0)
+                                    .text("Rotazione")
+                                    .suffix("%")
+                                    .step_by(1.0),
+                            );
+                            ui.horizontal(|ui| {
+                                ui.checkbox(state.auto_yaw_enabled, "Auto-rotazione azimut")
+                                    .on_hover_text(
+                                        "Ruota continuamente mondo e torretta insieme (0..360°), sommandosi alle altre rotazioni.",
+                                    );
+                                ui.add(
+                                    egui::DragValue::new(state.auto_yaw_deg_per_sec)
+                                        .range(-180.0..=180.0)
+                                        .speed(0.5)
+                                        .suffix(" °/s"),
+                                );
+                                ui.add_enabled(
+                                    *state.auto_yaw_enabled,
+                                    egui::Checkbox::new(state.auto_yaw_paused, "Pausa"),
+                                )
+                                .on_hover_text(
+                                    "Mette in pausa temporanea la rotazione continua azimut.",
+                                );
+                            });
+                            ui.add(
+                                egui::Slider::new(state.mouse_sens_pct, 10.0..=200.0)
+                                    .text("Sensibilità mouse")
+                                    .suffix("%")
+                                    .step_by(1.0),
+                            );
+                            ui.add(
+                                egui::Slider::new(state.stick_sens_pct, 10.0..=200.0)
+                                    .text("Sensibilità stick")
+                                    .suffix("%")
+                                    .step_by(1.0),
+                            )
+                            .on_hover_text(
+                                "Regola la sensibilità degli stick analogici del joystick (mira e rotazione vista).",
+                            );
+                            ui.horizontal(|ui| {
+                                ui.label("Puntatore gioco:");
+                                let modes = [
+                                    (
+                                        GameCursorMode::Default,
+                                        "Normale",
+                                        "Puntatore di sistema standard anche nell'area di gioco.",
+                                    ),
+                                    (
+                                        GameCursorMode::CrosshairOs,
+                                        "Croce OS",
+                                        "Cursore a croce standard di sistema sull'area di gioco.",
+                                    ),
+                                    (
+                                        GameCursorMode::CustomOs,
+                                        "Mirino OS",
+                                        "Cursore personalizzato di sistema (mirino RGBA) sull'area di gioco.",
+                                    ),
+                                    (
+                                        GameCursorMode::InGame,
+                                        "Mirino In-Game",
+                                        "Nasconde il cursore di sistema sull'area di gioco e disegna un mirino dinamico in-game.",
+                                    ),
+                                ];
+                                for (mode, label, tip) in modes {
+                                    if ui
+                                        .selectable_label(*state.game_cursor_mode == mode, label)
+                                        .on_hover_text(tip)
+                                        .clicked()
+                                    {
+                                        *state.game_cursor_mode = mode;
+                                    }
+                                }
+                            });
+                            ui.checkbox(
+                                state.mouse_lock_in_game,
+                                "Blocca mouse in gioco (esci con N o ESC)",
+                            )
+                            .on_hover_text(
+                                "Quando clicchi nell'area di gioco (o rientri con N), blocca il mouse dentro la finestra con rotazione libera a 360°; premi ESC per liberarlo o N per passare alle Opzioni.",
+                            );
+                        });
+                    });
+
+                ui.add_space(4.0);
+                // Sottoriquadro: Ambiente, Universo, Cupole & Rotta
+                egui::Frame::group(ui.style())
+                    .fill(hud_group_fill())
+                    .show(ui, |ui| {
+                        egui::CollapsingHeader::new(
+                            egui::RichText::new("Ambiente, Universo, Cupole & Rotta")
+                                .strong()
+                                .color(egui::Color32::from_rgb(175, 200, 255)),
+                        )
+                        .id_salt("environment_universe_box")
+                        .default_open(false)
+                        .open(force_panels_open)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.checkbox(state.show_universe, "Sfera universo");
+                                ui.add_enabled(
+                                    *state.show_universe,
+                                    egui::Checkbox::new(state.universe_twinkle, "Baluginio"),
+                                );
+                                if ui.button("Cambio universo").clicked() {
+                                    actions.change_universe_clicked = true;
+                                }
+                            });
+                            ui.add_enabled_ui(!*state.show_universe, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.add_space(12.0);
+                                    ui.label("Colore sfondo (senza universo):");
+                                    ui.color_edit_button_srgb(state.bg_color_no_universe)
+                                        .on_hover_text(
+                                            "Scegli il colore di sfondo della finestra 3D e del cannocchiale quando 'Sfera universo' è disattiva.",
+                                        );
+                                    for (label, rgb) in [
+                                        ("Notte", [8u8, 16, 47]),
+                                        ("Nero", [0u8, 0, 0]),
+                                        ("Grigio", [34u8, 38, 46]),
+                                        ("Cielo", [22u8, 52, 92]),
+                                    ] {
+                                        let selected = *state.bg_color_no_universe == rgb;
+                                        if ui.selectable_label(selected, label).clicked() {
+                                            *state.bg_color_no_universe = rgb;
+                                        }
+                                    }
+                                });
+                            });
+                            ui.horizontal(|ui| {
+                                ui.checkbox(state.interstellar_travel, "Rotta interstellare");
+                                ui.add_enabled_ui(*state.interstellar_travel, |ui| {
+                                    ui.label("Velocità:");
+                                    ui.add(
+                                        egui::Slider::new(state.interstellar_speed, 0.0..=100.0)
+                                            .fixed_decimals(0)
+                                            .suffix("%"),
+                                    );
+                                    if ui.button("Nuova meta").clicked() {
+                                        actions.new_interstellar_dest_clicked = true;
+                                    }
+                                });
+                            });
+                            if *state.interstellar_travel {
+                                ui.horizontal(|ui| {
+                                    ui.add_space(12.0);
+                                    ui.checkbox(
+                                        state.interstellar_ship_align,
+                                        "Adatta astronave alla rotta",
+                                    );
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.add_space(12.0);
+                                    ui.checkbox(
+                                        state.interstellar_route_ref_points,
+                                        "Punti riferimento rotta (N/E/S/O)",
+                                    )
+                                    .on_hover_text(
+                                        "Mostra i 4 punti di riferimento (Nord blu, Est rosso, Sud giallo, Ovest verde) sul piano base e sulla strada visibile, con le 4 linee perpendicolari di collegamento.",
+                                    );
+                                });
+                                if *state.interstellar_route_ref_points {
+                                    ui.horizontal(|ui| {
+                                        ui.add_space(24.0);
+                                        ui.label("Distanza N–S:");
+                                        ui.add(
+                                            egui::Slider::new(
+                                                state.interstellar_ref_ns_pct,
+                                                10.0..=100.0,
+                                            )
+                                            .fixed_decimals(0)
+                                            .suffix("%"),
+                                        );
+                                    });
+                                    ui.horizontal(|ui| {
+                                        ui.add_space(24.0);
+                                        ui.label("Distanza O–E:");
+                                        ui.add(
+                                            egui::Slider::new(
+                                                state.interstellar_ref_we_pct,
+                                                10.0..=100.0,
+                                            )
+                                            .fixed_decimals(0)
+                                            .suffix("%"),
+                                        );
+                                    });
+                                }
+                                ui.horizontal(|ui| {
+                                    ui.add_space(12.0);
+                                    ui.checkbox(state.interstellar_route_markers, "Strada e meta");
+                                    ui.add_enabled_ui(*state.interstellar_route_markers, |ui| {
+                                        ui.label("Col:");
+                                        ui.add(
+                                            egui::TextEdit::singleline(
+                                                state.interstellar_road_color,
+                                            )
+                                            .desired_width(78.0)
+                                            .hint_text("#383C4233"),
+                                        );
+                                    });
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.add_space(12.0);
+                                    ui.label("Altezza strada:");
+                                    ui.add(
+                                        egui::Slider::new(
+                                            state.interstellar_road_height,
+                                            1.0..=20.0,
+                                        )
+                                        .fixed_decimals(0)
+                                        .suffix(" m"),
+                                    );
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.add_space(12.0);
+                                    ui.checkbox(state.interstellar_asteroids_enabled, "Asteroidi");
+                                    ui.add_enabled_ui(*state.interstellar_asteroids_enabled, |ui| {
+                                        ui.checkbox(
+                                            state.interstellar_geometric_asteroids,
+                                            "Asteroidi poligonali geometrici",
+                                        )
+                                        .on_hover_text(
+                                            "Se attivo, include anche i primi 4 solidi geometrici (ottaedro, tronco di piramide, cubo, sfera) oltre alle mesh asteroide.",
+                                        );
+                                    });
+                                });
+                            }
+                            ui.horizontal(|ui| {
+                                ui.checkbox(state.show_grid, "Griglia");
+                                ui.checkbox(state.show_compass, "Bussola");
+                                ui.checkbox(state.show_minimap, "Minimappa");
+                                ui.checkbox(state.show_arrow, "Freccia");
+                            });
+                            ui.horizontal(|ui| {
+                                ui.checkbox(state.show_outer_dome, "Cupola esterna");
+                                ui.checkbox(state.show_barrier_dome, "Cupola protezione interna");
+                            });
+                            ui.horizontal(|ui| {
+                                ui.add_enabled(
+                                    *state.show_outer_dome,
+                                    egui::Checkbox::new(state.show_outer_wire, "Fili cupola est."),
+                                );
+                                ui.add_enabled(
+                                    *state.show_outer_dome && *state.show_outer_wire,
+                                    egui::Checkbox::new(
+                                        state.cull_outer_wire_back,
+                                        "Solo fronte est.",
+                                    ),
+                                );
+                            });
+                            ui.horizontal(|ui| {
+                                ui.add_enabled(
+                                    *state.show_barrier_dome,
+                                    egui::Checkbox::new(
+                                        state.show_barrier_wire,
+                                        "Fili cupola int.",
+                                    ),
+                                );
+                                ui.add_enabled(
+                                    *state.show_barrier_dome && *state.show_barrier_wire,
+                                    egui::Checkbox::new(
+                                        state.cull_barrier_wire_back,
+                                        "Solo fronte int.",
+                                    ),
+                                );
+                            });
+                            ui.checkbox(state.show_dome_breaches, "Squarcio con alone su cupola")
+                                .on_hover_text(
+                                    "Mostra lo squarcio luminoso con alone sulla cupola esterna quando un avversario la attraversa.",
+                                );
+                            ui.checkbox(state.show_alarm_rings, "Cerchi pre-allarme / allarme")
+                                .on_hover_text(
+                                    "Mostra le circonferenze gialle (pre-allarme) e rossa (allarme) attorno alla torretta.",
+                                );
+                            ui.horizontal(|ui| {
+                                ui.label("Terreno:");
+                                for (val, label) in [
+                                    (0_u8, "0:Nessuno"),
+                                    (1_u8, "1:Erba"),
+                                    (2_u8, "2:Sabbia"),
+                                    (3_u8, "3:Terriccio"),
+                                    (4_u8, "4:Vetro"),
+                                ] {
+                                    ui.selectable_value(state.ground_terrain, val, label);
+                                }
+                            });
+                            if *state.ground_terrain == 4 {
+                                ui.horizontal(|ui| {
+                                    ui.add_space(12.0);
+                                    ui.label("Vetro:");
+                                    ui.add(
+                                        egui::Slider::new(
+                                            state.ground_glass_alpha_pct,
+                                            1.0..=70.0,
+                                        )
+                                        .fixed_decimals(0)
+                                        .suffix("%"),
+                                    );
+                                });
+                            }
+                            ui.checkbox(
+                                state.show_enemy_droplines,
+                                "Filo a piombo e ombra bersagli",
+                            );
+                            ui.checkbox(
+                                state.show_aim_arc_guides,
+                                "Linee alzo e arco cupola esterna",
+                            );
+                            ui.checkbox(
+                                state.depth_lighting_fog,
+                                "Luce camera + nebbia profondità",
+                            );
+                            ui.checkbox(state.hide_scan_on_lock, "Nascondi piramide");
+                            ui.horizontal(|ui| {
+                                ui.checkbox(state.show_scan_tunnel, "Sezioni tunnel (A)");
+                                ui.checkbox(state.show_scan_target_slice, "Sezione bersaglio (B)");
+                            });
+                        });
+                    });
+
+                ui.add_space(4.0);
+                // Sottoriquadro: Torretta & Cannoni
+                egui::Frame::group(ui.style())
+                    .fill(hud_group_fill())
+                    .show(ui, |ui| {
+                        egui::CollapsingHeader::new(
+                            egui::RichText::new("Torretta & Cannoni")
+                                .strong()
+                                .color(egui::Color32::from_rgb(255, 200, 125)),
+                        )
+                        .id_salt("turret_cannons_box")
+                        .default_open(false)
+                        .open(force_panels_open)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label("Torretta e cannoni:");
+                                if ui
+                                    .selectable_label(!*state.use_turret_mesh, "Solido")
+                                    .on_hover_text("Geometria classica originale (sfera/cilindri).")
+                                    .clicked()
+                                {
+                                    *state.use_turret_mesh = false;
+                                }
+                                if ui
+                                    .selectable_label(
+                                        *state.use_turret_mesh && !*state.turret_mesh_mh,
+                                        "Mesh Basso",
+                                    )
+                                    .on_hover_text("Mesh 3D texturizzata (torretta/cannone).")
+                                    .clicked()
+                                {
+                                    *state.use_turret_mesh = true;
+                                    *state.turret_mesh_mh = false;
+                                }
+                                if ui
+                                    .selectable_label(
+                                        *state.use_turret_mesh && *state.turret_mesh_mh,
+                                        "Mesh MH",
+                                    )
+                                    .on_hover_text(
+                                        "Mesh 3D texturizzata medio-alta (torretta_MH/cannone_MH).",
+                                    )
+                                    .clicked()
+                                {
+                                    *state.use_turret_mesh = true;
+                                    *state.turret_mesh_mh = true;
+                                }
+                            });
+                            ui.checkbox(state.turret_dark_color, "Torretta scura (antracite)");
+                            ui.add(
+                                egui::Slider::new(state.turret_scale, 1.0..=10.0)
+                                    .text("Torretta e cannone")
+                                    .suffix("x")
+                                    .step_by(0.1),
+                            );
+                            ui.add(
+                                egui::Slider::new(state.sphere_alpha_pct, 0.0..=100.0)
+                                    .text("Opacità cubo")
+                                    .suffix("%")
+                                    .step_by(1.0),
+                            );
+                            ui.add(
+                                egui::Slider::new(state.nose_alpha_pct, 10.0..=100.0)
+                                    .text("Opacità naso")
+                                    .suffix("%")
+                                    .step_by(1.0),
+                            );
+                        });
+                    });
+
+                ui.add_space(4.0);
+                // Sottoriquadro: Gioco senza distrazioni
                 egui::Frame::group(ui.style())
                     .fill(hud_group_fill())
                     .show(ui, |ui| {
@@ -1595,6 +2190,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                         )
                         .id_salt("distraction_free_box")
                         .default_open(false)
+                        .open(force_panels_open)
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 if ui.button("Nascondi tutto").clicked() {
@@ -1628,511 +2224,150 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                             );
                         });
                     });
-                ui.horizontal(|ui| {
-                    ui.checkbox(state.show_universe, "Sfera universo");
-                    ui.add_enabled(
-                        *state.show_universe,
-                        egui::Checkbox::new(state.universe_twinkle, "Baluginio"),
-                    );
-                    if ui.button("Cambio universo").clicked() {
-                        actions.change_universe_clicked = true;
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.checkbox(state.interstellar_travel, "Rotta interstellare");
-                    ui.add_enabled_ui(*state.interstellar_travel, |ui| {
-                        ui.label("Velocità:");
-                        ui.add(
-                            egui::Slider::new(state.interstellar_speed, 0.0..=100.0)
-                                .fixed_decimals(0)
-                                .suffix("%"),
-                        );
-                        if ui.button("Nuova meta").clicked() {
-                            actions.new_interstellar_dest_clicked = true;
-                        }
-                    });
-                });
-                if *state.interstellar_travel {
-                    ui.horizontal(|ui| {
-                        ui.add_space(12.0);
-                        ui.checkbox(state.interstellar_ship_align, "Adatta astronave alla rotta");
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(12.0);
-                        ui.checkbox(
-                            state.interstellar_route_ref_points,
-                            "Punti riferimento rotta (N/E/S/O)",
-                        )
-                        .on_hover_text(
-                            "Mostra i 4 punti di riferimento (Nord blu, Est rosso, Sud giallo, Ovest verde) sul piano base e sulla strada visibile, con le 4 linee perpendicolari di collegamento.",
-                        );
-                    });
-                    if *state.interstellar_route_ref_points {
-                        ui.horizontal(|ui| {
-                            ui.add_space(24.0);
-                            ui.label("Distanza N–S:");
-                            ui.add(
-                                egui::Slider::new(state.interstellar_ref_ns_pct, 10.0..=100.0)
-                                    .fixed_decimals(0)
-                                    .suffix("%"),
-                            );
-                        });
-                        ui.horizontal(|ui| {
-                            ui.add_space(24.0);
-                            ui.label("Distanza O–E:");
-                            ui.add(
-                                egui::Slider::new(state.interstellar_ref_we_pct, 10.0..=100.0)
-                                    .fixed_decimals(0)
-                                    .suffix("%"),
-                            );
-                        });
-                    }
-                    ui.horizontal(|ui| {
-                        ui.add_space(12.0);
-                        ui.checkbox(state.interstellar_route_markers, "Strada e meta");
-                        ui.add_enabled_ui(*state.interstellar_route_markers, |ui| {
-                            ui.label("Col:");
-                            ui.add(
-                                egui::TextEdit::singleline(state.interstellar_road_color)
-                                    .desired_width(78.0)
-                                    .hint_text("#383C4233"),
-                            );
-                        });
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(12.0);
-                        ui.label("Altezza strada:");
-                        ui.add(
-                            egui::Slider::new(state.interstellar_road_height, 1.0..=20.0)
-                                .fixed_decimals(0)
-                                .suffix(" m"),
-                        );
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(12.0);
-                        ui.checkbox(state.interstellar_asteroids_enabled, "Asteroidi");
-                        ui.add_enabled_ui(*state.interstellar_asteroids_enabled, |ui| {
-                            ui.checkbox(
-                                state.interstellar_geometric_asteroids,
-                                "Asteroidi poligonali geometrici",
-                            )
-                            .on_hover_text(
-                                "Se attivo, include anche i primi 4 solidi geometrici (ottaedro, tronco di piramide, cubo, sfera) oltre alle mesh asteroide.",
-                            );
-                        });
-                    });
-                }
-                ui.horizontal(|ui| {
-                    ui.add_enabled(
-                        *state.show_outer_dome,
-                        egui::Checkbox::new(state.show_outer_wire, "Fili cupola est."),
-                    );
-                    ui.add_enabled(
-                        *state.show_outer_dome && *state.show_outer_wire,
-                        egui::Checkbox::new(state.cull_outer_wire_back, "Solo fronte est."),
-                    );
-                });
-                ui.horizontal(|ui| {
-                    ui.add_enabled(
-                        *state.show_barrier_dome,
-                        egui::Checkbox::new(state.show_barrier_wire, "Fili cupola int."),
-                    );
-                    ui.add_enabled(
-                        *state.show_barrier_dome && *state.show_barrier_wire,
-                        egui::Checkbox::new(state.cull_barrier_wire_back, "Solo fronte int."),
-                    );
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Terreno:");
-                    for (val, label) in [
-                        (0_u8, "0:Nessuno"),
-                        (1_u8, "1:Erba"),
-                        (2_u8, "2:Sabbia"),
-                        (3_u8, "3:Terriccio"),
-                        (4_u8, "4:Vetro"),
-                    ] {
-                        ui.selectable_value(state.ground_terrain, val, label);
-                    }
-                });
-                if *state.ground_terrain == 4 {
-                    ui.horizontal(|ui| {
-                        ui.add_space(12.0);
-                        ui.label("Vetro:");
-                        ui.add(
-                            egui::Slider::new(state.ground_glass_alpha_pct, 1.0..=70.0)
-                                .fixed_decimals(0)
-                                .suffix("%"),
-                        );
-                    });
-                }
-                ui.checkbox(
-                    state.show_enemy_droplines,
-                    "Filo a piombo e ombra bersagli",
-                );
-                ui.checkbox(
-                    state.show_aim_arc_guides,
-                    "Linee alzo e arco cupola esterna",
-                );
-                ui.checkbox(
-                    state.depth_lighting_fog,
-                    "Luce camera + nebbia profondità",
-                );
-                ui.checkbox(
-                    state.hide_scan_on_lock,
-                    "Nascondi piramide",
-                );
-                ui.horizontal(|ui| {
-                    ui.checkbox(state.show_scan_tunnel, "Sezioni tunnel (A)");
-                    ui.checkbox(state.show_scan_target_slice, "Sezione bersaglio (B)");
-                });
 
                 ui.add_space(4.0);
-                ui.add(
-                    egui::Slider::new(state.move_speed_pct, 10.0..=150.0)
-                        .text("Velocità")
-                        .suffix("%")
-                        .step_by(1.0),
-                );
-                ui.add(
-                    egui::Slider::new(state.rot_speed_pct, 10.0..=150.0)
-                        .text("Rotazione")
-                        .suffix("%")
-                        .step_by(1.0),
-                );
-                ui.horizontal(|ui| {
-                    ui.checkbox(state.auto_yaw_enabled, "Auto-rotazione azimut")
-                        .on_hover_text("Ruota continuamente mondo e torretta insieme (0..360°), sommandosi alle altre rotazioni.");
-                    ui.add(
-                        egui::DragValue::new(state.auto_yaw_deg_per_sec)
-                            .range(-180.0..=180.0)
-                            .speed(0.5)
-                            .suffix(" °/s"),
-                    );
-                    ui.add_enabled(
-                        *state.auto_yaw_enabled,
-                        egui::Checkbox::new(state.auto_yaw_paused, "Pausa"),
-                    )
-                    .on_hover_text("Mette in pausa temporanea la rotazione continua azimut.");
-                });
-                ui.add(
-                    egui::Slider::new(state.mouse_sens_pct, 10.0..=200.0)
-                        .text("Sensibilità mouse")
-                        .suffix("%")
-                        .step_by(1.0),
-                );
-                ui.add(
-                    egui::Slider::new(state.stick_sens_pct, 10.0..=200.0)
-                        .text("Sensibilità stick")
-                        .suffix("%")
-                        .step_by(1.0),
-                )
-                .on_hover_text("Regola la sensibilità degli stick analogici del joystick (mira e rotazione vista).");
-                ui.horizontal(|ui| {
-                    ui.label("Puntatore gioco:");
-                    let modes = [
-                        (
-                            GameCursorMode::Default,
-                            "Normale",
-                            "Puntatore di sistema standard anche nell'area di gioco.",
-                        ),
-                        (
-                            GameCursorMode::CrosshairOs,
-                            "Croce OS",
-                            "Cursore a croce standard di sistema sull'area di gioco.",
-                        ),
-                        (
-                            GameCursorMode::CustomOs,
-                            "Mirino OS",
-                            "Cursore personalizzato di sistema (mirino RGBA) sull'area di gioco.",
-                        ),
-                        (
-                            GameCursorMode::InGame,
-                            "Mirino In-Game",
-                            "Nasconde il cursore di sistema sull'area di gioco e disegna un mirino dinamico in-game.",
-                        ),
-                    ];
-                    for (mode, label, tip) in modes {
-                        if ui
-                            .selectable_label(*state.game_cursor_mode == mode, label)
-                            .on_hover_text(tip)
-                            .clicked()
-                        {
-                            *state.game_cursor_mode = mode;
-                        }
-                    }
-                });
-                ui.checkbox(
-                    state.mouse_lock_in_game,
-                    "Blocca mouse in gioco (esci con N o ESC)",
-                )
-                .on_hover_text(
-                    "Quando clicchi nell'area di gioco (o rientri con N), blocca il mouse dentro la finestra con rotazione libera a 360°; premi ESC per liberarlo o N per passare alle Opzioni.",
-                );
-                ui.add(
-                    egui::Slider::new(state.sphere_alpha_pct, 0.0..=100.0)
-                        .text("Opacità cubo")
-                        .suffix("%")
-                        .step_by(1.0),
-                );
-                ui.add(
-                    egui::Slider::new(state.nose_alpha_pct, 10.0..=100.0)
-                        .text("Opacità naso")
-                        .suffix("%")
-                        .step_by(1.0),
-                );
-                ui.horizontal(|ui| {
-                    ui.label("Torretta e cannoni:");
-                    if ui
-                        .selectable_label(!*state.use_turret_mesh, "Solido")
-                        .on_hover_text("Geometria classica originale (sfera/cilindri).")
-                        .clicked()
-                    {
-                        *state.use_turret_mesh = false;
-                    }
-                    if ui
-                        .selectable_label(*state.use_turret_mesh && !*state.turret_mesh_mh, "Mesh Basso")
-                        .on_hover_text("Mesh 3D texturizzata (torretta/cannone).")
-                        .clicked()
-                    {
-                        *state.use_turret_mesh = true;
-                        *state.turret_mesh_mh = false;
-                    }
-                    if ui
-                        .selectable_label(*state.use_turret_mesh && *state.turret_mesh_mh, "Mesh MH")
-                        .on_hover_text("Mesh 3D texturizzata medio-alta (torretta_MH/cannone_MH).")
-                        .clicked()
-                    {
-                        *state.use_turret_mesh = true;
-                        *state.turret_mesh_mh = true;
-                    }
-                });
-                ui.checkbox(state.turret_dark_color, "Torretta scura (antracite)");
-                ui.add(
-                    egui::Slider::new(state.turret_scale, 1.0..=10.0)
-                        .text("Torretta e cannone")
-                        .suffix("x")
-                        .step_by(0.1),
-                );
-
-                ui.add_space(4.0);
-                let fps_slot_tag = if state.camera.fps_slot() == 0 { "G1" } else { "G2" };
-                let (view_text, view_bg) = if state.camera.first_person {
-                    (
-                        format!(" Vista: 1ª Persona (FPS — {fps_slot_tag}) "),
-                        egui::Color32::from_rgb(35, 130, 65),
-                    )
-                } else {
-                    (
-                        " Vista: 3ª Persona ".to_string(),
-                        egui::Color32::from_rgb(165, 45, 45),
-                    )
-                };
-                if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new(view_text)
+                // Sottoriquadro: Partite, Salvataggi & Primo avvio
+                egui::Frame::group(ui.style())
+                    .fill(hud_group_fill())
+                    .show(ui, |ui| {
+                        egui::CollapsingHeader::new(
+                            egui::RichText::new("Partite, Salvataggi & Primo avvio")
                                 .strong()
-                                .color(egui::Color32::WHITE),
+                                .color(egui::Color32::from_rgb(255, 210, 125)),
                         )
-                        .fill(view_bg),
-                    )
-                    .on_hover_text(
-                        "Passa tra 3ª Persona e 1ª Persona (First Person Shoot su Cannone 1 o Cannone 2). Scorciatoia: Triangolo o V/C.",
-                    )
-                    .clicked()
-                {
-                    let slot = state.camera.fps_slot();
-                    if !state.camera.first_person {
-                        state.player_enabled[slot] = true;
-                    }
-                    state
-                        .camera
-                        .set_first_person(!state.camera.first_person, state.player);
-                }
-                ui.horizontal(|ui| {
-                    ui.label("Cannone 1ª persona:");
-                    let mut selected = state.camera.fps_cannon_slot.min(1);
-                    let c1 = ui.radio_value(&mut selected, 0, "Cannone 1 (G1)");
-                    let c2 = ui.radio_value(&mut selected, 1, "Cannone 2 (G2)");
-                    if c1.changed() || c2.changed() {
-                        state.camera.fps_cannon_slot = selected;
-                        if state.camera.first_person {
-                            state.player_enabled[selected as usize] = true;
-                            state.camera.sync_from_fps_cannon(state.player);
-                        }
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Postazione 1ª persona:");
-                    let mut pullback = state.camera.fps_pullback_enabled;
-                    let m_center = ui
-                        .radio_value(&mut pullback, false, "Centro nave")
-                        .on_hover_text(
-                            "Modalità classica: cannone sempre al centro dell'astronave; la rotella fa zoom ottico.",
-                        );
-                    let m_pull = ui
-                        .radio_value(&mut pullback, true, "Arretramento (fuori cupola)")
-                        .on_hover_text(
-                            "La rotella allontana la postazione di sparo fino a 4,5× il raggio della cupola, con sparo anche da fuori cupola e doppia rotazione.",
-                        );
-                    if m_center.changed() || m_pull.changed() {
-                        state.camera.fps_pullback_enabled = pullback;
-                        if !pullback {
-                            state.camera.fps_pullback = 0.0;
-                            state.camera.fps_pullback_target = 0.0;
-                            if state.camera.first_person {
-                                state.camera.sync_from_fps_cannon(state.player);
+                        .id_salt("saves_first_launch_box")
+                        .default_open(false)
+                        .open(force_panels_open)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .button("Salva JSON…")
+                                    .on_hover_text(
+                                        "Salva lo stato predefinito e (opzionale) una copia con nome partita.",
+                                    )
+                                    .clicked()
+                                {
+                                    actions.open_save_dialog_clicked = true;
+                                }
+                                if ui
+                                    .button("Carica partita…")
+                                    .on_hover_text(
+                                        "Ricarica uno stato/partita JSON salvato in ~/Downloads.",
+                                    )
+                                    .clicked()
+                                {
+                                    actions.open_load_dialog_clicked = true;
+                                }
+                            });
+                            ui.add_space(3.0);
+                            let has_custom_fl = crate::state::has_custom_first_launch_json();
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .button(
+                                        egui::RichText::new("Imposta come primo avvio")
+                                            .color(egui::Color32::from_rgb(130, 240, 175)),
+                                    )
+                                    .on_hover_text(
+                                        "Salva il setup corrente come 'primo avvio personalizzato' (~/Downloads/rust_joystick_first_launch.json), senza modificare il default di fabbrica nel .dmg.",
+                                    )
+                                    .clicked()
+                                {
+                                    actions.save_custom_first_launch_clicked = true;
+                                }
+                                if ui
+                                    .add_enabled(
+                                        has_custom_fl,
+                                        egui::Button::new("Usa fabbrica"),
+                                    )
+                                    .on_hover_text(
+                                        "Rimuove il setup di primo avvio personalizzato e torna al default di fabbrica incluso nel .dmg.",
+                                    )
+                                    .clicked()
+                                {
+                                    actions.clear_custom_first_launch_clicked = true;
+                                }
+                            });
+                            ui.small(if has_custom_fl {
+                                egui::RichText::new("Primo avvio attivo: Personalizzato (locale)")
+                                    .color(egui::Color32::from_rgb(130, 240, 175))
+                            } else {
+                                egui::RichText::new("Primo avvio attivo: Default di fabbrica")
+                                    .color(egui::Color32::from_rgb(165, 200, 220))
+                            });
+                            ui.add_space(3.0);
+                            if ui
+                                .button(
+                                    egui::RichText::new("Simula primo avvio (ripristina default)")
+                                        .color(egui::Color32::from_rgb(255, 205, 115)),
+                                )
+                                .on_hover_text(
+                                    "Chiede conferma, poi elimina ~/Downloads/rust_joystick_state.json e riparte dal setup scelto (personalizzato o di fabbrica).",
+                                )
+                                .clicked()
+                            {
+                                actions.open_first_launch_confirm_clicked = true;
                             }
-                        } else {
-                            state.camera.fps_wheel_zoom = 0.0;
-                        }
-                    }
-                });
-                ui.checkbox(
-                    &mut state.camera.fps_scope_enabled,
-                    "Riquadro cannocchiale 1ª persona (da arretrato)",
-                )
-                .on_hover_text(
-                    "Quando il cannone è arretrato in 1ª persona, mostra a destra vicino alla minimappa la vista ingrandita nel cannocchiale con bersagli e mirini.",
-                );
-                ui.checkbox(
-                    &mut state.camera.fps_deadzone_box_visible,
-                    "Riquadro limiti rotazione mondo (1ª pers. arretrata)",
-                )
-                .on_hover_text(
-                    "Evidenzia con linee sobrie e trasparenti l'area rettangolare entro cui il puntatore si muove senza ruotare il mondo.",
-                );
-                let mut dz_changed = false;
-                ui.horizontal(|ui| {
-                    ui.label("Limiti rotazione H (SX/DX):");
-                    dz_changed |= ui
-                        .add(
-                            egui::Slider::new(&mut state.camera.fps_deadzone_h_pct, 20.0..=150.0)
-                                .fixed_decimals(0)
-                                .suffix("%"),
-                        )
-                        .on_hover_text("Ampiezza orizzontale della zona libera prima che il mondo ruoti lateralmente.")
-                        .changed();
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Limiti rotazione V (SU/GIÙ):");
-                    dz_changed |= ui
-                        .add(
-                            egui::Slider::new(&mut state.camera.fps_deadzone_v_pct, 20.0..=150.0)
-                                .fixed_decimals(0)
-                                .suffix("%"),
-                        )
-                        .on_hover_text("Ampiezza verticale della zona libera prima che la visuale si inclini.")
-                        .changed();
-                });
-                if dz_changed && state.camera.fps_is_pulled_back() {
-                    state.camera.sync_from_fps_cannon(state.player);
-                }
+                            ui.small(state.last_save_status);
+                        });
+                    });
 
                 ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    if ui
-                        .button("Salva JSON…")
-                        .on_hover_text(
-                            "Salva lo stato predefinito e (opzionale) una copia con nome partita.",
+                // Sottoriquadro: Aspetto HUD, Widget Dispositivi & Scorciatoie
+                egui::Frame::group(ui.style())
+                    .fill(hud_group_fill())
+                    .show(ui, |ui| {
+                        egui::CollapsingHeader::new(
+                            egui::RichText::new("Aspetto HUD, Widget Dispositivi & Scorciatoie")
+                                .strong()
+                                .color(egui::Color32::from_rgb(185, 205, 225)),
                         )
-                        .clicked()
-                    {
-                        actions.open_save_dialog_clicked = true;
-                    }
-                    if ui
-                        .button("Carica partita…")
-                        .on_hover_text(
-                            "Ricarica uno stato/partita JSON salvato in ~/Downloads.",
-                        )
-                        .clicked()
-                    {
-                        actions.open_load_dialog_clicked = true;
-                    }
-                });
-                ui.add_space(3.0);
-                ui.horizontal(|ui| {
-                    if ui.button("Reset Pos").clicked() {
-                        actions.reset_clicked = true;
-                    }
-                    if ui.button("Reset Vista").clicked() {
-                        actions.reset_view_clicked = true;
-                    }
-                });
-                ui.add_space(3.0);
-                let has_custom_fl = crate::state::has_custom_first_launch_json();
-                ui.horizontal(|ui| {
-                    if ui
-                        .button(
-                            egui::RichText::new("Imposta come primo avvio")
-                                .color(egui::Color32::from_rgb(130, 240, 175)),
-                        )
-                        .on_hover_text(
-                            "Salva il setup corrente come 'primo avvio personalizzato' (~/Downloads/rust_joystick_first_launch.json), senza modificare il default di fabbrica nel .dmg.",
-                        )
-                        .clicked()
-                    {
-                        actions.save_custom_first_launch_clicked = true;
-                    }
-                    if ui
-                        .add_enabled(
-                            has_custom_fl,
-                            egui::Button::new("Usa fabbrica"),
-                        )
-                        .on_hover_text(
-                            "Rimuove il setup di primo avvio personalizzato e torna al default di fabbrica incluso nel .dmg.",
-                        )
-                        .clicked()
-                    {
-                        actions.clear_custom_first_launch_clicked = true;
-                    }
-                });
-                ui.small(if has_custom_fl {
-                    egui::RichText::new("Primo avvio attivo: Personalizzato (locale)")
-                        .color(egui::Color32::from_rgb(130, 240, 175))
-                } else {
-                    egui::RichText::new("Primo avvio attivo: Default di fabbrica")
-                        .color(egui::Color32::from_rgb(165, 200, 220))
-                });
-                ui.add_space(3.0);
-                if ui
-                    .button(
-                        egui::RichText::new("Simula primo avvio (ripristina default)")
-                            .color(egui::Color32::from_rgb(255, 205, 115)),
-                    )
-                    .on_hover_text(
-                        "Chiede conferma, poi elimina ~/Downloads/rust_joystick_state.json e riparte dal setup scelto (personalizzato o di fabbrica).",
-                    )
-                    .clicked()
-                {
-                    actions.open_first_launch_confirm_clicked = true;
-                }
-                ui.small(state.last_save_status);
-
-                ui.separator();
-                ui.small("Mouse SX / R1 / Spazio: Raffiche continue laser rosso");
-                ui.small("Mouse DX / Stick DX / WASD-Frecce: Ruota + Alzo (0°–89°)");
-                ui.small("Stick SX / Mouse Centrale / Shift+Frecce: Ruota e inclina mondo | △ / V-C: 1ª/3ª | H: Help");
-
-                if *state.show_joystick_widget {
-                    ui.add_space(8.0);
-                    ui.separator();
-                    draw_stylized_joystick(ui, state.raw_pad_state, state.pad_connected);
-                }
-                if *state.show_trackpad_widget {
-                    ui.add_space(6.0);
-                    if !*state.show_joystick_widget {
-                        ui.separator();
-                    }
-                    draw_stylized_trackpad(ui, state.trackpad_ui);
-                }
-                if *state.show_magic_mouse_widget {
-                    ui.add_space(6.0);
-                    if !*state.show_joystick_widget && !*state.show_trackpad_widget {
-                        ui.separator();
-                    }
-                    draw_stylized_magic_mouse(ui, state.magic_mouse_ui);
-                }
+                        .id_salt("hud_widgets_shortcuts_box")
+                        .default_open(false)
+                        .open(force_panels_open)
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::Slider::new(state.hud_alpha_pct, 10.0..=100.0)
+                                    .text("Trasparenza finestra HUD")
+                                    .suffix("%")
+                                    .step_by(1.0),
+                            );
+                            ui.add(
+                                egui::Slider::new(state.hud_bg_pct, 10.0..=100.0)
+                                    .text("Opacità sfondo HUD")
+                                    .suffix("%")
+                                    .step_by(1.0),
+                            );
+                            ui.add_space(3.0);
+                            ui.horizontal(|ui| {
+                                ui.checkbox(state.show_joystick_widget, "Mostra joystick");
+                                ui.checkbox(state.show_trackpad_widget, "Mostra trackpad");
+                                ui.checkbox(state.show_magic_mouse_widget, "Mostra Magic Mouse");
+                            });
+                            if *state.show_joystick_widget {
+                                ui.add_space(6.0);
+                                ui.separator();
+                                draw_stylized_joystick(ui, state.raw_pad_state, state.pad_connected);
+                            }
+                            if *state.show_trackpad_widget {
+                                ui.add_space(6.0);
+                                if !*state.show_joystick_widget {
+                                    ui.separator();
+                                }
+                                draw_stylized_trackpad(ui, state.trackpad_ui);
+                            }
+                            if *state.show_magic_mouse_widget {
+                                ui.add_space(6.0);
+                                if !*state.show_joystick_widget && !*state.show_trackpad_widget {
+                                    ui.separator();
+                                }
+                                draw_stylized_magic_mouse(ui, state.magic_mouse_ui);
+                            }
+                            ui.separator();
+                            ui.small("Mouse SX / R1 / Spazio: Raffiche continue laser rosso");
+                            ui.small("Mouse DX / Stick DX / WASD-Frecce: Ruota + Alzo (0°–89°)");
+                            ui.small("Stick SX / Mouse Centrale / Shift+Frecce: Ruota e inclina mondo | △ / V-C: 1ª/3ª | H: Help");
+                        });
+                    });
             });
         });
 
@@ -3394,6 +3629,27 @@ pub fn draw_stylized_magic_mouse(ui: &mut egui::Ui, mm: &MagicMouseUiState) {
 //
 //blk
 //--------------------------------------
+fn format_character_kills_summary(
+    character_stats: &[crate::characters::CharacterStats; 3],
+) -> Option<(u32, String)> {
+    let total: u32 = character_stats.iter().map(|s| s.kills).sum();
+    if total == 0 {
+        return None;
+    }
+    let parts: Vec<String> = crate::CharacterKind::ALL
+        .iter()
+        .filter_map(|&kind| {
+            let k = character_stats[kind.index()].kills;
+            if k > 0 {
+                Some(format!("{}: {}", kind.label(), k))
+            } else {
+                None
+            }
+        })
+        .collect();
+    Some((total, parts.join(" · ")))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn draw_game_scores_overlay(
     ctx: &egui::Context,
@@ -3421,6 +3677,7 @@ pub fn draw_game_scores_overlay(
     enemies_remaining: u32,
     match_end_enemies_remaining: u32,
     active_enemies: usize,
+    character_stats: [crate::characters::CharacterStats; 3],
 ) -> f32 {
     let eff_for = |slot: usize| -> f32 {
         let shots = player_shots_fired[slot];
@@ -3624,6 +3881,19 @@ pub fn draw_game_scores_overlay(
                             .size(12.5)
                             .color(rem_col),
                     );
+                    if let Some((char_total, char_detail)) =
+                        format_character_kills_summary(&character_stats)
+                    {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Personaggi: {} ({})",
+                                char_total, char_detail
+                            ))
+                            .strong()
+                            .size(12.5)
+                            .color(egui::Color32::from_rgb(255, 195, 110)),
+                        );
+                    }
                     ui.label(
                         egui::RichText::new(format!(
                             "Schiantati su cupola interna: {}",
@@ -3737,9 +4007,10 @@ pub fn draw_game_scores_overlay(
         }
     }
 
-    // Notifica di fine partita in alto a destra nella finestra GPU (compatta e traslucida
+    // Notifica di fine partita in alto a destra nella finestra GPU (sempre visibile,
+    // anche in 1ª persona o con pannello punteggi nascosto, compatta e traslucida
     // per lasciare libero il centro della cupola e vedere eventuali nemici residui)
-    if show_top_panel && match_phase == MatchPhase::Finished {
+    if match_phase == MatchPhase::Finished {
         let time_expired = match_ended_by_timeout;
         let (headline, accent) = match leader {
             Some(0) => (
@@ -3774,6 +4045,7 @@ pub fn draw_game_scores_overlay(
         };
 
         egui::Area::new(egui::Id::new("game_winner_banner"))
+            .order(egui::Order::Foreground)
             .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-14.0, 14.0))
             .interactable(false)
             .show(ctx, |ui| {
@@ -3903,6 +4175,20 @@ pub fn draw_game_scores_overlay(
                                     .color(egui::Color32::from_rgb(255, 210, 95)),
                                 );
                             }
+                            if let Some((char_total, char_detail)) =
+                                format_character_kills_summary(&character_stats)
+                            {
+                                ui.add_space(3.0);
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "Abbattuti da personaggi: {}  ({})",
+                                        char_total, char_detail
+                                    ))
+                                    .strong()
+                                    .size(15.5)
+                                    .color(egui::Color32::from_rgb(255, 195, 110)),
+                                );
+                            }
                             ui.add_space(3.0);
                             ui.label(
                                 egui::RichText::new(format!(
@@ -3952,6 +4238,7 @@ pub fn draw_game_scores_overlay(
     } else if paused {
         let pause_accent = egui::Color32::from_rgb(250, 200, 70);
         egui::Area::new(egui::Id::new("game_pause_banner"))
+            .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 14.0))
             .interactable(false)
             .show(ctx, |ui| {
@@ -4727,7 +5014,12 @@ fn parse_rgba_hex(raw: &str) -> Option<(u8, u8, u8, u8)> {
     }
 }
 
-fn draw_color_wheel_box(ui: &mut egui::Ui, hsva: &mut [f32; 4], hex_buf: &mut String) {
+fn draw_color_wheel_box(
+    ui: &mut egui::Ui,
+    hsva: &mut [f32; 4],
+    hex_buf: &mut String,
+    force_open: Option<bool>,
+) {
     let (mut r, mut g, mut b) = hsv_to_rgb_u8(hsva[0], hsva[1], hsva[2]);
     let mut a = (hsva[3].clamp(0.0, 1.0) * 255.0).round() as u8;
     let hdr_hex = format!("#{r:02x}{g:02x}{b:02x}{a:02x}");
@@ -4742,6 +5034,7 @@ fn draw_color_wheel_box(ui: &mut egui::Ui, hsva: &mut [f32; 4], hex_buf: &mut St
             )
             .id_salt("color_wheel_panel_box")
             .default_open(true)
+            .open(force_open)
             .show(ui, |ui| {
                 let mut changed_from_controls = false;
                 ui.horizontal(|ui| {

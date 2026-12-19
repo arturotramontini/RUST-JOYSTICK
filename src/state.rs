@@ -343,6 +343,23 @@ fn default_fps_deadzone_pct() -> f32 {
     100.0
 }
 
+pub fn default_bg_color_no_universe() -> [u8; 3] {
+    [8, 16, 47] // #08102F (blu molto scuro di default senza sfera universo)
+}
+
+/// Converte un colore sRGB `[u8; 3]` in RGB lineare `[f32; 3]` per `wgpu::Color` / shader.
+pub fn srgb_u8_to_linear_rgb(rgb: [u8; 3]) -> [f32; 3] {
+    let conv = |c: u8| -> f32 {
+        let s = c as f32 / 255.0;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    [conv(rgb[0]), conv(rgb[1]), conv(rgb[2])]
+}
+
 fn default_interstellar_speed() -> f32 {
     35.0
 }
@@ -810,6 +827,12 @@ pub struct SavedState {
     pub fps_cannon_slot: u8,
     #[serde(default)]
     pub fps_pullback_enabled: bool,
+    #[serde(default)]
+    pub fps_pullback: f32,
+    #[serde(default)]
+    pub fps_view_yaw: Option<f32>,
+    #[serde(default)]
+    pub fps_view_pitch: Option<f32>,
     #[serde(default = "default_true")]
     pub fps_scope_enabled: bool,
     #[serde(default = "default_true")]
@@ -1059,6 +1082,8 @@ pub struct SavedState {
     pub haptics_options: HapticsOptions,
     #[serde(default = "default_true")]
     pub show_universe: bool,
+    #[serde(default = "default_bg_color_no_universe")]
+    pub bg_color_no_universe: [u8; 3],
     #[serde(default = "default_true")]
     pub universe_twinkle: bool,
     #[serde(default)]
@@ -1087,6 +1112,9 @@ impl SavedState {
             first_person: false,
             fps_cannon_slot: 0,
             fps_pullback_enabled: false,
+            fps_pullback: 0.0,
+            fps_view_yaw: None,
+            fps_view_pitch: None,
             fps_scope_enabled: true,
             fps_deadzone_box_visible: true,
             fps_deadzone_h_pct: 100.0,
@@ -1249,6 +1277,7 @@ impl SavedState {
                 r2_fire_enabled: false,
             },
             show_universe: true,
+            bg_color_no_universe: default_bg_color_no_universe(),
             universe_twinkle: true,
             universe_stars: Vec::new(),
             universe_deepsky: Vec::new(),
@@ -2549,9 +2578,9 @@ pub struct CameraState {
     pub fps_zoom: f32,
     /// Target zoom ottico FPS regolato da rotellina mouse / pinch (0.0..=1.0), non persistito.
     pub fps_wheel_zoom: f32,
-    /// Distanza di allontanamento corrente in 1ª persona dal centro dell'astronave (0.0..=FPS_MAX_PULLBACK_DIST m), non persistita.
+    /// Distanza di allontanamento corrente in 1ª persona dal centro dell'astronave (0.0..=FPS_MAX_PULLBACK_DIST m), persistita.
     pub fps_pullback: f32,
-    /// Target distanza di allontanamento in 1ª persona (regolato con rotella mouse / pinch), non persistito.
+    /// Target distanza di allontanamento in 1ª persona (regolato con rotella mouse / pinch), persistito via `fps_pullback`.
     pub fps_pullback_target: f32,
     /// Orientamento azimutale della visuale mondo/astronave in 1ª persona quando arretrati.
     pub fps_view_yaw: f32,

@@ -14,15 +14,15 @@ pub const PRESETS: &[(&str, &str)] = &[
         "Default di fabbrica (19/12/2026)",
         include_str!("../assets/presets/default_attuale.json"),
     ),
-    (
-        "Default precedente (13/12/2026)",
-        include_str!("../assets/presets/default_2026_12_13.json"),
-    ),
-    ("Default precedente (classico)", ""),
-    (
-        "Partita 6",
-        include_str!("../assets/presets/partita_6.json"),
-    ),
+    // (
+    //     "Default precedente (13/12/2026)",
+    //     // include_str!("../assets/presets/default_2026_12_13.json"),
+    // ),
+    // ("Default precedente (classico)", ""),
+    // (
+    //     "Partita 6",
+    //     include_str!("../assets/presets/partita_6.json"),
+    // ),
 ];
 
 pub fn preset_names() -> Vec<&'static str> {

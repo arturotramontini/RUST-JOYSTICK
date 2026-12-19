@@ -16,6 +16,7 @@ pub fn draw_enemies_panel(
     active_striker_trails_count: usize,
     active_toxic_trails_count: usize,
     armed_toxic_carriers_count: usize,
+    force_open: Option<bool>,
 ) -> bool {
     let mut regenerate_origins_clicked = false;
     egui::Frame::group(ui.style())
@@ -29,6 +30,7 @@ pub fn draw_enemies_panel(
             )
             .id_salt("enemies_manager_box")
             .default_open(true)
+            .open(force_open)
             .show(ui, |ui| {
                 ui.checkbox(
                     &mut opts.show_turret_lines,
