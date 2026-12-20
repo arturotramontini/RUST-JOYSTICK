@@ -1246,7 +1246,13 @@ impl App {
                             {
                                 fire_requested[slot] = true;
                                 ai_fired = true;
-                                let travel_s = (proj / LASER_SPEED).clamp(0.08, 0.34);
+                                let eff_laser_speed =
+                                    self.laser_speed.clamp(LASER_SPEED_MIN, LASER_SPEED_MAX);
+                                let travel_s = if self.laser_instant_hit {
+                                    0.05
+                                } else {
+                                    (proj / eff_laser_speed).clamp(0.06, 0.45)
+                                };
                                 let rate_mult =
                                     if self.player_double_fire_rate[slot] { 0.5 } else { 1.0 };
                                 self.auto_fire_delay[slot] = (travel_s + 0.06) * rate_mult;
@@ -1328,7 +1334,13 @@ impl App {
                     if let Some(cur_id) = self.multishot_target_id[slot] {
                         if let Some(enemy) = self.enemies.iter().find(|e| e.id == cur_id) {
                             let to_e = enemy.pos - base;
-                            let lead_t = (to_e.length() / LASER_SPEED).clamp(0.0, 0.35);
+                            let eff_laser_speed =
+                                self.laser_speed.clamp(LASER_SPEED_MIN, LASER_SPEED_MAX);
+                            let lead_t = if self.laser_instant_hit {
+                                0.0
+                            } else {
+                                (to_e.length() / eff_laser_speed).clamp(0.0, 0.55)
+                            };
                             let aim_v = (enemy.pos + enemy.vel * lead_t - base).normalize_or_zero();
                             let desired_yaw = aim_v.x.atan2(-aim_v.z);
                             let desired_pitch = aim_v
@@ -1441,7 +1453,13 @@ impl App {
                     if let Some(t_idx) = target_idx {
                         let enemy = &self.enemies[t_idx];
                         let to_e = enemy.pos - base;
-                        let lead_t = (to_e.length() / LASER_SPEED).clamp(0.0, 0.35);
+                        let eff_laser_speed =
+                            self.laser_speed.clamp(LASER_SPEED_MIN, LASER_SPEED_MAX);
+                        let lead_t = if self.laser_instant_hit {
+                            0.0
+                        } else {
+                            (to_e.length() / eff_laser_speed).clamp(0.0, 0.55)
+                        };
                         let target_pos = enemy.pos + enemy.vel * lead_t;
                         let aim_v = (target_pos - base).normalize_or_zero();
                         let desired_yaw = aim_v.x.atan2(-aim_v.z);
@@ -1490,7 +1508,13 @@ impl App {
                                 crate::state::sanitize_burst_count(self.player_burst_count[slot]);
                             self.fire_cooldown[slot] = 0.0;
                             if self.multishot_remaining[slot] == 0 && self.player_auto[slot] {
-                                let travel_s = (proj / LASER_SPEED).clamp(0.08, 0.34);
+                                let eff_laser_speed =
+                                    self.laser_speed.clamp(LASER_SPEED_MIN, LASER_SPEED_MAX);
+                                let travel_s = if self.laser_instant_hit {
+                                    0.05
+                                } else {
+                                    (proj / eff_laser_speed).clamp(0.06, 0.45)
+                                };
                                 let rate_mult = if self.player_double_fire_rate[slot] { 0.5 } else { 1.0 };
                                 self.auto_fire_delay[slot] = (travel_s + 0.06) * rate_mult;
                             }
@@ -1589,16 +1613,15 @@ impl App {
             {
                 let spawn_origin = self.effective_cannon_tip(slot);
                 let spawn_dir = self.player.cannon_dir(slot);
+                let eff_laser_speed = self.laser_speed.clamp(LASER_SPEED_MIN, LASER_SPEED_MAX);
                 let (shot_speed, shot_length) =
                     if self.camera.fps_is_pulled_back() && slot == fps_slot {
-                        // Da lontano in 1ª persona: laser quasi istantaneo (~0,12–0,14 s fino al centro cupola)
-                        (
-                            LASER_SPEED + self.camera.fps_pullback * 6.5,
-                            1.35 + self.camera.fps_pullback * 0.045,
-                        )
+                        (eff_laser_speed, 1.35 + self.camera.fps_pullback * 0.045)
                     } else {
-                        (LASER_SPEED, 1.35)
+                        (eff_laser_speed, 1.35)
                     };
+                let shot_ttl = (4.5_f32)
+                    .max((self.camera.fps_pullback + DOME_RADIUS_XZ * 2.5) / shot_speed.max(1.0) + 0.5);
                 // Il raggio laser esce sempre dritto lungo l'asse del cannone (non curva nel vuoto)
                 self.lasers.push(LaserShot {
                     owner: slot as u8,
@@ -1607,8 +1630,10 @@ impl App {
                     dir: spawn_dir,
                     speed: shot_speed,
                     length: shot_length,
-                    ttl: 4.5,
+                    ttl: shot_ttl,
                     from_outside_dome: dome_ellipsoid_norm(spawn_origin) > 1.0 + 1e-4,
+                    instant_hit: self.laser_instant_hit,
+                    visual_only: false,
                 });
                 // Mostra brevemente la mesh `cannone_rinculo` (canna arretrata + fiamma laser)
                 let rate_mult = if self.player_double_fire_rate[slot] { 0.5 } else { 1.0 };
@@ -1719,6 +1744,13 @@ impl App {
         // Avanzamento dei raggi laser + collisione con nemici e con la mezza cupola
         let mut surviving_lasers = Vec::with_capacity(self.lasers.len());
         for mut laser in self.lasers.drain(..) {
+            if laser.visual_only {
+                laser.ttl -= dt;
+                if laser.ttl > 0.0 {
+                    surviving_lasers.push(laser);
+                }
+                continue;
+            }
             if let Some(tid) = laser.target_id {
                 if let Some(target) = self.enemies.iter().find(|e| e.id == tid && e.is_inside_dome()) {
                     let to_target = (target.pos - laser.pos).normalize_or_zero();
@@ -1728,15 +1760,32 @@ impl App {
                 }
             }
             let prev_pos = laser.pos;
-            let step = laser.speed * dt;
+            let is_instant = laser.instant_hit;
+            let dome_exit_instant = if is_instant && dome_ellipsoid_norm(prev_pos) <= 1.0 + 1e-4 {
+                ray_hit_dome(prev_pos, laser.dir)
+            } else {
+                None
+            };
+            let step = if is_instant {
+                dome_exit_instant
+                    .map(|(t, _)| t + 0.08)
+                    .unwrap_or_else(|| (prev_pos.length() + DOME_RADIUS_XZ * 2.0).max(120.0))
+            } else {
+                laser.speed * dt
+            };
             let next_pos = prev_pos + laser.dir * step;
-            let seg_end = next_pos + laser.dir * (laser.length * 0.35);
+            let seg_end = if is_instant {
+                next_pos
+            } else {
+                next_pos + laser.dir * (laser.length * 0.35)
+            };
             laser.ttl -= dt;
 
             // 1. Impatto sul nemico (solo per bersagli entrati dentro la cupola esterna)
             let is_manual_no_lock = !is_character_laser_owner(laser.owner)
                 && is_no_pyramid_mode(self.player_scan_scale[(laser.owner as usize).min(1)]);
             let mut hit_enemy_idx = None;
+            let mut best_hit_t = f32::INFINITY;
             for (idx, enemy) in self.enemies.iter().enumerate() {
                 if !enemy.is_inside_dome() {
                     continue;
@@ -1747,8 +1796,40 @@ impl App {
                     (enemy.radius + 0.50).max(ENEMY_HIT_RADIUS)
                 };
                 if segment_hits_sphere(prev_pos, seg_end, enemy.pos, hit_r) {
-                    hit_enemy_idx = Some(idx);
-                    break;
+                    if is_instant {
+                        let proj_t = (enemy.pos - prev_pos).dot(laser.dir).max(0.0);
+                        if proj_t < best_hit_t {
+                            best_hit_t = proj_t;
+                            hit_enemy_idx = Some(idx);
+                        }
+                    } else {
+                        hit_enemy_idx = Some(idx);
+                        break;
+                    }
+                }
+            }
+            if is_instant {
+                let beam_len = if let Some(idx) = hit_enemy_idx {
+                    (self.enemies[idx].pos - prev_pos).dot(laser.dir).max(0.5)
+                } else {
+                    dome_exit_instant
+                        .map(|(t, _)| t)
+                        .unwrap_or_else(|| step.min(120.0))
+                        .max(0.5)
+                };
+                if surviving_lasers.len() < MAX_CYLINDER_INSTANCES - 8 {
+                    surviving_lasers.push(LaserShot {
+                        owner: laser.owner,
+                        target_id: None,
+                        pos: prev_pos,
+                        dir: laser.dir,
+                        speed: 0.0,
+                        length: beam_len,
+                        ttl: 0.065,
+                        from_outside_dome: laser.from_outside_dome,
+                        instant_hit: false,
+                        visual_only: true,
+                    });
                 }
             }
             if let Some(idx) = hit_enemy_idx {
@@ -1854,6 +1935,26 @@ impl App {
                                 self.multishot_shot_ids[owner_slot].clear();
                             }
                         }
+                    }
+                }
+                continue;
+            }
+
+            if is_instant {
+                if self.match_phase != MatchPhase::Finished && !is_character_laser_owner(laser.owner) {
+                    let owner = (laser.owner as usize).min(1);
+                    self.player_misses[owner] += 1;
+                }
+                if !laser.from_outside_dome {
+                    if let Some((_, hit_pos)) = dome_exit_instant {
+                        if self.dome_hits.len() >= MAX_DOT_INSTANCES / 2 {
+                            self.dome_hits.remove(0);
+                        }
+                        self.dome_hits.push(DomeHitDot {
+                            pos: hit_pos,
+                            ttl: 2.5,
+                            max_ttl: 2.5,
+                        });
                     }
                 }
                 continue;
@@ -2185,27 +2286,41 @@ impl App {
                     cannon_rays.push((self.effective_cannon_tip(slot), self.player.cannon_dir(slot)));
                 }
             }
-            let pachul_shots = update_characters(
+            let eff_laser_speed = self.laser_speed.clamp(LASER_SPEED_MIN, LASER_SPEED_MAX);
+            let pachul_shots = update_characters_with_laser_speed(
                 &mut self.characters,
                 &self.character_options,
                 dt,
                 &self.enemies,
                 &cannon_rays,
                 &mut self.rng,
+                if self.laser_instant_hit {
+                    None
+                } else {
+                    Some(eff_laser_speed)
+                },
             );
             for req in pachul_shots {
                 if self.lasers.len() >= MAX_CYLINDER_INSTANCES - 8 {
                     break;
                 }
+                let char_ttl =
+                    (4.5_f32).max(DOME_RADIUS_XZ * 2.5 / eff_laser_speed.max(1.0) + 0.5);
                 self.lasers.push(LaserShot {
                     owner: character_laser_owner(req.shooter),
-                    target_id: Some(req.target_id),
+                    target_id: if self.laser_instant_hit {
+                        Some(req.target_id)
+                    } else {
+                        None
+                    },
                     pos: req.origin,
                     dir: req.dir,
-                    speed: LASER_SPEED,
+                    speed: eff_laser_speed,
                     length: 1.45,
-                    ttl: 4.5,
+                    ttl: char_ttl,
                     from_outside_dome: dome_ellipsoid_norm(req.origin) > 1.0 + 1e-4,
+                    instant_hit: self.laser_instant_hit,
+                    visual_only: false,
                 });
                 if self.match_phase != MatchPhase::Finished {
                     self.character_stats[req.shooter.index()].shots_fired += 1;

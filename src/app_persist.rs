@@ -108,6 +108,12 @@ impl App {
         self.player_auto_elevation = [saved.p1_auto_elevation, saved.p2_auto_elevation];
         self.player_fire_only_centered = [saved.p1_fire_only_centered, saved.p2_fire_only_centered];
         self.player_double_fire_rate = [saved.p1_double_fire_rate, saved.p2_double_fire_rate];
+        self.laser_instant_hit = saved.laser_instant_hit;
+        self.laser_speed = if saved.laser_speed.is_finite() {
+            saved.laser_speed.clamp(LASER_SPEED_MIN, LASER_SPEED_MAX)
+        } else {
+            LASER_SPEED
+        };
         self.player_devices = [saved.p1_device, saved.p2_device];
         if self.player_devices[0] != ControlDevice::None
             && self.player_devices[0] == self.player_devices[1]
@@ -613,6 +619,8 @@ impl App {
             p2_fire_only_centered: self.player_fire_only_centered[1],
             p1_double_fire_rate: self.player_double_fire_rate[0],
             p2_double_fire_rate: self.player_double_fire_rate[1],
+            laser_instant_hit: self.laser_instant_hit,
+            laser_speed: self.laser_speed.clamp(LASER_SPEED_MIN, LASER_SPEED_MAX),
             sight_laser_on: self.player_sight_on[0],
             p2_sight_laser_on: self.player_sight_on[1],
             p1_device: self.player_devices[0],

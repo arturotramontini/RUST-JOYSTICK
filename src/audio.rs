@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::{BufReader, Cursor};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rodio::buffer::SamplesBuffer;
 use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink, Source};
@@ -102,6 +102,8 @@ pub struct AudioEngine {
     music_track_duration_s: Option<f32>,
     music_playback_offset_s: f32,
     music_last_range_enabled: bool,
+    music_last_append_at: Option<Instant>,
+    music_skip_invalid: bool,
     music_tracks: Vec<AudioTrack>,
 }
 
@@ -130,6 +132,8 @@ impl AudioEngine {
             music_track_duration_s: None,
             music_playback_offset_s: 0.0,
             music_last_range_enabled: false,
+            music_last_append_at: None,
+            music_skip_invalid: false,
             music_tracks: discover_music_tracks(),
         }
     }
@@ -244,27 +248,37 @@ impl AudioEngine {
         range_enabled: bool,
         start_s: f32,
         end_s: f32,
-    ) where
+    ) -> f32
+    where
         S: Source<Item = i16> + Send + 'static,
     {
         if !range_enabled {
             sink.append(source);
-            return;
+            return 0.0;
         }
-        let s = start_s.max(0.0);
+        let mut s = start_s.max(0.0);
         let e = end_s.max(0.0);
+        if let Some(dur) = source.total_duration().map(|d| d.as_secs_f32()) {
+            if dur > 0.0 && s >= (dur - 0.25).max(0.0) {
+                s = 0.0;
+            }
+        }
         if s > 0.05 && e > s + 0.05 {
             sink.append(
                 source
                     .skip_duration(Duration::from_secs_f32(s))
                     .take_duration(Duration::from_secs_f32(e - s)),
             );
+            s
         } else if s > 0.05 {
             sink.append(source.skip_duration(Duration::from_secs_f32(s)));
+            s
         } else if e > 0.05 {
             sink.append(source.take_duration(Duration::from_secs_f32(e)));
+            0.0
         } else {
             sink.append(source);
+            0.0
         }
     }
 
@@ -275,7 +289,7 @@ impl AudioEngine {
         range_enabled: bool,
         start_s: f32,
         end_s: f32,
-    ) -> bool {
+    ) -> Option<f32> {
         let selected = self
             .music_tracks
             .iter()
@@ -290,14 +304,14 @@ impl AudioEngine {
                         Ok(source) => {
                             self.music_track_duration_s =
                                 source.total_duration().map(|d| d.as_secs_f32());
-                            Self::push_source_with_range(
+                            let offset = Self::push_source_with_range(
                                 sink,
                                 source,
                                 range_enabled,
                                 start_s,
                                 end_s,
                             );
-                            return true;
+                            return Some(offset);
                         }
                         Err(err) => {
                             eprintln!("Errore decodifica '{}': {err}", path.display());
@@ -313,12 +327,13 @@ impl AudioEngine {
         match Decoder::new(Cursor::new(BG_MUSIC_MP3)) {
             Ok(source) => {
                 self.music_track_duration_s = source.total_duration().map(|d| d.as_secs_f32());
-                Self::push_source_with_range(sink, source, range_enabled, start_s, end_s);
-                true
+                let offset =
+                    Self::push_source_with_range(sink, source, range_enabled, start_s, end_s);
+                Some(offset)
             }
             Err(err) => {
                 eprintln!("Errore decodifica musica di sottofondo fallback: {err}");
-                false
+                None
             }
         }
     }
@@ -351,6 +366,7 @@ impl AudioEngine {
             }
             self.music_last_volume = -1.0;
             self.music_last_range_enabled = range_enabled;
+            self.music_skip_invalid = false;
         }
 
         if !audio_enabled {
@@ -364,6 +380,8 @@ impl AudioEngine {
 
         let vol = (music_volume_pct / 100.0).clamp(0.0, 2.0);
 
+        let eff_range = range_enabled && !self.music_skip_invalid;
+
         if self.music_sink.is_none() {
             let Some(handle) = self.handle.as_ref() else {
                 return;
@@ -371,32 +389,68 @@ impl AudioEngine {
             let Ok(sink) = Sink::try_new(handle) else {
                 return;
             };
-            if self.append_track_to_sink(&sink, track_file, range_enabled, start_s, end_s) {
+            if let Some(offset) =
+                self.append_track_to_sink(&sink, track_file, eff_range, start_s, end_s)
+            {
                 sink.set_volume(vol);
                 self.music_last_volume = vol;
                 self.music_current_track = track_file.to_string();
                 self.music_last_range_enabled = range_enabled;
-                self.music_playback_offset_s = if range_enabled { start_s.max(0.0) } else { 0.0 };
+                self.music_playback_offset_s = offset;
+                self.music_last_append_at = Some(Instant::now());
                 self.music_sink = Some(sink);
             }
             return;
         }
 
-        let needs_loop_append = self
-            .music_sink
-            .as_ref()
-            .is_some_and(|sink| sink.empty() && music_loop);
+        let sink_is_empty = self.music_sink.as_ref().is_some_and(|sink| sink.empty());
+        // Se il sink si è svuotato quasi subito dopo un `skip_duration`, significa che `start_s`
+        // superava la durata reale del brano (es. MP3 VBR senza durata o brano cambiato):
+        // evita il loop di decodifica CPU al 100% ripartendo dall'inizio del brano.
+        if sink_is_empty
+            && eff_range
+            && start_s > 0.05
+            && self
+                .music_last_append_at
+                .is_some_and(|t| t.elapsed() < Duration::from_millis(1200))
+        {
+            self.music_skip_invalid = true;
+            if let Some(old_sink) = self.music_sink.take() {
+                old_sink.stop();
+            }
+            if let Some(handle) = self.handle.as_ref() {
+                if let Ok(sink) = Sink::try_new(handle) {
+                    if let Some(offset) =
+                        self.append_track_to_sink(&sink, track_file, false, 0.0, 0.0)
+                    {
+                        sink.set_volume(vol);
+                        self.music_last_volume = vol;
+                        self.music_playback_offset_s = offset;
+                        self.music_last_append_at = Some(Instant::now());
+                        self.music_sink = Some(sink);
+                    }
+                }
+            }
+            return;
+        }
+
+        let loop_cooldown_ok = self
+            .music_last_append_at
+            .is_none_or(|t| t.elapsed() >= Duration::from_secs(1));
+        let needs_loop_append = loop_cooldown_ok && sink_is_empty && music_loop;
         if needs_loop_append {
             if let Some(old_sink) = self.music_sink.take() {
                 old_sink.stop();
             }
             if let Some(handle) = self.handle.as_ref() {
                 if let Ok(sink) = Sink::try_new(handle) {
-                    if self.append_track_to_sink(&sink, track_file, range_enabled, start_s, end_s) {
+                    if let Some(offset) =
+                        self.append_track_to_sink(&sink, track_file, eff_range, start_s, end_s)
+                    {
                         sink.set_volume(vol);
                         self.music_last_volume = vol;
-                        self.music_playback_offset_s =
-                            if range_enabled { start_s.max(0.0) } else { 0.0 };
+                        self.music_playback_offset_s = offset;
+                        self.music_last_append_at = Some(Instant::now());
                         self.music_sink = Some(sink);
                     }
                 }
@@ -444,13 +498,17 @@ impl AudioEngine {
         } else {
             0.0
         };
-        if self.append_track_to_sink(&sink, track_file, true, target_s, eff_end) {
+        if let Some(offset) =
+            self.append_track_to_sink(&sink, track_file, true, target_s, eff_end)
+        {
             let vol = (music_volume_pct / 100.0).clamp(0.0, 2.0);
             sink.set_volume(vol);
             self.music_last_volume = vol;
             self.music_current_track = track_file.to_string();
             self.music_last_range_enabled = range_enabled;
-            self.music_playback_offset_s = target_s;
+            self.music_playback_offset_s = offset;
+            self.music_last_append_at = Some(Instant::now());
+            self.music_skip_invalid = false;
             self.music_sink = Some(sink);
         }
     }

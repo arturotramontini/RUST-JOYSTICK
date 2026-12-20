@@ -61,6 +61,8 @@ pub const MSAA_SAMPLE_COUNT: u32 = 4;
 
 // Parametri laser, nemici (3 categorie), barriera protettiva e aggancio automatico
 pub const LASER_SPEED: f32 = 152.0;
+pub const LASER_SPEED_MIN: f32 = 40.0;
+pub const LASER_SPEED_MAX: f32 = 600.0;
 pub const ENEMY_SPEED: f32 = 0.38; // velocità base di riferimento
 pub const MAX_ACTIVE_ENEMIES: usize = 3;
 pub const BARRIER_RADIUS: f32 = 4.5;
@@ -341,6 +343,10 @@ pub fn default_true() -> bool {
 
 fn default_fps_deadzone_pct() -> f32 {
     100.0
+}
+
+fn default_laser_speed() -> f32 {
+    LASER_SPEED
 }
 
 pub fn default_bg_color_no_universe() -> [u8; 3] {
@@ -886,6 +892,10 @@ pub struct SavedState {
     #[serde(default)]
     pub p2_double_fire_rate: bool,
     #[serde(default = "default_true")]
+    pub laser_instant_hit: bool,
+    #[serde(default = "default_laser_speed")]
+    pub laser_speed: f32,
+    #[serde(default = "default_true")]
     pub sight_laser_on: bool,
     #[serde(default = "default_true")]
     pub p2_sight_laser_on: bool,
@@ -1141,6 +1151,8 @@ impl SavedState {
             p2_fire_only_centered: true,
             p1_double_fire_rate: true,
             p2_double_fire_rate: true,
+            laser_instant_hit: true,
+            laser_speed: LASER_SPEED,
             sight_laser_on: true,
             p2_sight_laser_on: false,
             p1_device: ControlDevice::Joystick1,
@@ -1890,6 +1902,10 @@ pub struct LaserShot {
     pub ttl: f32,
     /// True se il colpo laser è partito dall'esterno della cupola (es. 1ª persona arretrata).
     pub from_outside_dome: bool,
+    /// True se il colpo va risolto istantaneamente (hitscan, 0 ms) lungo la linea di tiro.
+    pub instant_hit: bool,
+    /// True per il breve fascio luminoso puramente visivo generato dopo un colpo istantaneo.
+    pub visual_only: bool,
 }
 
 pub struct DomeHitDot {

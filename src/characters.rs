@@ -1,6 +1,6 @@
 use glam::Vec3;
 
-use crate::state::{Enemy, EnemyKind, SimpleRng, BARRIER_RADIUS, DOME_RADIUS_XZ, LASER_SPEED};
+use crate::state::{Enemy, EnemyKind, SimpleRng, BARRIER_RADIUS, DOME_RADIUS_XZ};
 
 pub const MAX_CHARACTER_INSTANCES: usize = 16;
 pub const PACHUL_LASER_OWNER: u8 = 2;
@@ -919,9 +919,14 @@ fn update_galatto_expression(ch: &mut Character, expression_mode: u8, _dt: f32, 
     }
 }
 
-fn pachul_lead_dir(origin: Vec3, target: &Enemy) -> Vec3 {
-    let dist = (target.pos - origin).length();
-    let lead_t = (dist / LASER_SPEED).clamp(0.0, 0.45);
+fn pachul_lead_dir(origin: Vec3, target: &Enemy, laser_speed: Option<f32>) -> Vec3 {
+    let lead_t = match laser_speed {
+        None => 0.0,
+        Some(spd) => {
+            let dist = (target.pos - origin).length();
+            (dist / spd.max(1.0)).clamp(0.0, 0.65)
+        }
+    };
     let predicted = target.pos + target.vel * lead_t;
     (predicted - origin).normalize_or_zero()
 }
@@ -992,6 +997,7 @@ fn turn_toward_target_xz(ch: &mut Character, target_pos: Vec3, dt: f32) -> f32 {
     (diff - delta).abs()
 }
 
+#[cfg(test)]
 pub fn update_characters(
     characters: &mut [Character],
     options: &[CharacterOptions; 3],
@@ -999,6 +1005,26 @@ pub fn update_characters(
     enemies: &[Enemy],
     cannon_rays: &[(Vec3, Vec3)],
     rng: &mut SimpleRng,
+) -> Vec<PachulShotRequest> {
+    update_characters_with_laser_speed(
+        characters,
+        options,
+        dt,
+        enemies,
+        cannon_rays,
+        rng,
+        Some(crate::state::LASER_SPEED),
+    )
+}
+
+pub fn update_characters_with_laser_speed(
+    characters: &mut [Character],
+    options: &[CharacterOptions; 3],
+    dt: f32,
+    enemies: &[Enemy],
+    cannon_rays: &[(Vec3, Vec3)],
+    rng: &mut SimpleRng,
+    laser_speed: Option<f32>,
 ) -> Vec<PachulShotRequest> {
     let dt = dt.clamp(0.0, 0.1);
     let mut shots = Vec::new();
@@ -1146,7 +1172,7 @@ pub fn update_characters(
                         let origin = character_muzzle_origin(ch, scale);
                         let next_rem = remaining - dt;
                         if next_rem <= 0.0 {
-                            let dir = pachul_lead_dir(origin, target);
+                            let dir = pachul_lead_dir(origin, target, laser_speed);
                             if dir.length_squared() > 0.5 {
                                 // Primo dei 2 colpi subito al termine del puntamento rosso
                                 shots.push(PachulShotRequest {
@@ -1197,7 +1223,7 @@ pub fn update_characters(
                         let next_delay = shot_delay - dt;
                         if next_delay <= 0.0 {
                             let origin = character_muzzle_origin(ch, scale);
-                            let dir = pachul_lead_dir(origin, target);
+                            let dir = pachul_lead_dir(origin, target, laser_speed);
                             if dir.length_squared() > 0.5 {
                                 shots.push(PachulShotRequest {
                                     shooter: ch.kind,

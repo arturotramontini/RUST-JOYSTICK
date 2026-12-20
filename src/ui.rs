@@ -97,6 +97,8 @@ pub struct UiStateMut<'a> {
     pub player_auto_elevation: &'a mut [bool; 2],
     pub player_fire_only_centered: &'a mut [bool; 2],
     pub player_double_fire_rate: &'a mut [bool; 2],
+    pub laser_instant_hit: &'a mut bool,
+    pub laser_speed: &'a mut f32,
     pub player_devices: &'a mut [ControlDevice; 2],
     pub player_sight_on: &'a mut [bool; 2],
     pub player_burst_count: &'a mut [u16; 2],
@@ -736,9 +738,16 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.checkbox(my_enabled, "Giocatore attivo");
+                                    let auto_label = if *my_enabled && *my_auto {
+                                        egui::RichText::new("Automatico (AI)")
+                                            .strong()
+                                            .color(egui::Color32::from_rgb(255, 85, 85))
+                                    } else {
+                                        egui::RichText::new("Automatico (AI)")
+                                    };
                                     ui.add_enabled(
                                         *my_enabled,
-                                        egui::Checkbox::new(my_auto, "Automatico (AI)"),
+                                        egui::Checkbox::new(my_auto, auto_label),
                                     );
                                 });
                                 let enabled_now = *my_enabled;
@@ -909,6 +918,43 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                 {
                     state.player_devices[1] = ControlDevice::None;
                 }
+
+                // Opzione opzionale velocità proiettile (default OFF = laser immediato a velocità luce)
+                egui::Frame::group(ui.style())
+                    .fill(hud_group_fill())
+                    .show(ui, |ui| {
+                        let mut use_projectile_speed = !*state.laser_instant_hit;
+                        let cb = ui
+                            .checkbox(
+                                &mut use_projectile_speed,
+                                "Simula velocità proiettile (non laser immediato)",
+                            )
+                            .on_hover_text(
+                                "Disattivo (default): sparo laser immediato (0 ms, velocità luce). Attivo: i colpi di cannoni G1/G2 e personaggi viaggiano fisicamente alla velocità impostata (se il bersaglio si sposta può mancarlo).",
+                            );
+                        if cb.changed() {
+                            *state.laser_instant_hit = !use_projectile_speed;
+                        }
+                        if use_projectile_speed {
+                            let spd = state.laser_speed.clamp(
+                                crate::state::LASER_SPEED_MIN,
+                                crate::state::LASER_SPEED_MAX,
+                            );
+                            let t45 = crate::state::DOME_RADIUS_XZ / spd;
+                            ui.add(
+                                egui::Slider::new(
+                                    state.laser_speed,
+                                    crate::state::LASER_SPEED_MIN..=crate::state::LASER_SPEED_MAX,
+                                )
+                                .text(format!("Velocità (~{t45:.2} s a 45 m)"))
+                                .suffix(" m/s")
+                                .step_by(2.0),
+                            )
+                            .on_hover_text(
+                                "Velocità fisica dei proiettili per cannoni G1/G2 e personaggi (40..600 m/s).",
+                            );
+                        }
+                    });
 
                 ui.add_space(6.0);
 
@@ -1629,7 +1675,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                     .set_first_person(!state.camera.first_person, state.player);
                             }
                             ui.horizontal(|ui| {
-                                ui.label("Cannone 1ª persona:");
+                                ui.label("Cannone 1ª persona (M):");
                                 let mut selected = state.camera.fps_cannon_slot.min(1);
                                 let c1 = ui.radio_value(&mut selected, 0, "Cannone 1 (G1)");
                                 let c2 = ui.radio_value(&mut selected, 1, "Cannone 2 (G2)");
@@ -2638,7 +2684,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
             "Shift + Frecce / WASD: ruota e inclina la vista del mondo.",
             "Rotellina Mouse / L2–R2: Zoom in 3ª persona (0.5 m – 500 m).",
             "1ª Persona (FPS, G1 o G2): Mira con Stick DualSense, movimento Mouse (senza tasto DX) o Tastiera (WASD/Frecce/Q-E) | Zoom con L2 (allontana) / R2 (avvicina, o D-Pad Su se R2 spara), Rotellina, Mouse DX o Shift | Fuoco con R1/R2, Mouse SX o Spazio/F.",
-            "V / C / △: 1ª/3ª Persona | Create: Reset Vista | R / ○: Reset Posizione | P: Pausa/Riprendi.",
+            "V / C / △: 1ª/3ª Persona | M: Cambia cannone 1ª pers. | Create: Reset Vista | R / ○: Reset Posizione | P: Pausa/Riprendi.",
             "H: apri/chiudi Help e salva la guida in ~/Downloads/rust_joystick_help.md | Esc: conferma uscita (S salva, N esci, Esc annulla).",
         ],
     },
@@ -2794,6 +2840,32 @@ pub fn draw_exit_confirm_modal(ctx: &egui::Context, with_backdrop: bool) -> (Opt
     (exit_action, cancel_exit)
 }
 
+fn copy_text_to_clipboard(ctx: &egui::Context, text: &str) {
+    #[cfg(target_os = "macos")]
+    {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        if let Ok(mut child) = Command::new("pbcopy")
+            .env("LC_CTYPE", "UTF-8")
+            .env("LANG", "en_US.UTF-8")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            let wrote = child
+                .stdin
+                .take()
+                .is_some_and(|mut stdin| stdin.write_all(text.as_bytes()).is_ok());
+            if wrote && child.wait().is_ok_and(|status| status.success()) {
+                return;
+            }
+            let _ = child.wait();
+        }
+    }
+    ctx.copy_text(text.to_owned());
+}
+
 fn draw_help_window(ctx: &egui::Context, show_help: &mut bool) {
     if !*show_help {
         return;
@@ -2816,14 +2888,32 @@ fn draw_help_window(ctx: &egui::Context, show_help: &mut bool) {
         .default_width(390.0)
         .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
         .show(ctx, |ui| {
+            // Testo completo in Markdown (identico al file esportato in ~/Downloads).
+            let md = build_help_markdown();
+            let copied_until_id = egui::Id::new("help_copied_until_time");
+            let now = ctx.input(|i| i.time);
+            ui.horizontal(|ui| {
+                if ui.button("Copia tutto").clicked() {
+                    copy_text_to_clipboard(ctx, &md);
+                    ctx.data_mut(|d| d.insert_temp(copied_until_id, now + 2.5));
+                }
+                let copied_until: f64 =
+                    ctx.data(|d| d.get_temp(copied_until_id).unwrap_or(0.0));
+                if now < copied_until {
+                    let line_count = md.lines().count();
+                    let char_count = md.chars().count();
+                    ui.colored_label(
+                        egui::Color32::from_rgb(120, 235, 155),
+                        format!("Copiato tutto ({line_count} righe, {char_count} car.)"),
+                    );
+                    ctx.request_repaint();
+                }
+            });
+            ui.add_space(4.0);
             egui::ScrollArea::vertical()
                 .max_height(500.0)
                 .show(ui, |ui| {
                     // Testo selezionabile (Cmd+A / Cmd+C) in sola lettura.
-                    let md = build_help_markdown();
-                    if ui.button("Copia tutto").clicked() {
-                        ui.ctx().copy_text(md.clone());
-                    }
                     let mut ro: &str = md.as_str();
                     ui.add(
                         egui::TextEdit::multiline(&mut ro)

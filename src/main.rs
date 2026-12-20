@@ -33,8 +33,8 @@ use winit::window::{CursorGrabMode, CustomCursor, Window, WindowId};
 use crate::audio::{AudioEngine, SoundEffect};
 use crate::characters::{
     character_kind_from_laser_owner, character_laser_owner, default_characters,
-    is_character_laser_owner, update_characters, Character, CharacterKind, CharacterOptions,
-    CharacterStats, MAX_CHARACTER_INSTANCES, PACHUL_LASER_OWNER,
+    is_character_laser_owner, update_characters_with_laser_speed, Character, CharacterKind,
+    CharacterOptions, CharacterStats, MAX_CHARACTER_INSTANCES, PACHUL_LASER_OWNER,
 };
 use crate::enemies::{
     append_distant_enemy_glints, append_enemy_turret_lines, append_spawn_origin_markers,
@@ -78,7 +78,8 @@ use crate::state::{
     UniverseStar, WindowRect, APP_VERSION,
     BARRIER_RADIUS, DOME_HEIGHT_Y, DOME_RADIUS_XZ, ENEMY_HIT_RADIUS, ENEMY_LOCK_TAN,
     FPS_MAX_PULLBACK_DIST,
-    FRAME_DURATION, GRAVITY, JUMP_SPEED, LASER_SPEED, MAST_RADIUS, MAX_AIM_GUIDE_VERTICES,
+    FRAME_DURATION, GRAVITY, JUMP_SPEED, LASER_SPEED, LASER_SPEED_MAX, LASER_SPEED_MIN,
+    MAST_RADIUS, MAX_AIM_GUIDE_VERTICES,
     MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES, MAX_ENEMY_INSTANCES, MAX_HEAVIES_IN_DOME,
     MAX_HEX_FILL_VERTICES,
     MAX_OUTLINE_VERTICES, MAX_UNIVERSE_DEEPSKY, MAX_UNIVERSE_STARS, MAX_ZOOM_DIST,
@@ -173,6 +174,8 @@ struct App {
     player_auto_elevation: [bool; 2],
     player_fire_only_centered: [bool; 2],
     player_double_fire_rate: [bool; 2],
+    laser_instant_hit: bool,
+    laser_speed: f32,
     player_devices: [ControlDevice; 2],
     player_sight_on: [bool; 2],
     player_burst_count: [u16; 2],
@@ -454,6 +457,8 @@ impl App {
             player_auto_elevation: [false, false],
             player_fire_only_centered: [false, false],
             player_double_fire_rate: [false, false],
+            laser_instant_hit: true,
+            laser_speed: LASER_SPEED,
             player_devices: [default_p1_device(), default_p2_device()],
             player_sight_on: [true, true],
             player_burst_count: [default_burst_count(), default_burst_count()],
@@ -1267,6 +1272,14 @@ impl ApplicationHandler for App {
                             self.input.last_mouse_pos = None;
                             self.camera
                                 .set_first_person(!self.camera.first_person, &self.player);
+                        }
+                        KeyCode::KeyM if pressed && !event.repeat => {
+                            if self.camera.first_person {
+                                let next_slot: u8 = if self.camera.fps_slot() == 0 { 1 } else { 0 };
+                                self.camera.fps_cannon_slot = next_slot;
+                                self.player_enabled[next_slot as usize] = true;
+                                self.camera.sync_from_fps_cannon(&self.player);
+                            }
                         }
                         KeyCode::KeyR if pressed && !event.repeat => {
                             self.player = PlayerState::default();

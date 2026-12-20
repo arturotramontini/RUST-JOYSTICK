@@ -2217,7 +2217,11 @@ impl App {
             let tail = laser.pos;
             let dist_cam = (tail - eye).length();
             let laser_r = (dist_cam * 0.0026).max(0.013);
-            let vis_len = laser.length.max(dist_cam * 0.045);
+            let vis_len = if laser.visual_only {
+                laser.length
+            } else {
+                laser.length.max(dist_cam * 0.045)
+            };
             let head = tail + laser.dir * vis_len;
             let col = if laser.owner == 0 {
                 [1.0, 0.0, 0.0, 1.0]
@@ -2439,6 +2443,8 @@ impl App {
                 player_auto_elevation: &mut self.player_auto_elevation,
                 player_fire_only_centered: &mut self.player_fire_only_centered,
                 player_double_fire_rate: &mut self.player_double_fire_rate,
+                laser_instant_hit: &mut self.laser_instant_hit,
+                laser_speed: &mut self.laser_speed,
                 player_devices: &mut self.player_devices,
                 player_sight_on: &mut self.player_sight_on,
                 player_burst_count: &mut self.player_burst_count,
