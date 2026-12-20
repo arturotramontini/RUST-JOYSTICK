@@ -2452,6 +2452,7 @@ impl App {
                 player_auto_elevation: &mut self.player_auto_elevation,
                 player_fire_only_centered: &mut self.player_fire_only_centered,
                 player_double_fire_rate: &mut self.player_double_fire_rate,
+                player_red_lock_fire_delay_ms: &mut self.player_red_lock_fire_delay_ms,
                 laser_instant_hit: &mut self.laser_instant_hit,
                 laser_speed: &mut self.laser_speed,
                 player_devices: &mut self.player_devices,
@@ -4024,6 +4025,8 @@ impl App {
             self.sniffer_density_target_id = [None, None];
             self.sniffer_ignored_id = [None, None];
             self.sniffer_ignored_timer = [0.0, 0.0];
+            self.red_lock_hold_id = [None, None];
+            self.red_lock_hold_secs = [0.0, 0.0];
             self.close_threat_check_timer = 0.0;
             self.close_threat_present = false;
             self.prealarm_threat_present = false;
@@ -4069,6 +4072,8 @@ impl App {
             self.sniffer_density_target_id = [None, None];
             self.sniffer_ignored_id = [None, None];
             self.sniffer_ignored_timer = [0.0, 0.0];
+            self.red_lock_hold_id = [None, None];
+            self.red_lock_hold_secs = [0.0, 0.0];
             self.close_threat_check_timer = 0.0;
             self.close_threat_present = false;
             self.prealarm_threat_present = false;

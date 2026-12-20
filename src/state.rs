@@ -761,6 +761,7 @@ pub const SNIFFER_DENSITY_RADIUS_DEFAULT: f32 = 16.0;
 pub const SNIFFER_DENSITY_MIN_COUNT: u8 = 2;
 pub const SNIFFER_DENSITY_MAX_COUNT: u8 = 10;
 pub const SNIFFER_DENSITY_DEFAULT_COUNT: u8 = 3;
+pub const RED_LOCK_FIRE_DELAY_MAX_MS: u16 = 100;
 
 pub fn default_sniffer_density_radius() -> f32 {
     SNIFFER_DENSITY_RADIUS_DEFAULT
@@ -920,6 +921,10 @@ pub struct SavedState {
     pub p1_double_fire_rate: bool,
     #[serde(default)]
     pub p2_double_fire_rate: bool,
+    #[serde(default)]
+    pub p1_red_lock_fire_delay_ms: u16,
+    #[serde(default)]
+    pub p2_red_lock_fire_delay_ms: u16,
     #[serde(default = "default_true")]
     pub laser_instant_hit: bool,
     #[serde(default = "default_laser_speed")]
@@ -1187,6 +1192,8 @@ impl SavedState {
             p2_fire_only_centered: true,
             p1_double_fire_rate: true,
             p2_double_fire_rate: true,
+            p1_red_lock_fire_delay_ms: 0,
+            p2_red_lock_fire_delay_ms: 0,
             laser_instant_hit: true,
             laser_speed: LASER_SPEED,
             sight_laser_on: true,
@@ -4509,6 +4516,7 @@ pub fn enemy_lock_score(
 /// Verifica l'intercettazione nella sezione quadrata alla distanza `proj`, tenendo conto
 /// del raggio fisico del bersaglio (aggancia appena il corpo entra nella zona),
 /// escludendo opzionalmente un nemico già agganciato dall'altro cannone.
+#[cfg(test)]
 pub fn find_locked_enemy_with_score(
     origin: Vec3,
     dir: Vec3,

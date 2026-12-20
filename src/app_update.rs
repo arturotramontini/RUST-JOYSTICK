@@ -1052,6 +1052,8 @@ impl App {
                 self.multishot_remaining[slot] = 0;
                 self.multishot_target_id[slot] = None;
                 self.multishot_shot_ids[slot].clear();
+                self.red_lock_hold_id[slot] = None;
+                self.red_lock_hold_secs[slot] = 0.0;
                 continue;
             }
             let min_pitch = self.camera.effective_min_pitch(slot);
@@ -1501,10 +1503,15 @@ impl App {
 
             // Giocatore Automatico (AI): quando agganciato e centrato sul bersaglio, spara
             // (continua ad operare anche in modalità screensaver post-timeout)
+            let red_lock_delay_s = (self.player_red_lock_fire_delay_ms[slot]
+                .min(RED_LOCK_FIRE_DELAY_MAX_MS) as f32)
+                * 0.001;
             let mut ai_fired = false;
             if self.player_auto[slot] {
                 if !allow_activity || lower_fire_blocked {
                     self.burst_remaining[slot] = 0;
+                    self.red_lock_hold_id[slot] = None;
+                    self.red_lock_hold_secs[slot] = 0.0;
                 } else if !multishot_busy {
                     let ai_fire_idx = if let Some(p_idx) = prio_idx {
                         (locked_idx == Some(p_idx)).then_some(p_idx)
@@ -1526,7 +1533,14 @@ impl App {
                         };
                         if proj > 0.1 && perp <= aim_tol {
                             ai_on_target = true;
-                            if self.burst_remaining[slot] == 0
+                            if self.red_lock_hold_id[slot] == Some(enemy.id) {
+                                self.red_lock_hold_secs[slot] += dt;
+                            } else {
+                                self.red_lock_hold_id[slot] = Some(enemy.id);
+                                self.red_lock_hold_secs[slot] = 0.0;
+                            }
+                            if self.red_lock_hold_secs[slot] >= red_lock_delay_s
+                                && self.burst_remaining[slot] == 0
                                 && self.fire_cooldown[slot] <= 0.0
                                 && self.auto_fire_delay[slot] <= 0.0
                             {
@@ -1545,8 +1559,12 @@ impl App {
                             }
                         }
                     }
-                    if !ai_on_target && self.player_burst_count[slot] > 6 {
-                        self.burst_remaining[slot] = 0;
+                    if !ai_on_target {
+                        self.red_lock_hold_id[slot] = None;
+                        self.red_lock_hold_secs[slot] = 0.0;
+                        if self.player_burst_count[slot] > 6 {
+                            self.burst_remaining[slot] = 0;
+                        }
                     }
                 } else if self.player_burst_count[slot] > 6 {
                     let target_alive = self.multishot_target_id[slot]
@@ -1741,13 +1759,15 @@ impl App {
                         let to_e = enemy.pos - base;
                         let eff_laser_speed =
                             self.laser_speed.clamp(LASER_SPEED_MIN, LASER_SPEED_MAX);
-                        let lead_t = if self.laser_instant_hit {
+                        let ms_gain = 11.0_f32;
+                        let ctrl_lead_t = (1.0_f32 / ms_gain).clamp(0.0, 0.14);
+                        let flight_lead_t = if self.laser_instant_hit {
                             0.0
                         } else {
                             (to_e.length() / eff_laser_speed).clamp(0.0, 0.55)
                         };
-                        let target_pos = enemy.pos + enemy.vel * lead_t;
-                        let aim_v = (target_pos - base).normalize_or_zero();
+                        let aim_target_pos = enemy.pos + enemy.vel * (ctrl_lead_t + flight_lead_t);
+                        let aim_v = (aim_target_pos - base).normalize_or_zero();
                         let desired_yaw = aim_v.x.atan2(-aim_v.z);
                         let desired_pitch = aim_v
                             .y
@@ -1760,11 +1780,13 @@ impl App {
                             .rem_euclid(std::f32::consts::TAU)
                             - std::f32::consts::PI;
                         let mut pitch_err = desired_pitch - cur_pitch;
-                        // Movimento fluido normale del cannone (e del laser-mirino) dentro il cono fermo
+                        // Movimento fluido con compensazione di anticipo (1/gain) per centrare anche bersagli veloci
+                        let ms_yaw_speed = (4.2 * rot_mult).max(1.4);
+                        let ms_pitch_speed = (3.4 * rot_mult).max(1.1);
                         let next_yaw =
-                            cur_yaw + step_toward_delta(&mut yaw_err, 3.2 * rot_mult, 8.0, dt);
+                            cur_yaw + step_toward_delta(&mut yaw_err, ms_yaw_speed, ms_gain, dt);
                         let next_pitch = (cur_pitch
-                            + step_toward_delta(&mut pitch_err, 2.4 * rot_mult, 8.0, dt))
+                            + step_toward_delta(&mut pitch_err, ms_pitch_speed, ms_gain, dt))
                         .clamp(min_pitch, max_pitch);
                         self.player.apply_cannon_aim_with_limits(
                             slot,
@@ -1777,10 +1799,12 @@ impl App {
 
                         let cur_origin = self.effective_cannon_tip(slot);
                         let cur_dir = self.player.cannon_dir(slot);
-                        let to_target = target_pos - cur_origin;
+                        let check_pos = enemy.pos + enemy.vel * flight_lead_t;
+                        let to_target = check_pos - cur_origin;
                         let proj = to_target.dot(cur_dir);
                         let perp = (to_target - cur_dir * proj).length();
-                        let aim_tol = (enemy.radius * 0.75).max(0.32);
+                        // Soglia allineata al cerchio rosso (#FF0000FF = enemy.radius)
+                        let aim_tol = enemy.radius;
                         let cur_blocked = slot == 0
                             && self
                                 .player
@@ -1788,22 +1812,34 @@ impl App {
                                 .is_some();
                         if proj > 0.1 && perp <= aim_tol && !cur_blocked {
                             self.locked_enemy_id[slot] = Some(enemy.id);
-                            self.multishot_shot_ids[slot].push(enemy.id);
-                            self.multishot_remaining[slot] -= 1;
-                            self.burst_remaining[slot] =
-                                crate::state::sanitize_burst_count(self.player_burst_count[slot]);
-                            self.fire_cooldown[slot] = 0.0;
-                            if self.multishot_remaining[slot] == 0 && self.player_auto[slot] {
-                                let eff_laser_speed =
-                                    self.laser_speed.clamp(LASER_SPEED_MIN, LASER_SPEED_MAX);
-                                let travel_s = if self.laser_instant_hit {
-                                    0.05
-                                } else {
-                                    (proj / eff_laser_speed).clamp(0.06, 0.45)
-                                };
-                                let rate_mult = if self.player_double_fire_rate[slot] { 0.5 } else { 1.0 };
-                                self.auto_fire_delay[slot] = (travel_s + 0.06) * rate_mult;
+                            if self.red_lock_hold_id[slot] == Some(enemy.id) {
+                                self.red_lock_hold_secs[slot] += dt;
+                            } else {
+                                self.red_lock_hold_id[slot] = Some(enemy.id);
+                                self.red_lock_hold_secs[slot] = 0.0;
                             }
+                            if self.red_lock_hold_secs[slot] >= red_lock_delay_s {
+                                self.red_lock_hold_id[slot] = None;
+                                self.red_lock_hold_secs[slot] = 0.0;
+                                self.multishot_shot_ids[slot].push(enemy.id);
+                                self.multishot_remaining[slot] -= 1;
+                                self.burst_remaining[slot] =
+                                    crate::state::sanitize_burst_count(self.player_burst_count[slot]);
+                                self.fire_cooldown[slot] = 0.0;
+                                if self.multishot_remaining[slot] == 0 && self.player_auto[slot] {
+                                    let travel_s = if self.laser_instant_hit {
+                                        0.05
+                                    } else {
+                                        (proj / eff_laser_speed).clamp(0.06, 0.45)
+                                    };
+                                    let rate_mult =
+                                        if self.player_double_fire_rate[slot] { 0.5 } else { 1.0 };
+                                    self.auto_fire_delay[slot] = (travel_s + 0.06) * rate_mult;
+                                }
+                            }
+                        } else {
+                            self.red_lock_hold_id[slot] = None;
+                            self.red_lock_hold_secs[slot] = 0.0;
                         }
                     } else {
                         // Nessun altro bersaglio dentro il cono: chiude subito la sequenza e sblocca il cono

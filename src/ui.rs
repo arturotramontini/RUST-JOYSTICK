@@ -100,6 +100,7 @@ pub struct UiStateMut<'a> {
     pub player_auto_elevation: &'a mut [bool; 2],
     pub player_fire_only_centered: &'a mut [bool; 2],
     pub player_double_fire_rate: &'a mut [bool; 2],
+    pub player_red_lock_fire_delay_ms: &'a mut [u16; 2],
     pub laser_instant_hit: &'a mut bool,
     pub laser_speed: &'a mut f32,
     pub player_devices: &'a mut [ControlDevice; 2],
@@ -672,6 +673,7 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     let my_auto_elev = &mut state.player_auto_elevation[slot];
                     let my_fire_only_centered = &mut state.player_fire_only_centered[slot];
                     let my_double_fire_rate = &mut state.player_double_fire_rate[slot];
+                    let my_red_lock_delay_ms = &mut state.player_red_lock_fire_delay_ms[slot];
                     let my_dev = &mut state.player_devices[slot];
                     let my_sight = &mut state.player_sight_on[slot];
                     let my_burst = &mut state.player_burst_count[slot];
@@ -885,6 +887,19 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                         .on_hover_text(
                                             "Raddoppia la cadenza di fuoco del cannone (dimezza i tempi di attesa tra un colpo/raffica e l'altro).",
                                         );
+                                        ui.horizontal(|ui| {
+                                            ui.label("Ritardo sparo (cerchio rosso):");
+                                            ui.add(
+                                                egui::Slider::new(
+                                                    my_red_lock_delay_ms,
+                                                    0..=crate::state::RED_LOCK_FIRE_DELAY_MAX_MS,
+                                                )
+                                                .suffix(" ms"),
+                                            )
+                                            .on_hover_text(
+                                                "Tempo di attesa (0–100 ms) dall'attivazione del cerchio rosso di centratura prima che parta lo sparo in Automatico e Multisparo.",
+                                            );
+                                        });
                                         ui.horizontal(|ui| {
                                             ui.label("Colpi per sparo:");
                                             for n in 1_u16..=6 {

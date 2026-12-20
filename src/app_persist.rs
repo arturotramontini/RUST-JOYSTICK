@@ -134,6 +134,14 @@ impl App {
         self.player_auto_elevation = [saved.p1_auto_elevation, saved.p2_auto_elevation];
         self.player_fire_only_centered = [saved.p1_fire_only_centered, saved.p2_fire_only_centered];
         self.player_double_fire_rate = [saved.p1_double_fire_rate, saved.p2_double_fire_rate];
+        self.player_red_lock_fire_delay_ms = [
+            saved
+                .p1_red_lock_fire_delay_ms
+                .min(RED_LOCK_FIRE_DELAY_MAX_MS),
+            saved
+                .p2_red_lock_fire_delay_ms
+                .min(RED_LOCK_FIRE_DELAY_MAX_MS),
+        ];
         self.laser_instant_hit = saved.laser_instant_hit;
         self.laser_speed = if saved.laser_speed.is_finite() {
             saved.laser_speed.clamp(LASER_SPEED_MIN, LASER_SPEED_MAX)
@@ -432,6 +440,8 @@ impl App {
         self.sniffer_density_target_id = [None, None];
         self.sniffer_ignored_id = [None, None];
         self.sniffer_ignored_timer = [0.0, 0.0];
+        self.red_lock_hold_id = [None, None];
+        self.red_lock_hold_secs = [0.0, 0.0];
         self.close_threat_check_timer = 0.0;
         self.close_threat_present = false;
         self.prealarm_threat_present = false;
@@ -661,6 +671,10 @@ impl App {
             p2_fire_only_centered: self.player_fire_only_centered[1],
             p1_double_fire_rate: self.player_double_fire_rate[0],
             p2_double_fire_rate: self.player_double_fire_rate[1],
+            p1_red_lock_fire_delay_ms: self.player_red_lock_fire_delay_ms[0]
+                .min(RED_LOCK_FIRE_DELAY_MAX_MS),
+            p2_red_lock_fire_delay_ms: self.player_red_lock_fire_delay_ms[1]
+                .min(RED_LOCK_FIRE_DELAY_MAX_MS),
             laser_instant_hit: self.laser_instant_hit,
             laser_speed: self.laser_speed.clamp(LASER_SPEED_MIN, LASER_SPEED_MAX),
             sight_laser_on: self.player_sight_on[0],
@@ -893,6 +907,8 @@ impl App {
         self.sniffer_density_target_id = [None, None];
         self.sniffer_ignored_id = [None, None];
         self.sniffer_ignored_timer = [0.0, 0.0];
+        self.red_lock_hold_id = [None, None];
+        self.red_lock_hold_secs = [0.0, 0.0];
         self.close_threat_check_timer = 0.0;
         self.close_threat_present = false;
         self.prealarm_threat_present = false;
