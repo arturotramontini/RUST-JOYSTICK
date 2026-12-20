@@ -47,6 +47,7 @@ impl App {
         self.camera.fps_deadzone_box_visible = saved.fps_deadzone_box_visible;
         self.camera.fps_deadzone_h_pct = saved.fps_deadzone_h_pct.clamp(20.0, 150.0);
         self.camera.fps_deadzone_v_pct = saved.fps_deadzone_v_pct.clamp(20.0, 150.0);
+        self.camera.fps_deadzone_unlock_recenter = saved.fps_deadzone_unlock_recenter;
         self.camera.saved_third_person_pitch = None;
         self.camera.set_first_person(saved.first_person, &self.player);
         if self.camera.first_person && self.camera.fps_pullback_enabled {
@@ -105,6 +106,31 @@ impl App {
         self.player_enabled = [saved.p1_enabled, saved.p2_enabled];
         self.player_auto = [saved.p1_auto, saved.p2_auto];
         self.player_sniffer = [saved.p1_sniffer, saved.p2_sniffer];
+        self.player_sniffer_density = [saved.p1_sniffer_density, saved.p2_sniffer_density];
+        self.player_sniffer_density_radius = [
+            if saved.p1_sniffer_density_radius.is_finite() {
+                saved
+                    .p1_sniffer_density_radius
+                    .clamp(SNIFFER_DENSITY_RADIUS_MIN, SNIFFER_DENSITY_RADIUS_MAX)
+            } else {
+                SNIFFER_DENSITY_RADIUS_DEFAULT
+            },
+            if saved.p2_sniffer_density_radius.is_finite() {
+                saved
+                    .p2_sniffer_density_radius
+                    .clamp(SNIFFER_DENSITY_RADIUS_MIN, SNIFFER_DENSITY_RADIUS_MAX)
+            } else {
+                SNIFFER_DENSITY_RADIUS_DEFAULT
+            },
+        ];
+        self.player_sniffer_density_min = [
+            saved
+                .p1_sniffer_density_min
+                .clamp(SNIFFER_DENSITY_MIN_COUNT, SNIFFER_DENSITY_MAX_COUNT),
+            saved
+                .p2_sniffer_density_min
+                .clamp(SNIFFER_DENSITY_MIN_COUNT, SNIFFER_DENSITY_MAX_COUNT),
+        ];
         self.player_auto_elevation = [saved.p1_auto_elevation, saved.p2_auto_elevation];
         self.player_fire_only_centered = [saved.p1_fire_only_centered, saved.p2_fire_only_centered];
         self.player_double_fire_rate = [saved.p1_double_fire_rate, saved.p2_double_fire_rate];
@@ -382,6 +408,7 @@ impl App {
         self.outer_dome_flicker_alpha = 14.0 / 255.0;
         self.particles.clear();
         self.dome_breaches.clear();
+        self.striker_gunfire.clear();
         self.striker_trails.clear();
         self.heavy_trails.clear();
         self.toxic_trails.clear();
@@ -401,6 +428,10 @@ impl App {
         self.auto_prev_locked = [false, false];
         self.auto_threat_timer = [0.0, 0.0];
         self.auto_priority_id = [None, None];
+        self.sniffer_density_timer = [0.0, 0.0];
+        self.sniffer_density_target_id = [None, None];
+        self.sniffer_ignored_id = [None, None];
+        self.sniffer_ignored_timer = [0.0, 0.0];
         self.close_threat_check_timer = 0.0;
         self.close_threat_present = false;
         self.prealarm_threat_present = false;
@@ -597,6 +628,7 @@ impl App {
             fps_deadzone_box_visible: self.camera.fps_deadzone_box_visible,
             fps_deadzone_h_pct: self.camera.fps_deadzone_h_pct,
             fps_deadzone_v_pct: self.camera.fps_deadzone_v_pct,
+            fps_deadzone_unlock_recenter: self.camera.fps_deadzone_unlock_recenter,
             swap_sticks: self.swap_sticks,
             invert_cannon_y: self.invert_cannon_y,
             rotate_turret_with_world: self.rotate_turret_with_world,
@@ -613,6 +645,16 @@ impl App {
             p2_auto: self.player_auto[1],
             p1_sniffer: self.player_sniffer[0],
             p2_sniffer: self.player_sniffer[1],
+            p1_sniffer_density: self.player_sniffer_density[0],
+            p2_sniffer_density: self.player_sniffer_density[1],
+            p1_sniffer_density_radius: self.player_sniffer_density_radius[0]
+                .clamp(SNIFFER_DENSITY_RADIUS_MIN, SNIFFER_DENSITY_RADIUS_MAX),
+            p2_sniffer_density_radius: self.player_sniffer_density_radius[1]
+                .clamp(SNIFFER_DENSITY_RADIUS_MIN, SNIFFER_DENSITY_RADIUS_MAX),
+            p1_sniffer_density_min: self.player_sniffer_density_min[0]
+                .clamp(SNIFFER_DENSITY_MIN_COUNT, SNIFFER_DENSITY_MAX_COUNT),
+            p2_sniffer_density_min: self.player_sniffer_density_min[1]
+                .clamp(SNIFFER_DENSITY_MIN_COUNT, SNIFFER_DENSITY_MAX_COUNT),
             p1_auto_elevation: self.player_auto_elevation[0],
             p2_auto_elevation: self.player_auto_elevation[1],
             p1_fire_only_centered: self.player_fire_only_centered[0],
@@ -833,6 +875,7 @@ impl App {
         self.outer_dome_flicker_alpha = 14.0 / 255.0;
         self.particles.clear();
         self.dome_breaches.clear();
+        self.striker_gunfire.clear();
         self.striker_trails.clear();
         self.heavy_trails.clear();
         self.toxic_trails.clear();
@@ -846,6 +889,10 @@ impl App {
         self.multishot_shot_ids = [Vec::new(), Vec::new()];
         self.auto_threat_timer = [0.0, 0.0];
         self.auto_priority_id = [None, None];
+        self.sniffer_density_timer = [0.0, 0.0];
+        self.sniffer_density_target_id = [None, None];
+        self.sniffer_ignored_id = [None, None];
+        self.sniffer_ignored_timer = [0.0, 0.0];
         self.close_threat_check_timer = 0.0;
         self.close_threat_present = false;
         self.prealarm_threat_present = false;

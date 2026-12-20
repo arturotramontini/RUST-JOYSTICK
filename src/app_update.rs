@@ -892,6 +892,146 @@ impl App {
             }
         }
 
+        // Sniffer densità (anti "vittima sacrificale"): se il bersaglio attuale è isolato
+        // o in una zona poco densa, lo sgancia (con breve cooldown anti-riaggancio) e punta
+        // un bersaglio nella zona più densa di avversari entro il raggio configurato.
+        const SNIFFER_DENSITY_CHECK_SECS: f32 = 0.25;
+        const SNIFFER_DECOY_IGNORE_SECS: f32 = 1.8;
+        for slot in 0..2 {
+            if self.sniffer_ignored_timer[slot] > 0.0 {
+                self.sniffer_ignored_timer[slot] = (self.sniffer_ignored_timer[slot] - dt).max(0.0);
+                if self.sniffer_ignored_timer[slot] <= 0.0 {
+                    self.sniffer_ignored_id[slot] = None;
+                }
+            }
+            let no_pyramid = is_no_pyramid_mode(self.player_scan_scale[slot]);
+            let totally_manual = no_pyramid && !self.player_auto[slot];
+            let sniffer_on =
+                (!totally_manual && self.player_sniffer[slot]) || self.player_auto[slot];
+            let density_active = active_slots[slot]
+                && allow_activity
+                && !manual_aim_active[slot]
+                && !self.is_multishot_active(slot)
+                && sniffer_on
+                && sight_active[slot]
+                && self.player_sniffer_density[slot]
+                && self.auto_priority_id[slot].is_none();
+            if !density_active {
+                self.sniffer_density_target_id[slot] = None;
+                self.sniffer_density_timer[slot] = 0.0;
+                continue;
+            }
+            if let Some(did) = self.sniffer_density_target_id[slot] {
+                if !self
+                    .enemies
+                    .iter()
+                    .any(|e| e.id == did && e.is_inside_dome())
+                {
+                    self.sniffer_density_target_id[slot] = None;
+                }
+            }
+            self.sniffer_density_timer[slot] -= dt;
+            if self.sniffer_density_timer[slot] <= 0.0 {
+                self.sniffer_density_timer[slot] = SNIFFER_DENSITY_CHECK_SECS;
+                let zone_r = self.player_sniffer_density_radius[slot]
+                    .clamp(SNIFFER_DENSITY_RADIUS_MIN, SNIFFER_DENSITY_RADIUS_MAX);
+                let zone_r_sq = zone_r * zone_r;
+                let min_density = self.player_sniffer_density_min[slot]
+                    .clamp(SNIFFER_DENSITY_MIN_COUNT, SNIFFER_DENSITY_MAX_COUNT)
+                    as usize;
+                let base = self.effective_cannon_base(slot);
+                let aim_dir = self.player.cannon_dir(slot);
+                let min_pitch = self.camera.effective_min_pitch(slot);
+                let max_pitch = self.camera.effective_max_pitch(slot);
+                let other_taken = self.locked_enemy_id[1 - slot]
+                    .or(self.sniffer_density_target_id[1 - slot]);
+
+                let cluster_count = |center: Vec3| -> usize {
+                    self.enemies
+                        .iter()
+                        .filter(|e| {
+                            e.is_inside_dome() && (e.pos - center).length_squared() <= zone_r_sq
+                        })
+                        .count()
+                };
+                let cur_id = self.sticky_target_id[slot]
+                    .or(self.locked_enemy_id[slot])
+                    .or(self.sniffer_density_target_id[slot]);
+                let cur_density = cur_id
+                    .and_then(|cid| {
+                        self.enemies
+                            .iter()
+                            .find(|e| e.id == cid && e.is_inside_dome())
+                    })
+                    .map(|e| cluster_count(e.pos))
+                    .unwrap_or(0);
+
+                // Se stiamo già inseguendo un bersaglio dentro una zona sufficientemente densa,
+                // richiedi un margine di isteresi (+2 nemici) per evitare oscillazioni tra gruppi simili.
+                let required_count = if cur_id.is_some() && cur_density >= min_density {
+                    cur_density + 2
+                } else {
+                    min_density
+                };
+
+                let sniffer_score = |pos: Vec3| -> f32 {
+                    let v = pos - base;
+                    if self.sniffer_aim_line {
+                        1.0 - v.normalize_or_zero().dot(aim_dir)
+                    } else {
+                        v.length_squared()
+                    }
+                };
+                let pick_dense = |exclude_other: bool| -> Option<u64> {
+                    let mut best: Option<(u64, usize, f32)> = None;
+                    for e in &self.enemies {
+                        if !e.is_inside_dome() {
+                            continue;
+                        }
+                        if Some(e.id) == cur_id {
+                            continue;
+                        }
+                        if exclude_other && Some(e.id) == other_taken {
+                            continue;
+                        }
+                        let v = (e.pos - base).normalize_or_zero();
+                        let pitch = v.y.clamp(-1.0, 1.0).asin();
+                        if pitch < min_pitch - 0.02 || pitch > max_pitch + 0.04 {
+                            continue;
+                        }
+                        let count = cluster_count(e.pos);
+                        if count < required_count {
+                            continue;
+                        }
+                        let score = sniffer_score(e.pos);
+                        let better = match best {
+                            None => true,
+                            Some((_, best_count, best_score)) => {
+                                count > best_count || (count == best_count && score < best_score)
+                            }
+                        };
+                        if better {
+                            best = Some((e.id, count, score));
+                        }
+                    }
+                    best.map(|(id, _, _)| id)
+                };
+
+                if let Some(new_id) = pick_dense(true).or_else(|| pick_dense(false)) {
+                    if let Some(old_id) = cur_id {
+                        if old_id != new_id {
+                            self.sniffer_ignored_id[slot] = Some(old_id);
+                            self.sniffer_ignored_timer[slot] = SNIFFER_DECOY_IGNORE_SECS;
+                        }
+                    }
+                    self.locked_enemy_id[slot] = None;
+                    self.sticky_target_id[slot] = None;
+                    self.sniffer_density_target_id[slot] = Some(new_id);
+                    self.auto_fire_delay[slot] = 0.0;
+                }
+            }
+        }
+
         let resolved_locked = Self::compute_exclusive_locks_for(
             &self.player,
             &self.camera,
@@ -899,6 +1039,7 @@ impl App {
             self.player_scan_scale,
             self.player_auto,
             self.locked_enemy_id,
+            self.sniffer_ignored_id,
             active_slots,
             active_slots,
         );
@@ -952,7 +1093,7 @@ impl App {
                 {
                     let mut best_hit: Option<(u64, f32)> = None;
                     for enemy in &self.enemies {
-                        if !enemy.is_inside_dome() {
+                        if !enemy.is_inside_dome() || self.sniffer_ignored_id[slot] == Some(enemy.id) {
                             continue;
                         }
                         let to_e = enemy.pos - aim_origin;
@@ -1008,6 +1149,19 @@ impl App {
                 self.auto_priority_id[slot]
                     .and_then(|pid| self.enemies.iter().position(|e| e.id == pid))
             };
+            let mut density_idx = if totally_manual {
+                None
+            } else {
+                self.sniffer_density_target_id[slot].and_then(|did| {
+                    self.enemies
+                        .iter()
+                        .position(|e| e.id == did && e.is_inside_dome())
+                })
+            };
+            if density_idx.is_some() && locked_idx == density_idx {
+                self.sniffer_density_target_id[slot] = None;
+                density_idx = None;
+            }
             let auto_target_idx = if multishot_busy {
                 None
             } else if let Some(s_idx) = sticky_target_idx {
@@ -1016,6 +1170,9 @@ impl App {
             } else if let Some(p_idx) = prio_idx {
                 // Minaccia ravvicinata entro 2x cupola interna: priorità assoluta verso il più vicino
                 Some(p_idx)
+            } else if let Some(d_idx) = density_idx {
+                // Sniffer densità: sganciata l'esca, punta il bersaglio nella zona a densità maggiore
+                Some(d_idx)
             } else if let Some(idx) = locked_idx {
                 // Bersaglio intercettato: continua sempre l'allineamento fino al centro del bersaglio
                 Some(idx)
@@ -1026,6 +1183,7 @@ impl App {
                 // Modalità Sniffer / Automatico: punta il nemico più vicino (alla torretta o alla linea di tiro)
                 // dentro la cupola escludendo quello già lockato dall'altro cannone
                 let base = self.effective_cannon_base(slot);
+                let ignored_id = self.sniffer_ignored_id[slot];
                 let sniffer_score = |pos: Vec3| -> f32 {
                     let v = pos - base;
                     if self.sniffer_aim_line {
@@ -1037,7 +1195,11 @@ impl App {
                 self.enemies
                     .iter()
                     .enumerate()
-                    .filter(|(i, e)| e.is_inside_dome() && Some(*i) != other_locked_idx)
+                    .filter(|(i, e)| {
+                        e.is_inside_dome()
+                            && Some(*i) != other_locked_idx
+                            && ignored_id != Some(e.id)
+                    })
                     .filter_map(|(i, e)| {
                         let v = e.pos - base;
                         let pitch = v.normalize_or_zero().y.clamp(-1.0, 1.0).asin();
@@ -1059,71 +1221,195 @@ impl App {
                 None
             };
 
-            if let Some(idx) = auto_target_idx {
-                let sticky_tracking =
+            let fps_edge_guard = self.camera.fps_is_pulled_back()
+                && slot == fps_slot
+                && self.camera.fps_deadzone_unlock_recenter;
+
+            if let Some(mut idx) = auto_target_idx {
+                let mut sticky_tracking =
                     sticky_target_idx == Some(idx) && !sharp_manual_turn[slot];
                 if !manual_aim_active[slot] || sticky_tracking {
-                    let to_enemy =
-                        (self.enemies[idx].pos - self.effective_cannon_base(slot)).normalize_or_zero();
-                    let desired_yaw = to_enemy.x.atan2(-to_enemy.z);
-                    let desired_pitch = to_enemy
-                        .y
-                        .clamp(-1.0, 1.0)
-                        .asin()
+                    // Opzione 1ª persona arretrata: impedisce che un aggancio trascini il cannone
+                    // oltre i limiti del riquadro. Se il bersaglio corrente è ai limiti o fuori dal
+                    // riquadro, lo sgancia e cerca un nuovo bersaglio dentro il riquadro;
+                    // se non ce ne sono, resta fermo in attesa senza ruotare la visuale.
+                    let mut hold_still_waiting = false;
+                    if fps_edge_guard && !manual_aim_active[slot] {
+                        let cannon_base = self.effective_cannon_base(slot);
+                        let (max_yaw, max_pitch_up, max_pitch_down) =
+                            self.camera.fps_pullback_cone_limits();
+                        let margin = 0.90_f32;
+                        let is_inside_box = |pos: Vec3| -> bool {
+                            let v = (pos - cannon_base).normalize_or_zero();
+                            if v.length_squared() < 1e-6 {
+                                return false;
+                            }
+                            let ey = v.x.atan2(-v.z);
+                            let ep = v.y.clamp(-1.0, 1.0).asin();
+                            let dy = (ey - self.camera.fps_view_yaw + std::f32::consts::PI)
+                                .rem_euclid(std::f32::consts::TAU)
+                                - std::f32::consts::PI;
+                            let dp = ep - self.camera.fps_view_pitch;
+                            (max_yaw <= 1e-3 || dy.abs() < max_yaw * margin)
+                                && (max_pitch_up <= 1e-3 || dp < max_pitch_up * margin)
+                                && (max_pitch_down <= 1e-3 || dp > -max_pitch_down * margin)
+                        };
+
+                        if !is_inside_box(self.enemies[idx].pos) {
+                            // Sgancia il bersaglio arrivato ai limiti del riquadro
+                            self.locked_enemy_id[slot] = None;
+                            self.sticky_target_id[slot] = None;
+                            self.auto_priority_id[slot] = None;
+                            self.sniffer_density_target_id[slot] = None;
+                            // Cerca un nuovo bersaglio dentro il riquadro (il più vicino alla linea di mira)
+                            let cur_dir = self.player.cannon_dir(slot);
+                            let replacement = self
+                                .enemies
+                                .iter()
+                                .enumerate()
+                                .filter(|(i, e)| {
+                                    *i != idx && e.is_inside_dome() && is_inside_box(e.pos)
+                                })
+                                .min_by(|(_, a), (_, b)| {
+                                    let da =
+                                        1.0 - (a.pos - cannon_base).normalize_or_zero().dot(cur_dir);
+                                    let db =
+                                        1.0 - (b.pos - cannon_base).normalize_or_zero().dot(cur_dir);
+                                    da.total_cmp(&db)
+                                })
+                                .map(|(i, _)| i);
+
+                            if let Some(new_idx) = replacement {
+                                idx = new_idx;
+                                let new_id = self.enemies[new_idx].id;
+                                if is_target_mode {
+                                    self.sticky_target_id[slot] = Some(new_id);
+                                    sticky_tracking = true;
+                                } else {
+                                    self.locked_enemy_id[slot] = Some(new_id);
+                                }
+                            } else {
+                                // Nessun bersaglio nel riquadro: rimane fermo in attesa
+                                hold_still_waiting = true;
+                            }
+                        }
+                    }
+
+                    if !hold_still_waiting {
+                        let (yaw_speed, pitch_speed, gain) = if sticky_tracking {
+                            // Modalità Target: inseguimento pronto e tenace del bersaglio catturato
+                            ((4.2 * rot_mult).max(1.4), (3.4 * rot_mult).max(1.1), 11.0)
+                        } else if locked_idx.is_none()
+                            && prio_idx.is_none()
+                            && self.locked_enemy_id[slot].is_none()
+                        {
+                            if self.player_auto[slot] {
+                                // Automatico (AI): sniffer variabile 0.1x..0.4x della velocità normale;
+                                // se sta liberando un bersaglio già lockato dall'altro cannone, si sposta via più prontamente
+                                let escaping_other_lock = other_locked_idx.is_some_and(|oi| {
+                                    enemy_lock_score(
+                                        aim_origin,
+                                        aim_dir,
+                                        &self.enemies[oi],
+                                        scan_scale,
+                                    )
+                                    .is_some()
+                                });
+                                let base_m = self.auto_sniffer_mult[slot].clamp(0.10, 0.40);
+                                let m = if escaping_other_lock {
+                                    base_m.max(0.35)
+                                } else {
+                                    base_m
+                                };
+                                (3.2 * m * rot_mult, 2.4 * m * rot_mult, 6.0)
+                            } else if meridian_target_idx == Some(idx) {
+                                // Alzo automatico manuale: porta prontamente il mirino sul bersaglio del meridiano (senza sparare)
+                                ((4.8 * rot_mult).max(1.8), (7.2 * rot_mult).max(3.5), 12.0)
+                            } else {
+                                // Sniffer manuale: velocità 3× rispetto alla centratura normale
+                                (9.6 * rot_mult, 7.2 * rot_mult, 12.0)
+                            }
+                        } else if density_idx == Some(idx) {
+                            // Sniffer densità: spostamento pronto verso la zona più densa
+                            if self.player_auto[slot] {
+                                let base_m = self.auto_sniffer_mult[slot].clamp(0.10, 0.40);
+                                let m = base_m.max(0.35);
+                                (3.2 * m * rot_mult, 2.4 * m * rot_mult, 6.0)
+                            } else {
+                                ((9.6 * rot_mult).max(1.8), (7.2 * rot_mult).max(1.4), 12.0)
+                            }
+                        } else if prio_idx.is_some() && !self.player_auto[slot] {
+                            // Sniffer manuale su emergenza nel cerchio rosso: spostamento pronto
+                            ((9.6 * rot_mult).max(1.8), (7.2 * rot_mult).max(1.4), 12.0)
+                        } else {
+                            // Inseguimento del bersaglio agganciato (x1..x10): prontezza sufficiente a
+                            // centrare anche Caccia veloci in manovra o spline casuale
+                            ((4.2 * rot_mult).max(1.4), (3.4 * rot_mult).max(1.1), 11.0)
+                        };
+
+                        // Compensazione anticipo (feed-forward `1 / gain`) sul bersaglio agganciato:
+                        // annulla il ritardo a regime del controllore proporzionale così il mirino resta
+                        // esattamente centrato sul bersaglio anche durante passaggi veloci.
+                        let is_locked_tracking = sticky_tracking
+                            || locked_idx == Some(idx)
+                            || prio_idx == Some(idx)
+                            || self.locked_enemy_id[slot] == Some(self.enemies[idx].id);
+                        let lead_t: f32 = if is_locked_tracking {
+                            (1.0_f32 / gain).clamp(0.0, 0.14)
+                        } else {
+                            0.0
+                        };
+                        let target_pos = self.enemies[idx].pos + self.enemies[idx].vel * lead_t;
+                        let to_enemy =
+                            (target_pos - self.effective_cannon_base(slot)).normalize_or_zero();
+                        let desired_yaw = to_enemy.x.atan2(-to_enemy.z);
+                        let desired_pitch = to_enemy
+                            .y
+                            .clamp(-1.0, 1.0)
+                            .asin()
+                            .clamp(min_pitch, max_pitch);
+
+                        let cur_yaw = self.player.cannon_yaw(slot);
+                        let cur_pitch = self.player.cannon_pitch(slot);
+                        let mut yaw_err = (desired_yaw - cur_yaw + std::f32::consts::PI)
+                            .rem_euclid(std::f32::consts::TAU)
+                            - std::f32::consts::PI;
+                        let mut pitch_err = desired_pitch - cur_pitch;
+
+                        let next_yaw =
+                            cur_yaw + step_toward_delta(&mut yaw_err, yaw_speed, gain, dt);
+                        let next_pitch = (cur_pitch
+                            + step_toward_delta(&mut pitch_err, pitch_speed, gain, dt))
                         .clamp(min_pitch, max_pitch);
 
-                    let cur_yaw = self.player.cannon_yaw(slot);
-                    let cur_pitch = self.player.cannon_pitch(slot);
-                    let mut yaw_err = (desired_yaw - cur_yaw + std::f32::consts::PI)
-                        .rem_euclid(std::f32::consts::TAU)
-                        - std::f32::consts::PI;
-                    let mut pitch_err = desired_pitch - cur_pitch;
-
-                    let (yaw_speed, pitch_speed, gain) = if sticky_tracking {
-                        // Modalità Target: inseguimento pronto e tenace del bersaglio catturato
-                        ((4.2 * rot_mult).max(1.4), (3.4 * rot_mult).max(1.1), 10.5)
-                    } else if locked_idx.is_none() && prio_idx.is_none() {
-                        if self.player_auto[slot] {
-                            // Automatico (AI): sniffer variabile 0.1x..0.4x della velocità normale;
-                            // se sta liberando un bersaglio già lockato dall'altro cannone, si sposta via più prontamente
-                            let escaping_other_lock = other_locked_idx.is_some_and(|oi| {
-                                enemy_lock_score(aim_origin, aim_dir, &self.enemies[oi], scan_scale)
-                                    .is_some()
-                            });
-                            let base_m = self.auto_sniffer_mult[slot].clamp(0.10, 0.40);
-                            let m = if escaping_other_lock {
-                                base_m.max(0.35)
-                            } else {
-                                base_m
-                            };
-                            (3.2 * m * rot_mult, 2.4 * m * rot_mult, 6.0)
-                        } else if meridian_target_idx == Some(idx) {
-                            // Alzo automatico manuale: porta prontamente il mirino sul bersaglio del meridiano (senza sparare)
-                            ((4.8 * rot_mult).max(1.8), (7.2 * rot_mult).max(3.5), 12.0)
+                        // Ulteriore guardia: se la compensazione di anticipo porterebbe oltre il bordo,
+                        // resta fermo entro il riquadro senza mai ruotare la visuale.
+                        let allow_apply = if fps_edge_guard && !manual_aim_active[slot] {
+                            let (max_yaw, max_pitch_up, max_pitch_down) =
+                                self.camera.fps_pullback_cone_limits();
+                            let dy = (next_yaw - self.camera.fps_view_yaw + std::f32::consts::PI)
+                                .rem_euclid(std::f32::consts::TAU)
+                                - std::f32::consts::PI;
+                            let dp = next_pitch - self.camera.fps_view_pitch;
+                            let margin = 0.92_f32;
+                            (max_yaw <= 1e-3 || dy.abs() < max_yaw * margin)
+                                && (max_pitch_up <= 1e-3 || dp < max_pitch_up * margin)
+                                && (max_pitch_down <= 1e-3 || dp > -max_pitch_down * margin)
                         } else {
-                            // Sniffer manuale: velocità 3× rispetto alla centratura normale
-                            (9.6 * rot_mult, 7.2 * rot_mult, 12.0)
+                            true
+                        };
+
+                        if allow_apply {
+                            self.player.apply_cannon_aim_with_limits(
+                                slot,
+                                next_yaw,
+                                next_pitch,
+                                min_pitch,
+                                max_pitch,
+                                other_cannon_active,
+                            );
                         }
-                    } else if prio_idx.is_some() && !self.player_auto[slot] {
-                        // Sniffer manuale su emergenza nel cerchio rosso: spostamento pronto
-                        ((9.6 * rot_mult).max(1.8), (7.2 * rot_mult).max(1.4), 12.0)
-                    } else {
-                        // Inseguimento del bersaglio agganciato: garantisce una velocità minima sufficiente
-                        // a mantenerlo sempre centrato anche mentre si muove con traiettoria sinuosa
-                        ((3.2 * rot_mult).max(0.95), (2.4 * rot_mult).max(0.75), 9.0)
-                    };
-                    let next_yaw = cur_yaw + step_toward_delta(&mut yaw_err, yaw_speed, gain, dt);
-                    let next_pitch = (cur_pitch
-                        + step_toward_delta(&mut pitch_err, pitch_speed, gain, dt))
-                    .clamp(min_pitch, max_pitch);
-                    self.player.apply_cannon_aim_with_limits(
-                        slot,
-                        next_yaw,
-                        next_pitch,
-                        min_pitch,
-                        max_pitch,
-                        other_cannon_active,
-                    );
+                    }
                 } else if use_auto_elev && !manual_pitch_active[slot] {
                     // Mentre il giocatore ruota solo in orizzontale (longitudine/azimut), adegua al volo
                     // l'alzo sul bersaglio rilevato nella fetta meridiana senza interferire con lo yaw manuale
@@ -2019,6 +2305,7 @@ impl App {
                 .enemy_options
                 .enemy_front_extent(enemy.kind, enemy.radius);
             let dome_trajectory_pct = self.enemy_options.dome_trajectory_pct(enemy.kind);
+            let dome_random_spline = self.enemy_options.dome_random_spline_enabled(enemy.kind);
             match step_enemy_flight(
                 &mut enemy,
                 player_center,
@@ -2027,6 +2314,7 @@ impl App {
                 allow_heavy_entry,
                 front_extent,
                 dome_trajectory_pct,
+                dome_random_spline,
                 &mut self.rng,
             ) {
                 EnemyStepOutcome::ReachedBarrier => {
@@ -2119,6 +2407,12 @@ impl App {
             dt,
             &self.enemies,
             player_center,
+            &self.enemy_options,
+            &mut self.rng,
+        );
+        self.striker_gunfire.update(
+            dt,
+            &self.enemies,
             &self.enemy_options,
             &mut self.rng,
         );

@@ -846,6 +846,7 @@ impl App {
             self.player_scan_scale,
             self.player_auto,
             self.locked_enemy_id,
+            self.sniffer_ignored_id,
             active_slots,
             active_slots,
         );
@@ -1378,6 +1379,11 @@ impl App {
         self.striker_trails.append_geometry(
             eye,
             &self.enemy_options,
+            &mut toxic_fill_verts,
+            &mut toxic_line_verts,
+        );
+        self.striker_gunfire.append_geometry(
+            eye,
             &mut toxic_fill_verts,
             &mut toxic_line_verts,
         );
@@ -2440,6 +2446,9 @@ impl App {
                 player_enabled: &mut self.player_enabled,
                 player_auto: &mut self.player_auto,
                 player_sniffer: &mut self.player_sniffer,
+                player_sniffer_density: &mut self.player_sniffer_density,
+                player_sniffer_density_radius: &mut self.player_sniffer_density_radius,
+                player_sniffer_density_min: &mut self.player_sniffer_density_min,
                 player_auto_elevation: &mut self.player_auto_elevation,
                 player_fire_only_centered: &mut self.player_fire_only_centered,
                 player_double_fire_rate: &mut self.player_double_fire_rate,
@@ -4000,6 +4009,7 @@ impl App {
             self.enemies_barrier_destroyed = 0;
             self.enemies_retreated = 0;
             self.enemies.clear();
+            self.striker_gunfire.clear();
             self.striker_trails.clear();
             self.heavy_trails.clear();
         self.toxic_trails.clear();
@@ -4010,6 +4020,10 @@ impl App {
             self.multishot_shot_ids = [Vec::new(), Vec::new()];
             self.auto_threat_timer = [0.0, 0.0];
             self.auto_priority_id = [None, None];
+            self.sniffer_density_timer = [0.0, 0.0];
+            self.sniffer_density_target_id = [None, None];
+            self.sniffer_ignored_id = [None, None];
+            self.sniffer_ignored_timer = [0.0, 0.0];
             self.close_threat_check_timer = 0.0;
             self.close_threat_present = false;
             self.prealarm_threat_present = false;
@@ -4040,6 +4054,7 @@ impl App {
             self.enemies_barrier_destroyed = 0;
             self.enemies_retreated = 0;
             self.enemies.clear();
+            self.striker_gunfire.clear();
             self.striker_trails.clear();
             self.heavy_trails.clear();
         self.toxic_trails.clear();
@@ -4050,6 +4065,10 @@ impl App {
             self.multishot_shot_ids = [Vec::new(), Vec::new()];
             self.auto_threat_timer = [0.0, 0.0];
             self.auto_priority_id = [None, None];
+            self.sniffer_density_timer = [0.0, 0.0];
+            self.sniffer_density_target_id = [None, None];
+            self.sniffer_ignored_id = [None, None];
+            self.sniffer_ignored_timer = [0.0, 0.0];
             self.close_threat_check_timer = 0.0;
             self.close_threat_present = false;
             self.prealarm_threat_present = false;

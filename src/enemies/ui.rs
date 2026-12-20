@@ -136,7 +136,8 @@ pub fn draw_enemies_panel(
                                            mesh_mh: &mut bool,
                                            scale_label: &str,
                                            scale: &mut f32,
-                                           dome_traj_pct: &mut u8| {
+                                           dome_traj_pct: &mut u8,
+                                           dome_random_spline: &mut bool| {
                     ui.horizontal(|ui| {
                         ui.label(format!("{name}:"));
                         if ui
@@ -195,6 +196,16 @@ pub fn draw_enemies_panel(
                                     "0% = traiettoria dritta verso la torretta; 100% = ampiezza spline completa + movimento in circolo.",
                                 );
                         });
+                        ui.horizontal(|ui| {
+                            ui.add_space(12.0);
+                            ui.checkbox(
+                                dome_random_spline,
+                                "Spline casuale in cupola (prioritaria)",
+                            )
+                            .on_hover_text(
+                                "Prioritaria sulla traiettoria standard in cupola: sceglie 3 punti 3D casuali nella cupola, li percorre lungo una spline fluida a velocità variabile e ripete il ciclo in prossimità del 3° punto.",
+                            );
+                        });
                     }
                 };
 
@@ -209,6 +220,7 @@ pub fn draw_enemies_panel(
                     "Scala Sonda:",
                     &mut opts.scout_mesh_scale,
                     &mut opts.scout_dome_trajectory_pct,
+                    &mut opts.scout_dome_random_spline,
                 );
                 draw_enemy_mode_row(
                     ui,
@@ -221,6 +233,7 @@ pub fn draw_enemies_panel(
                     "Scala Caccia:",
                     &mut opts.striker_mesh_scale,
                     &mut opts.striker_dome_trajectory_pct,
+                    &mut opts.striker_dome_random_spline,
                 );
                 draw_enemy_mode_row(
                     ui,
@@ -233,6 +246,15 @@ pub fn draw_enemies_panel(
                     "Scala Corazzato:",
                     &mut opts.heavy_mesh_scale,
                     &mut opts.heavy_dome_trajectory_pct,
+                    &mut opts.heavy_dome_random_spline,
+                );
+                ui.separator();
+                ui.checkbox(
+                    &mut opts.striker_gunfire_enabled,
+                    "Mitragliamento Caccia (doppie mitragliatrici)",
+                )
+                .on_hover_text(
+                    "I Caccia sparano saltuariamente raffiche visive dalle due mitragliatrici laterali lungo la propria direzione di volo.",
                 );
                 ui.separator();
                 ui.checkbox(

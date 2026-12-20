@@ -40,7 +40,8 @@ use crate::enemies::{
     append_distant_enemy_glints, append_enemy_turret_lines, append_spawn_origin_markers,
     append_heavy_thrusters, append_striker_thrusters, enemy_front_nose_pos,
     heavy_holds_dome_slot, step_enemy_flight,
-    EnemyOptions, EnemyStepOutcome, HeavyTrailsState, StrikerTrailsState, ToxicTrailsState,
+    EnemyOptions, EnemyStepOutcome, HeavyTrailsState, StrikerGunfireState, StrikerTrailsState,
+    ToxicTrailsState,
     MAX_ENEMY_LINE_VERTICES, MAX_TOXIC_FILL_VERTICES, MAX_TOXIC_LINE_VERTICES,
     TOXIC_CARRIER_BASE_COLOR, TOXIC_CARRIER_CAPTURED_COLOR, TOXIC_CARRIER_MINIMAP_RGB,
     TOXIC_CARRIER_PRIMARY_COLOR,
@@ -63,7 +64,7 @@ use crate::state::{
     default_yaw_detent_ms,
     enemy_lock_score,
     find_enemy_on_meridian,
-    find_locked_enemy_with_score,
+    find_locked_enemy_with_score_ex,
     find_nearest_ahead_enemy, generate_universe_deepsky, generate_universe_stars,
     generate_visible_spawn_origin, has_centered_enemy_in_dome, has_manual_hit_enemy_in_dome,
     help_md_path, is_no_pyramid_mode, list_saved_match_names, manual_effective_hit_radius,
@@ -83,7 +84,10 @@ use crate::state::{
     MAX_CYLINDER_INSTANCES, MAX_DOT_INSTANCES, MAX_ENEMY_INSTANCES, MAX_HEAVIES_IN_DOME,
     MAX_HEX_FILL_VERTICES,
     MAX_OUTLINE_VERTICES, MAX_UNIVERSE_DEEPSKY, MAX_UNIVERSE_STARS, MAX_ZOOM_DIST,
-    MIN_NOSE_PITCH_RAD, MIN_ZOOM_DIST, ROLLING_WINDOW, SCAN_SCALE_TARGET_MODE, TARGET_FPS,
+    MIN_NOSE_PITCH_RAD, MIN_ZOOM_DIST, ROLLING_WINDOW, SCAN_SCALE_TARGET_MODE,
+    SNIFFER_DENSITY_DEFAULT_COUNT, SNIFFER_DENSITY_MAX_COUNT, SNIFFER_DENSITY_MIN_COUNT,
+    SNIFFER_DENSITY_RADIUS_DEFAULT, SNIFFER_DENSITY_RADIUS_MAX, SNIFFER_DENSITY_RADIUS_MIN,
+    TARGET_FPS,
     UNIVERSE_BASE_RADIUS,
     UNIVERSE_GALAXY_COUNT, UNIVERSE_NEBULA_COUNT, UNIVERSE_STAR_COUNT,
 };
@@ -155,6 +159,10 @@ struct App {
     auto_prev_locked: [bool; 2],
     auto_threat_timer: [f32; 2],
     auto_priority_id: [Option<u64>; 2],
+    sniffer_density_timer: [f32; 2],
+    sniffer_density_target_id: [Option<u64>; 2],
+    sniffer_ignored_id: [Option<u64>; 2],
+    sniffer_ignored_timer: [f32; 2],
     close_threat_check_timer: f32,
     close_threat_present: bool,
     prealarm_threat_present: bool,
@@ -171,6 +179,9 @@ struct App {
     player_enabled: [bool; 2],
     player_auto: [bool; 2],
     player_sniffer: [bool; 2],
+    player_sniffer_density: [bool; 2],
+    player_sniffer_density_radius: [f32; 2],
+    player_sniffer_density_min: [u8; 2],
     player_auto_elevation: [bool; 2],
     player_fire_only_centered: [bool; 2],
     player_double_fire_rate: [bool; 2],
@@ -262,6 +273,7 @@ struct App {
     camera_follow_character: CharacterKind,
     characters: Vec<Character>,
     enemy_options: EnemyOptions,
+    striker_gunfire: StrikerGunfireState,
     striker_trails: StrikerTrailsState,
     heavy_trails: HeavyTrailsState,
     toxic_trails: ToxicTrailsState,
@@ -438,6 +450,10 @@ impl App {
             auto_prev_locked: [false, false],
             auto_threat_timer: [0.0, 0.0],
             auto_priority_id: [None, None],
+            sniffer_density_timer: [0.0, 0.0],
+            sniffer_density_target_id: [None, None],
+            sniffer_ignored_id: [None, None],
+            sniffer_ignored_timer: [0.0, 0.0],
             close_threat_check_timer: 0.0,
             close_threat_present: false,
             prealarm_threat_present: false,
@@ -454,6 +470,15 @@ impl App {
             player_enabled: [true, false],
             player_auto: [false, false],
             player_sniffer: [false, false],
+            player_sniffer_density: [false, false],
+            player_sniffer_density_radius: [
+                SNIFFER_DENSITY_RADIUS_DEFAULT,
+                SNIFFER_DENSITY_RADIUS_DEFAULT,
+            ],
+            player_sniffer_density_min: [
+                SNIFFER_DENSITY_DEFAULT_COUNT,
+                SNIFFER_DENSITY_DEFAULT_COUNT,
+            ],
             player_auto_elevation: [false, false],
             player_fire_only_centered: [false, false],
             player_double_fire_rate: [false, false],
@@ -545,6 +570,7 @@ impl App {
             camera_follow_character: CharacterKind::Pachul,
             characters: default_characters(),
             enemy_options: EnemyOptions::default(),
+            striker_gunfire: StrikerGunfireState::new(),
             striker_trails: StrikerTrailsState::new(),
             heavy_trails: HeavyTrailsState::new(),
             toxic_trails: ToxicTrailsState::new(),
@@ -667,6 +693,7 @@ impl App {
         player_scan_scale: [u8; 2],
         player_auto: [bool; 2],
         prev_locked_id: [Option<u64>; 2],
+        ignored_enemy_id: [Option<u64>; 2],
         active_slots: [bool; 2],
         sight_active: [bool; 2],
     ) -> [Option<usize>; 2] {
@@ -700,6 +727,9 @@ impl App {
                 continue;
             }
             if let Some(prev_id) = prev_locked_id[slot] {
+                if ignored_enemy_id[slot] == Some(prev_id) {
+                    continue;
+                }
                 if let Some((idx, enemy)) = enemies.iter().enumerate().find(|(_, e)| e.id == prev_id)
                 {
                     if enemy_lock_score(origins[slot], dirs[slot], enemy, scales[slot]).is_some() {
@@ -722,12 +752,13 @@ impl App {
                 resolved[0] = Some(i0);
                 if can_lock[1] {
                     let taken0 = Some(enemies[i0].id);
-                    resolved[1] = find_locked_enemy_with_score(
+                    resolved[1] = find_locked_enemy_with_score_ex(
                         origins[1],
                         dirs[1],
                         enemies,
                         scales[1],
                         taken0,
+                        ignored_enemy_id[1],
                     )
                     .map(|(i, _)| i);
                 }
@@ -736,24 +767,39 @@ impl App {
                 resolved[1] = Some(i1);
                 if can_lock[0] {
                     let taken1 = Some(enemies[i1].id);
-                    resolved[0] = find_locked_enemy_with_score(
+                    resolved[0] = find_locked_enemy_with_score_ex(
                         origins[0],
                         dirs[0],
                         enemies,
                         scales[0],
                         taken1,
+                        ignored_enemy_id[0],
                     )
                     .map(|(i, _)| i);
                 }
             }
             (None, None) => {
                 let c0 = if can_lock[0] {
-                    find_locked_enemy_with_score(origins[0], dirs[0], enemies, scales[0], None)
+                    find_locked_enemy_with_score_ex(
+                        origins[0],
+                        dirs[0],
+                        enemies,
+                        scales[0],
+                        None,
+                        ignored_enemy_id[0],
+                    )
                 } else {
                     None
                 };
                 let c1 = if can_lock[1] {
-                    find_locked_enemy_with_score(origins[1], dirs[1], enemies, scales[1], None)
+                    find_locked_enemy_with_score_ex(
+                        origins[1],
+                        dirs[1],
+                        enemies,
+                        scales[1],
+                        None,
+                        ignored_enemy_id[1],
+                    )
                 } else {
                     None
                 };
@@ -771,12 +817,13 @@ impl App {
                         let loser = 1 - winner;
                         resolved[winner] = Some(i0);
                         let taken_id = enemies[i0].id;
-                        resolved[loser] = find_locked_enemy_with_score(
+                        resolved[loser] = find_locked_enemy_with_score_ex(
                             origins[loser],
                             dirs[loser],
                             enemies,
                             scales[loser],
                             Some(taken_id),
+                            ignored_enemy_id[loser],
                         )
                         .map(|(i, _)| i);
                     }

@@ -755,6 +755,21 @@ pub fn default_multishot() -> u8 {
     0
 }
 
+pub const SNIFFER_DENSITY_RADIUS_MIN: f32 = 6.0;
+pub const SNIFFER_DENSITY_RADIUS_MAX: f32 = 30.0;
+pub const SNIFFER_DENSITY_RADIUS_DEFAULT: f32 = 16.0;
+pub const SNIFFER_DENSITY_MIN_COUNT: u8 = 2;
+pub const SNIFFER_DENSITY_MAX_COUNT: u8 = 10;
+pub const SNIFFER_DENSITY_DEFAULT_COUNT: u8 = 3;
+
+pub fn default_sniffer_density_radius() -> f32 {
+    SNIFFER_DENSITY_RADIUS_DEFAULT
+}
+
+pub fn default_sniffer_density_min() -> u8 {
+    SNIFFER_DENSITY_DEFAULT_COUNT
+}
+
 //--------------------------------------
 //
 //
@@ -848,6 +863,8 @@ pub struct SavedState {
     #[serde(default = "default_fps_deadzone_pct")]
     pub fps_deadzone_v_pct: f32,
     #[serde(default)]
+    pub fps_deadzone_unlock_recenter: bool,
+    #[serde(default)]
     pub swap_sticks: bool,
     #[serde(default)]
     pub invert_cannon_y: bool,
@@ -879,6 +896,18 @@ pub struct SavedState {
     pub p1_sniffer: bool,
     #[serde(default)]
     pub p2_sniffer: bool,
+    #[serde(default)]
+    pub p1_sniffer_density: bool,
+    #[serde(default)]
+    pub p2_sniffer_density: bool,
+    #[serde(default = "default_sniffer_density_radius")]
+    pub p1_sniffer_density_radius: f32,
+    #[serde(default = "default_sniffer_density_radius")]
+    pub p2_sniffer_density_radius: f32,
+    #[serde(default = "default_sniffer_density_min")]
+    pub p1_sniffer_density_min: u8,
+    #[serde(default = "default_sniffer_density_min")]
+    pub p2_sniffer_density_min: u8,
     #[serde(default)]
     pub p1_auto_elevation: bool,
     #[serde(default)]
@@ -1129,6 +1158,7 @@ impl SavedState {
             fps_deadzone_box_visible: true,
             fps_deadzone_h_pct: 100.0,
             fps_deadzone_v_pct: 100.0,
+            fps_deadzone_unlock_recenter: false,
             swap_sticks: false,
             invert_cannon_y: false,
             rotate_turret_with_world: false,
@@ -1145,6 +1175,12 @@ impl SavedState {
             p2_auto: true,
             p1_sniffer: true,
             p2_sniffer: true,
+            p1_sniffer_density: false,
+            p2_sniffer_density: false,
+            p1_sniffer_density_radius: SNIFFER_DENSITY_RADIUS_DEFAULT,
+            p2_sniffer_density_radius: SNIFFER_DENSITY_RADIUS_DEFAULT,
+            p1_sniffer_density_min: SNIFFER_DENSITY_DEFAULT_COUNT,
+            p2_sniffer_density_min: SNIFFER_DENSITY_DEFAULT_COUNT,
             p1_auto_elevation: true,
             p2_auto_elevation: true,
             p1_fire_only_centered: false,
@@ -1260,21 +1296,25 @@ impl SavedState {
                 toxic_trails_max_emitters: 4,
                 striker_trails_enabled: false,
                 striker_trails_max_emitters: 3,
+                striker_gunfire_enabled: false,
                 scout_enabled: true,
                 use_scout_mesh: true,
                 scout_mesh_mh: true,
                 scout_mesh_scale: 3.0,
                 scout_dome_trajectory_pct: 100,
+                scout_dome_random_spline: false,
                 striker_enabled: true,
                 use_striker_mesh: true,
                 striker_mesh_mh: true,
                 striker_mesh_scale: 3.0,
                 striker_dome_trajectory_pct: 71,
+                striker_dome_random_spline: false,
                 heavy_enabled: true,
                 use_heavy_mesh: true,
                 heavy_mesh_mh: true,
                 heavy_mesh_scale: 3.0,
                 heavy_dome_trajectory_pct: 23,
+                heavy_dome_random_spline: false,
             },
             haptics_options: HapticsOptions {
                 enabled: false,
@@ -1783,6 +1823,7 @@ impl SavedEnemy {
                 95.0
             },
             recon_dir_sign: if self.recon_dir_sign < 0.0 { -1.0 } else { 1.0 },
+            dome_random_spline: None,
         }
     }
 }
@@ -2587,6 +2628,9 @@ pub struct CameraState {
     pub fps_deadzone_h_pct: f32,
     /// Ampiezza verticale (SU/GIÙ) in % della zona morta di rotazione mondo in 1ª persona arretrata (`20..=150`).
     pub fps_deadzone_v_pct: f32,
+    /// Se `true`, in 1ª persona arretrata un aggancio che trascina il cannone vicino ai limiti del riquadro
+    /// viene sganciato automaticamente e il cannone ritorna al centro senza ruotare la visuale.
+    pub fps_deadzone_unlock_recenter: bool,
     /// Offset del centro scena in coordinate schermo NDC (`[x, y]` in `-0.85..=0.85`),
     /// regolabile col joystick tenendo premuto Quadrato + Stick SX.
     pub screen_offset: [f32; 2],
@@ -2622,6 +2666,7 @@ impl Default for CameraState {
             fps_deadzone_box_visible: true,
             fps_deadzone_h_pct: 100.0,
             fps_deadzone_v_pct: 100.0,
+            fps_deadzone_unlock_recenter: false,
             screen_offset: default_camera_screen_offset(),
             fps_zoom: 0.0,
             fps_wheel_zoom: 0.0,
@@ -3337,6 +3382,20 @@ impl EnemyKind {
     }
 }
 
+/// Stato di una tratta su spline cubica casuale dentro la cupola
+/// (`p0` = posizione di partenza, `p1..p3` = 3 punti 3D casuali nella cupola).
+#[derive(Debug, Clone, Copy)]
+pub struct DomeRandomSpline {
+    pub p0: Vec3,
+    pub p1: Vec3,
+    pub p2: Vec3,
+    pub p3: Vec3,
+    pub s: f32,
+    pub v_start: f32,
+    pub v_mid: f32,
+    pub v_end: f32,
+}
+
 pub struct Enemy {
     pub id: u64,
     pub kind: EnemyKind,
@@ -3391,6 +3450,8 @@ pub struct Enemy {
     pub recon_start_radius: f32,
     /// Verso di rotazione della spirale di ricognizione (`+1.0` o `-1.0`).
     pub recon_dir_sign: f32,
+    /// Tratta spline cubica 3D casuale attiva dentro la cupola (modalità prioritaria opzionale).
+    pub dome_random_spline: Option<DomeRandomSpline>,
 }
 
 impl Enemy {
@@ -3784,6 +3845,7 @@ pub fn spawn_enemy_on_dome_with_kind(
         recon_angle_accum: 0.0,
         recon_start_radius: 95.0,
         recon_dir_sign: 1.0,
+        dome_random_spline: None,
     }
 }
 
@@ -4454,13 +4516,27 @@ pub fn find_locked_enemy_with_score(
     scan_scale: f32,
     exclude_id: Option<u64>,
 ) -> Option<(usize, f32)> {
+    find_locked_enemy_with_score_ex(origin, dir, enemies, scan_scale, exclude_id, None)
+}
+
+pub fn find_locked_enemy_with_score_ex(
+    origin: Vec3,
+    dir: Vec3,
+    enemies: &[Enemy],
+    scan_scale: f32,
+    exclude_a: Option<u64>,
+    exclude_b: Option<u64>,
+) -> Option<(usize, f32)> {
     if scan_scale <= 0.0 {
         return None;
     }
     let (right_d, up_d) = cannon_aim_basis(dir);
     let mut best: Option<(usize, f32)> = None;
     for (i, enemy) in enemies.iter().enumerate() {
-        if exclude_id == Some(enemy.id) || !enemy.is_inside_dome() {
+        if exclude_a == Some(enemy.id)
+            || exclude_b == Some(enemy.id)
+            || !enemy.is_inside_dome()
+        {
             continue;
         }
         let to_enemy = enemy.pos - origin;

@@ -1316,6 +1316,7 @@ mod tests {
             recon_angle_accum: 0.0,
             recon_start_radius: 95.0,
             recon_dir_sign: 1.0,
+            dome_random_spline: None,
         };
 
         let base = Vec3::new(0.0, 2.0, 0.0);

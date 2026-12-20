@@ -94,6 +94,9 @@ pub struct UiStateMut<'a> {
     pub player_enabled: &'a mut [bool; 2],
     pub player_auto: &'a mut [bool; 2],
     pub player_sniffer: &'a mut [bool; 2],
+    pub player_sniffer_density: &'a mut [bool; 2],
+    pub player_sniffer_density_radius: &'a mut [f32; 2],
+    pub player_sniffer_density_min: &'a mut [u8; 2],
     pub player_auto_elevation: &'a mut [bool; 2],
     pub player_fire_only_centered: &'a mut [bool; 2],
     pub player_double_fire_rate: &'a mut [bool; 2],
@@ -663,6 +666,9 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                     let my_enabled = &mut state.player_enabled[slot];
                     let my_auto = &mut state.player_auto[slot];
                     let my_sniffer = &mut state.player_sniffer[slot];
+                    let my_sniffer_density = &mut state.player_sniffer_density[slot];
+                    let my_sniffer_density_radius = &mut state.player_sniffer_density_radius[slot];
+                    let my_sniffer_density_min = &mut state.player_sniffer_density_min[slot];
                     let my_auto_elev = &mut state.player_auto_elevation[slot];
                     let my_fire_only_centered = &mut state.player_fire_only_centered[slot];
                     let my_double_fire_rate = &mut state.player_double_fire_rate[slot];
@@ -807,6 +813,57 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                                             };
                                             ui.checkbox(my_sniffer, sniffer_label);
                                         });
+                                        let sniffer_eff_on = *my_sniffer || *my_auto;
+                                        ui.add_enabled(
+                                            sniffer_eff_on,
+                                            egui::Checkbox::new(
+                                                my_sniffer_density,
+                                                "Sniffer densità (sgancia esca)",
+                                            ),
+                                        )
+                                        .on_hover_text(
+                                            "Anti 'vittima sacrificale': se il bersaglio agganciato è isolato o in una zona poco densa, lo sgancia (con breve cooldown anti-riaggancio) e cerca un bersaglio nella zona a densità maggiore di avversari.",
+                                        );
+                                        ui.add_enabled_ui(
+                                            sniffer_eff_on && *my_sniffer_density,
+                                            |ui| {
+                                                ui.indent(if slot == 0 {
+                                                    "p1_sniffer_density_opts"
+                                                } else {
+                                                    "p2_sniffer_density_opts"
+                                                }, |ui| {
+                                                    ui.horizontal(|ui| {
+                                                        ui.label("Ampiezza zona:");
+                                                        ui.add(
+                                                            egui::Slider::new(
+                                                                my_sniffer_density_radius,
+                                                                crate::state::SNIFFER_DENSITY_RADIUS_MIN
+                                                                    ..=crate::state::SNIFFER_DENSITY_RADIUS_MAX,
+                                                            )
+                                                            .step_by(1.0)
+                                                            .suffix(" m"),
+                                                        )
+                                                        .on_hover_text(
+                                                            "Raggio della zona (in metri, cupola = 45 m) in cui contare gli avversari vicini.",
+                                                        );
+                                                    });
+                                                    ui.horizontal(|ui| {
+                                                        ui.label("Densità min.:");
+                                                        ui.add(
+                                                            egui::Slider::new(
+                                                                my_sniffer_density_min,
+                                                                crate::state::SNIFFER_DENSITY_MIN_COUNT
+                                                                    ..=crate::state::SNIFFER_DENSITY_MAX_COUNT,
+                                                            )
+                                                            .suffix(" avv."),
+                                                        )
+                                                        .on_hover_text(
+                                                            "Numero minimo di avversari presenti nella zona per sganciare il bersaglio attuale e spostarsi sul gruppo più denso.",
+                                                        );
+                                                    });
+                                                });
+                                            },
+                                        );
                                         ui.add_enabled(
                                             !*my_auto,
                                             egui::Checkbox::new(
@@ -1726,6 +1783,13 @@ pub fn draw_hud_ui(ctx: &egui::Context, state: &mut UiStateMut<'_>) -> UiActions
                             )
                             .on_hover_text(
                                 "Evidenzia con linee sobrie e trasparenti l'area rettangolare entro cui il puntatore si muove senza ruotare il mondo.",
+                            );
+                            ui.checkbox(
+                                &mut state.camera.fps_deadzone_unlock_recenter,
+                                "Sgancia ai limiti riquadro (cerca nel riquadro)",
+                            )
+                            .on_hover_text(
+                                "In 1ª persona arretrata, quando un aggancio porta il cannone ai limiti del riquadro, sgancia il bersaglio e ne cerca un altro dentro il riquadro; se non ce ne sono, resta fermo in attesa senza cambiare visuale.",
                             );
                             let mut dz_changed = false;
                             ui.horizontal(|ui| {

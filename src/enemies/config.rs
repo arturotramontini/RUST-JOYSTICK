@@ -85,6 +85,9 @@ pub struct EnemyOptions {
     /// Numero massimo di Caccia che emettono contemporaneamente la scia (1..=5).
     #[serde(default = "default_striker_trails_max_emitters")]
     pub striker_trails_max_emitters: u8,
+    /// Abilita il mitragliamento visivo saltuario dalle due mitragliatrici laterali dei Caccia.
+    #[serde(default)]
+    pub striker_gunfire_enabled: bool,
     /// Abilita la generazione, visualizzazione e conteggio delle Sonde.
     #[serde(default = "default_enemy_enabled")]
     pub scout_enabled: bool,
@@ -100,6 +103,9 @@ pub struct EnemyOptions {
     /// Ampiezza traiettoria Sonde dentro la cupola esterna (0% = dritta, 100% = spline + moto circolare).
     #[serde(default = "default_dome_trajectory_pct")]
     pub scout_dome_trajectory_pct: u8,
+    /// Modalità prioritaria in cupola per le Sonde: spline cubiche 3D casuali a velocità variabile.
+    #[serde(default)]
+    pub scout_dome_random_spline: bool,
     /// Abilita la generazione, visualizzazione e conteggio dei Caccia.
     #[serde(default = "default_enemy_enabled")]
     pub striker_enabled: bool,
@@ -115,6 +121,10 @@ pub struct EnemyOptions {
     /// Ampiezza traiettoria Caccia dentro la cupola esterna (0% = dritta, 100% = spline + moto circolare).
     #[serde(default = "default_dome_trajectory_pct")]
     pub striker_dome_trajectory_pct: u8,
+    /// Modalità prioritaria in cupola per i Caccia: percorso continuo su spline cubiche tra
+    /// posizione attuale e 3 punti 3D casuali in cupola, con velocità variabile (da lenta a molto veloce).
+    #[serde(default)]
+    pub striker_dome_random_spline: bool,
     /// Abilita la generazione, visualizzazione e conteggio dei Corazzati.
     #[serde(default = "default_enemy_enabled")]
     pub heavy_enabled: bool,
@@ -130,6 +140,9 @@ pub struct EnemyOptions {
     /// Ampiezza traiettoria Corazzati dentro la cupola esterna (0% = dritta, 100% = sinusoidale + moto circolare).
     #[serde(default = "default_dome_trajectory_pct")]
     pub heavy_dome_trajectory_pct: u8,
+    /// Modalità prioritaria in cupola per i Corazzati: spline cubiche 3D casuali a velocità variabile.
+    #[serde(default)]
+    pub heavy_dome_random_spline: bool,
 }
 
 impl Default for EnemyOptions {
@@ -146,21 +159,25 @@ impl Default for EnemyOptions {
             toxic_trails_max_emitters: default_toxic_trails_max_emitters(),
             striker_trails_enabled: default_striker_trails_enabled(),
             striker_trails_max_emitters: default_striker_trails_max_emitters(),
+            striker_gunfire_enabled: false,
             scout_enabled: default_enemy_enabled(),
             use_scout_mesh: default_use_scout_mesh(),
             scout_mesh_mh: false,
             scout_mesh_scale: default_scout_mesh_scale(),
             scout_dome_trajectory_pct: default_dome_trajectory_pct(),
+            scout_dome_random_spline: false,
             striker_enabled: default_enemy_enabled(),
             use_striker_mesh: default_use_striker_mesh(),
             striker_mesh_mh: false,
             striker_mesh_scale: default_striker_mesh_scale(),
             striker_dome_trajectory_pct: default_dome_trajectory_pct(),
+            striker_dome_random_spline: false,
             heavy_enabled: default_enemy_enabled(),
             use_heavy_mesh: default_use_heavy_mesh(),
             heavy_mesh_mh: false,
             heavy_mesh_scale: default_heavy_mesh_scale(),
             heavy_dome_trajectory_pct: default_dome_trajectory_pct(),
+            heavy_dome_random_spline: false,
         }
     }
 }
@@ -172,6 +189,16 @@ impl EnemyOptions {
             EnemyKind::Scout => self.scout_dome_trajectory_pct,
             EnemyKind::Striker => self.striker_dome_trajectory_pct,
             EnemyKind::Heavy => self.heavy_dome_trajectory_pct,
+        }
+    }
+
+    /// Restituisce `true` se la modalità prioritaria a spline casuali 3D in cupola è attiva
+    /// per la categoria data.
+    pub fn dome_random_spline_enabled(&self, kind: EnemyKind) -> bool {
+        match kind {
+            EnemyKind::Scout => self.scout_dome_random_spline,
+            EnemyKind::Striker => self.striker_dome_random_spline,
+            EnemyKind::Heavy => self.heavy_dome_random_spline,
         }
     }
 

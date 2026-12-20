@@ -1,9 +1,9 @@
 use glam::Vec3;
 
 use crate::state::{
-    cannon_aim_basis, ApproachStyle, Enemy, EnemyFlightPhase, EnemyKind, RetreatPlan, SimpleRng,
-    BARRIER_RADIUS, DEEP_DESPAWN_DIST, DOME_HEIGHT_Y, DOME_RADIUS_XZ, GROUND_ISLAND_CLEAR_R,
-    HEAVY_ORBIT_RADIUS,
+    cannon_aim_basis, ApproachStyle, DomeRandomSpline, Enemy, EnemyFlightPhase, EnemyKind,
+    RetreatPlan, SimpleRng, BARRIER_RADIUS, DEEP_DESPAWN_DIST, DOME_HEIGHT_Y, DOME_RADIUS_XZ,
+    GROUND_ISLAND_CLEAR_R, HEAVY_ORBIT_RADIUS,
 };
 
 /// Polinomio quintico `smootherstep`: `f(0)=0`, `f(1)=1`, `f'(0)=f'(1)=0`, `f''(0)=f''(1)=0`.
@@ -474,6 +474,35 @@ fn approach_basis(inward_dir: Vec3) -> (Vec3, Vec3) {
     (right_d, up_d)
 }
 
+/// Fattore di velocità dinamico e casuale (ma fluido C∞) applicato agli avversari
+/// durante il volo dentro la cupola: alza leggermente la velocità media e introduce
+/// accelerazioni e rallentamenti ben percepibili e non periodici nel tempo.
+fn dome_dynamic_speed_mult(enemy: &Enemy) -> f32 {
+    let mut seed = enemy
+        .id
+        .wrapping_mul(0xBF58_476D_1CE4_E5B9)
+        ^ ((enemy.weave_phase_h.to_bits() as u64) << 32)
+        ^ (enemy.weave_phase_v.to_bits() as u64)
+        ^ 0x94D0_49BB_1331_11EB;
+    if seed == 0 {
+        seed = 0xCAFE_BABE_DEAD_BEEF;
+    }
+    let mut srng = SplitMix64::new(seed);
+    let (avg_boost, mod_amp, min_m, max_m, f_range) = match enemy.kind {
+        EnemyKind::Scout => (1.55_f32, 0.48_f32, 0.90_f32, 2.55_f32, (0.38_f32, 0.92_f32)),
+        EnemyKind::Striker => (1.65_f32, 0.52_f32, 0.90_f32, 2.75_f32, (0.34_f32, 0.86_f32)),
+        EnemyKind::Heavy => (1.35_f32, 0.30_f32, 0.92_f32, 1.90_f32, (0.20_f32, 0.52_f32)),
+    };
+    let indiv = srng.range_f32(0.86, 1.16);
+    let f1 = srng.range_f32(f_range.0, f_range.1);
+    let f2 = srng.range_f32(f_range.1 * 1.15, f_range.1 * 1.95);
+    let p1 = srng.range_f32(0.0, std::f32::consts::TAU);
+    let p2 = srng.range_f32(0.0, std::f32::consts::TAU);
+    let wave = 0.62 * (enemy.weave_time * f1 + p1).sin()
+        + 0.38 * (enemy.weave_time * f2 + p2).sin();
+    (avg_boost * indiv * (1.0 + mod_amp * wave)).clamp(min_m, max_m)
+}
+
 /// Calcola il vettore velocità istantaneo di avvicinamento di un avversario verso `player_center`.
 ///
 /// - **Sonda (`Scout`)** e **Caccia (`Striker`)**: movimento evasivo ampio, non sinusoidale,
@@ -517,7 +546,8 @@ pub fn compute_enemy_approach_velocity(
         let dome_norm = crate::state::dome_ellipsoid_norm(enemy.pos);
         let outside_t = ((dome_norm - 0.96) / 0.85).clamp(0.0, 1.0);
         let entry_boost = 1.0 + 38.0 * outside_t * (0.60 + 0.40 * outside_t);
-        return move_dir * (enemy.speed * enemy_speed_mult * entry_boost);
+        let dyn_mult = dome_dynamic_speed_mult(enemy);
+        return move_dir * (enemy.speed * enemy_speed_mult * entry_boost * dyn_mult);
     }
 
     let (side_h, side_v) = approach_basis(inward_dir);
@@ -565,7 +595,7 @@ pub fn compute_enemy_approach_velocity(
         vel_unit.y *= roof_t;
     }
 
-    vel_unit * (enemy.speed * enemy_speed_mult)
+    vel_unit * (enemy.speed * enemy_speed_mult * dome_dynamic_speed_mult(enemy))
 }
 
 /// Esito dell'avanzamento di un singolo frame di volo per un avversario.
@@ -594,6 +624,281 @@ fn eval_cubic_bezier(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, s: f32) -> Vec3 {
     let oms2 = oms * oms;
     let s2 = s * s;
     p0 * (oms2 * oms) + p1 * (3.0 * oms2 * s) + p2 * (3.0 * oms * s2) + p3 * (s2 * s)
+}
+
+/// Derivata prima della curva di Bézier cubica al parametro `s` in `[0, 1]`.
+#[inline]
+fn eval_cubic_bezier_deriv(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, s: f32) -> Vec3 {
+    let oms = 1.0 - s;
+    (p1 - p0) * (3.0 * oms * oms)
+        + (p2 - p1) * (6.0 * oms * s)
+        + (p3 - p2) * (3.0 * s * s)
+}
+
+/// Mantiene un punto di controllo 3D in sicurezza dentro la cupola esterna,
+/// sopra il terreno e fuori dalla barriera protettiva interna.
+fn clamp_point_inside_dome(mut pos: Vec3, enemy_radius: f32) -> Vec3 {
+    let min_y = enemy_radius + 2.2;
+    if pos.y < min_y {
+        pos.y = min_y;
+    }
+    let dome_norm = ((pos.x / DOME_RADIUS_XZ).powi(2)
+        + (pos.y / DOME_HEIGHT_Y).powi(2)
+        + (pos.z / DOME_RADIUS_XZ).powi(2))
+    .sqrt();
+    if dome_norm > 0.88 {
+        let scale = 0.88 / dome_norm;
+        pos.x *= scale;
+        pos.y = (pos.y * scale).max(min_y);
+        pos.z *= scale;
+    }
+    let min_center_r = BARRIER_RADIUS + enemy_radius + 3.0;
+    let len = pos.length();
+    if len < min_center_r {
+        let dir = if len > 1e-3 {
+            pos / len
+        } else {
+            Vec3::new(0.0, 0.5, -0.866)
+        };
+        pos = dir * min_center_r;
+        if pos.y < min_y {
+            pos.y = min_y;
+        }
+    }
+    pos
+}
+
+/// Estrae un punto 3D casuale dentro la cupola (tra barriera interna e volta esterna).
+fn sample_random_dome_point(rng: &mut SimpleRng, enemy_radius: f32) -> Vec3 {
+    let theta = rng.range_f32(0.0, std::f32::consts::TAU);
+    let phi = rng.range_f32(9.0_f32.to_radians(), 72.0_f32.to_radians());
+    let u = rng.range_f32(0.28, 0.86);
+    let raw = Vec3::new(
+        DOME_RADIUS_XZ * u * phi.cos() * theta.sin(),
+        DOME_HEIGHT_Y * u * phi.sin(),
+        DOME_RADIUS_XZ * u * phi.cos() * theta.cos(),
+    );
+    clamp_point_inside_dome(raw, enemy_radius)
+}
+
+/// Estrae una velocità casuale (m/s) calibrata per categoria di avversario per una tratta spline in cupola.
+fn sample_random_spline_speed(kind: EnemyKind, rng: &mut SimpleRng) -> f32 {
+    let roll = rng.next_f32();
+    match kind {
+        EnemyKind::Scout => {
+            if roll < 0.30 {
+                rng.range_f32(1.8, 4.2) // lenta
+            } else if roll < 0.65 {
+                rng.range_f32(4.6, 9.4) // media
+            } else {
+                rng.range_f32(10.0, 15.5) // veloce
+            }
+        }
+        EnemyKind::Striker => {
+            if roll < 0.30 {
+                rng.range_f32(1.5, 3.6) // lenta
+            } else if roll < 0.65 {
+                rng.range_f32(4.0, 8.2) // media
+            } else {
+                rng.range_f32(8.8, 13.8) // veloce
+            }
+        }
+        EnemyKind::Heavy => {
+            if roll < 0.35 {
+                rng.range_f32(1.0, 2.4) // lenta
+            } else if roll < 0.70 {
+                rng.range_f32(2.8, 5.4) // media
+            } else {
+                rng.range_f32(5.8, 8.8) // crociera sostenuta
+            }
+        }
+    }
+}
+
+/// Costruisce la nuova tratta spline cubica 3D partendo dalla posizione corrente `p0 = enemy.pos`
+/// attraverso 3 punti 3D casuali (`p1`, `p2`, `p3`) dentro la cupola, garantendo curve dolci
+/// senza gomiti bruschi (stile aeromobile terrestre con raggio di virata realistico).
+fn build_next_dome_random_spline(
+    enemy: &Enemy,
+    prev_end_speed: Option<f32>,
+    rng: &mut SimpleRng,
+) -> DomeRandomSpline {
+    let p0 = enemy.pos;
+    let cur_dir = if enemy.vel.length_squared() > 0.04 {
+        enemy.vel.normalize()
+    } else if enemy.heading.length_squared() > 0.04 {
+        enemy.heading.normalize()
+    } else {
+        Vec3::new(0.0, 0.0, 1.0)
+    };
+
+    // 1° punto: esattamente lungo la tangente di volo corrente (continuità C¹ senza alcuno scatto)
+    let handle_len = rng.range_f32(12.0, 20.0);
+    let p1 = clamp_point_inside_dome(p0 + cur_dir * handle_len, enemy.radius);
+    let seg01_dir = (p1 - p0).normalize_or_zero();
+
+    // 3° punto (arrivo): casuale 3D in cupola, abbastanza distante da p0 e non subito dietro la coda
+    let mut p3 = sample_random_dome_point(rng, enemy.radius);
+    for _ in 0..10 {
+        let to_p3 = p3 - p0;
+        let dist = to_p3.length();
+        let align = if dist > 1e-3 && seg01_dir.length_squared() > 1e-3 {
+            (to_p3 / dist).dot(seg01_dir)
+        } else {
+            1.0
+        };
+        if dist >= 18.0 && align > -0.25 {
+            break;
+        }
+        p3 = sample_random_dome_point(rng, enemy.radius);
+    }
+
+    // 2° punto: punto 3D casuale in cupola smussato verso l'arco tra p1 e p3
+    // così la Bézier non forma mai cappi stretti o inversioni a U brusche
+    let raw_p2 = sample_random_dome_point(rng, enemy.radius);
+    let mid_arc = p1.lerp(p3, rng.range_f32(0.40, 0.65));
+    let p2 = clamp_point_inside_dome(mid_arc.lerp(raw_p2, 0.45), enemy.radius);
+
+    let v_start = prev_end_speed.unwrap_or_else(|| enemy.vel.length().clamp(1.2, 12.0));
+    let v_mid = sample_random_spline_speed(enemy.kind, rng);
+    let v_end = sample_random_spline_speed(enemy.kind, rng);
+
+    DomeRandomSpline {
+        p0,
+        p1,
+        p2,
+        p3,
+        s: 0.0,
+        v_start,
+        v_mid,
+        v_end,
+    }
+}
+
+/// Ruota il versore `from` verso il versore `to` di al massimo `max_angle` radianti,
+/// garantendo una velocità angolare di virata dolce e realistica da aeromobile.
+#[inline]
+fn rotate_dir_towards(from: Vec3, to: Vec3, max_angle: f32) -> Vec3 {
+    let f = from.normalize_or_zero();
+    let t = to.normalize_or_zero();
+    if f.length_squared() < 1e-6 {
+        return t;
+    }
+    if t.length_squared() < 1e-6 {
+        return f;
+    }
+    let dot = f.dot(t).clamp(-1.0, 1.0);
+    let angle = dot.acos();
+    if angle <= max_angle || angle < 1e-5 {
+        return t;
+    }
+    let frac = (max_angle / angle).clamp(0.0, 1.0);
+    let sin_a = angle.sin();
+    if sin_a < 1e-4 {
+        // Quasi antiparalleli: vira dolcemente scegliendo un asse ortogonale stabile
+        let up_ref = if f.y.abs() > 0.9 { Vec3::X } else { Vec3::Y };
+        let ortho = f.cross(up_ref).normalize_or_zero();
+        (f * max_angle.cos() + ortho * max_angle.sin()).normalize_or_zero()
+    } else {
+        let w0 = ((1.0 - frac) * angle).sin() / sin_a;
+        let w1 = (frac * angle).sin() / sin_a;
+        (f * w0 + t * w1).normalize_or_zero()
+    }
+}
+
+/// Avanza l'avversario lungo la sua spline cubica 3D casuale in cupola a velocità variabile;
+/// limita la velocità angolare di virata e l'accelerazione per mantenere curve sempre dolci,
+/// ripetendo il ciclo in prossimità del 3° punto di arrivo (`p3`).
+fn step_dome_random_spline(
+    enemy: &mut Enemy,
+    enemy_speed_mult: f32,
+    dt: f32,
+    rng: &mut SimpleRng,
+) {
+    let mut spline = match enemy.dome_random_spline {
+        Some(sp) => sp,
+        None => build_next_dome_random_spline(enemy, None, rng),
+    };
+
+    // Velocità istantanea morbida lungo la tratta (v_start -> v_mid -> v_end)
+    let base_speed = if spline.s < 0.5 {
+        let t = smootherstep(spline.s * 2.0);
+        spline.v_start + (spline.v_mid - spline.v_start) * t
+    } else {
+        let t = smootherstep((spline.s - 0.5) * 2.0);
+        spline.v_mid + (spline.v_end - spline.v_mid) * t
+    };
+    let target_speed = (base_speed * enemy_speed_mult.clamp(0.25, 4.0)).clamp(0.8, 24.0);
+
+    // Transizione dolce di spinta/velocità (inerzia calibrata per categoria)
+    let (speed_rate, base_turn_rate) = match enemy.kind {
+        EnemyKind::Scout => (2.4_f32, 1.45_f32),
+        EnemyKind::Striker => (2.0_f32, 1.15_f32),
+        EnemyKind::Heavy => (1.1_f32, 0.65_f32),
+    };
+    let cur_speed = enemy.vel.length().max(0.8);
+    let speed_blend = 1.0 - (-speed_rate * dt).exp();
+    let next_speed = cur_speed + (target_speed - cur_speed) * speed_blend;
+
+    let deriv = eval_cubic_bezier_deriv(spline.p0, spline.p1, spline.p2, spline.p3, spline.s);
+    let ds = (next_speed * dt) / deriv.length().max(2.0);
+    spline.s = (spline.s + ds).min(1.0);
+
+    // Punto bersaglio leggermente in anticipo lungo la spline ("pure pursuit" morbido)
+    let lookahead_s = (spline.s + 0.08).min(1.0);
+    let mut target_pos =
+        eval_cubic_bezier(spline.p0, spline.p1, spline.p2, spline.p3, lookahead_s);
+    let min_y = enemy.radius + 0.65;
+    if target_pos.y < min_y {
+        target_pos.y = min_y;
+    }
+
+    let to_target = target_pos - enemy.pos;
+    let mut desired_dir = if to_target.length_squared() > 1e-4 {
+        to_target.normalize()
+    } else if deriv.length_squared() > 1e-4 {
+        deriv.normalize()
+    } else {
+        enemy.heading.normalize_or_zero()
+    };
+
+    // Cuscino morbido su terreno e volta esterna applicato alla direzione desiderata
+    // prima del limite angolare, così anche la richiamata resta sempre dolce e continua
+    if enemy.pos.y < enemy.radius + 5.5 && desired_dir.y < 0.0 {
+        let gt = smootherstep((enemy.pos.y - (enemy.radius + 1.5)) / 4.0);
+        desired_dir.y = desired_dir.y * gt + (1.0 - gt) * 0.35;
+        desired_dir = desired_dir.normalize_or_zero();
+    }
+    let dome_norm = ((enemy.pos.x / DOME_RADIUS_XZ).powi(2)
+        + (enemy.pos.y / DOME_HEIGHT_Y).powi(2)
+        + (enemy.pos.z / DOME_RADIUS_XZ).powi(2))
+    .sqrt();
+    if dome_norm > 0.88 {
+        let inward = (-enemy.pos).normalize_or_zero();
+        let wall_t = smootherstep((dome_norm - 0.88) / 0.12);
+        desired_dir = desired_dir.lerp(inward, wall_t * 0.65).normalize_or_zero();
+    }
+
+    // Limite aerodinamico alla velocità angolare di virata (~1.15 rad/s ≈ 66°/s)
+    let cur_dir = if enemy.vel.length_squared() > 1e-4 {
+        enemy.vel.normalize()
+    } else {
+        desired_dir
+    };
+    let max_turn_rate = base_turn_rate * (0.75 + 0.25 * enemy_speed_mult.clamp(0.5, 2.5));
+    let next_dir = rotate_dir_towards(cur_dir, desired_dir, max_turn_rate * dt);
+
+    enemy.vel = next_dir * next_speed;
+    enemy.pos += enemy.vel * dt;
+    if enemy.pos.y < enemy.radius + 0.45 {
+        enemy.pos.y = enemy.radius + 0.45;
+    }
+
+    // In prossimità del 3° punto di arrivo: avvia dolcemente il ciclo successivo
+    if spline.s >= 0.92 || (enemy.pos - spline.p3).length() <= 3.0 {
+        spline = build_next_dome_random_spline(enemy, Some(next_speed), rng);
+    }
+    enemy.dome_random_spline = Some(spline);
 }
 
 /// Softplus morbido C∞ per garantire `val >= min_val` senza alcun punto spigoloso.
@@ -747,6 +1052,7 @@ pub fn step_enemy_flight(
     allow_heavy_dome_entry: bool,
     front_extent: f32,
     dome_trajectory_pct: u8,
+    dome_random_spline: bool,
     rng: &mut SimpleRng,
 ) -> EnemyStepOutcome {
     let dt = dt.clamp(1e-4, 0.1);
@@ -1012,29 +1318,35 @@ pub fn step_enemy_flight(
             }
 
             enemy.weave_time += dt * enemy_speed_mult;
-            let desired_vel = compute_enemy_approach_velocity(
-                enemy,
-                player_center,
-                enemy_speed_mult,
-                dome_trajectory_pct,
-            );
-            // Filtraggio inerziale morbido della velocità: elimina ogni spigolo sia al passaggio
-            // dalla tratta profonda dentro la cupola sia nelle inversioni di virata
-            if enemy.vel.length_squared() > 1e-4 {
-                let vel_rate = match enemy.kind {
-                    EnemyKind::Scout => 3.6,
-                    EnemyKind::Striker => 2.9,
-                    // Corazzato: grande inerzia da nave pesante, curve ultra-morbide e realistiche
-                    EnemyKind::Heavy => 0.85,
-                };
-                let blend = 1.0 - (-vel_rate * dt).exp();
-                enemy.vel = enemy.vel.lerp(desired_vel, blend);
+            if dome_random_spline {
+                // Modalità prioritaria: percorso continuo su spline 3D casuali a velocità variabile
+                step_dome_random_spline(enemy, enemy_speed_mult, dt, rng);
             } else {
-                enemy.vel = desired_vel;
-            }
-            enemy.pos += enemy.vel * dt;
-            if enemy.pos.y < enemy.radius + 0.45 {
-                enemy.pos.y = enemy.radius + 0.45;
+                enemy.dome_random_spline = None;
+                let desired_vel = compute_enemy_approach_velocity(
+                    enemy,
+                    player_center,
+                    enemy_speed_mult,
+                    dome_trajectory_pct,
+                );
+                // Filtraggio inerziale morbido della velocità: elimina ogni spigolo sia al passaggio
+                // dalla tratta profonda dentro la cupola sia nelle inversioni di virata
+                if enemy.vel.length_squared() > 1e-4 {
+                    let vel_rate = match enemy.kind {
+                        EnemyKind::Scout => 3.6,
+                        EnemyKind::Striker => 2.9,
+                        // Corazzato: grande inerzia da nave pesante, curve ultra-morbide e realistiche
+                        EnemyKind::Heavy => 0.85,
+                    };
+                    let blend = 1.0 - (-vel_rate * dt).exp();
+                    enemy.vel = enemy.vel.lerp(desired_vel, blend);
+                } else {
+                    enemy.vel = desired_vel;
+                }
+                enemy.pos += enemy.vel * dt;
+                if enemy.pos.y < enemy.radius + 0.45 {
+                    enemy.pos.y = enemy.radius + 0.45;
+                }
             }
             if enemy_touches_inner_barrier(enemy, player_center, front_extent) {
                 return EnemyStepOutcome::ReachedBarrier;
@@ -1404,7 +1716,7 @@ mod tests {
             let mut entered = false;
 
             for _ in 0..800 {
-                let outcome = step_enemy_flight(&mut enemy, center, 1.0, dt, true, 0.0, 100, &mut rng);
+                let outcome = step_enemy_flight(&mut enemy, center, 1.0, dt, true, 0.0, 100, false, &mut rng);
                 assert_eq!(outcome, EnemyStepOutcome::Active);
                 if enemy.flight_phase == EnemyFlightPhase::DeepApproach {
                     let sp = enemy.vel.length();
@@ -1447,7 +1759,7 @@ mod tests {
             let mut saw_retreating = false;
 
             for _ in 0..4000 {
-                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, 100, &mut rng);
+                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, 100, false, &mut rng);
                 if enemy.flight_phase == EnemyFlightPhase::Retreating {
                     saw_retreating = true;
                 }
@@ -1531,7 +1843,7 @@ mod tests {
             let mut entered_upper = false;
             let mut prev = enemy.pos;
             for step in 0..1600 {
-                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, 100, &mut rng);
+                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, 100, false, &mut rng);
                 assert_eq!(out, EnemyStepOutcome::Active);
                 let cur = enemy.pos;
                 let cur_r_xz = (cur.x * cur.x + cur.z * cur.z).sqrt();
@@ -1596,7 +1908,7 @@ mod tests {
             let mut prev = enemy.pos;
             let mut entered = false;
             for step in 0..1600 {
-                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, 100, &mut rng);
+                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, 100, false, &mut rng);
                 assert_eq!(out, EnemyStepOutcome::Active);
                 let cur = enemy.pos;
                 min_y = min_y.min(cur.y);
@@ -1655,7 +1967,7 @@ mod tests {
             let mut prev = enemy.pos;
             let mut entered = false;
             for step in 0..1600 {
-                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, 100, &mut rng);
+                let out = step_enemy_flight(&mut enemy, center, 1.0, 0.04, true, 0.0, 100, false, &mut rng);
                 assert_eq!(out, EnemyStepOutcome::Active);
                 let cur = enemy.pos;
                 let cur_r_xz = (cur.x * cur.x + cur.z * cur.z).sqrt();
@@ -1710,7 +2022,7 @@ mod tests {
         let mut saw_recon = false;
         let mut entered = false;
         for _ in 0..1600 {
-            let out = step_enemy_flight(&mut attacker, center, 1.0, 0.04, true, 0.0, 100, &mut rng);
+            let out = step_enemy_flight(&mut attacker, center, 1.0, 0.04, true, 0.0, 100, false, &mut rng);
             assert_eq!(out, EnemyStepOutcome::Active);
             if attacker.flight_phase == EnemyFlightPhase::ReconSpiral {
                 saw_recon = true;
@@ -1742,7 +2054,7 @@ mod tests {
         let mut aborter_saw_recon = false;
         let mut aborter_retreated = false;
         for _ in 0..2000 {
-            let out = step_enemy_flight(&mut aborter, center, 1.0, 0.04, true, 0.0, 100, &mut rng);
+            let out = step_enemy_flight(&mut aborter, center, 1.0, 0.04, true, 0.0, 100, false, &mut rng);
             if aborter.flight_phase == EnemyFlightPhase::ReconSpiral {
                 aborter_saw_recon = true;
             }
@@ -1785,7 +2097,7 @@ mod tests {
             for e in &mut heavies {
                 let before = heavy_holds_dome_slot(e);
                 let allow = before || holding < MAX_HEAVIES_IN_DOME;
-                let _ = step_enemy_flight(e, center, 1.0, 0.04, allow, 0.0, 100, &mut rng);
+                let _ = step_enemy_flight(e, center, 1.0, 0.04, allow, 0.0, 100, false, &mut rng);
                 let after = heavy_holds_dome_slot(e);
                 if !before && after {
                     holding += 1;
@@ -1823,7 +2135,7 @@ mod tests {
             for e in &mut heavies {
                 let before = heavy_holds_dome_slot(e);
                 let allow = before || holding < MAX_HEAVIES_IN_DOME;
-                let _ = step_enemy_flight(e, center, 1.0, 0.04, allow, 0.0, 100, &mut rng);
+                let _ = step_enemy_flight(e, center, 1.0, 0.04, allow, 0.0, 100, false, &mut rng);
                 let after = heavy_holds_dome_slot(e);
                 if !before && after {
                     holding += 1;
@@ -1871,7 +2183,7 @@ mod tests {
         // Con centro a 9.4 m (prua a ~5.1 m > BARRIER_RADIUS = 4.5 m): non ha ancora toccato
         heavy.pos = Vec3::new(0.0, 0.15, -(BARRIER_RADIUS + mesh_extent + 0.6));
         assert!(!enemy_touches_inner_barrier(&heavy, center, mesh_extent));
-        let out_far = step_enemy_flight(&mut heavy, center, 1.0, 0.04, true, mesh_extent, 100, &mut rng);
+        let out_far = step_enemy_flight(&mut heavy, center, 1.0, 0.04, true, mesh_extent, 100, false, &mut rng);
         assert_eq!(out_far, EnemyStepOutcome::Active);
 
         // Con centro a BARRIER_RADIUS + mesh_extent - 0.15 (~8.6 m): il centro è molto fuori dalla cupola
@@ -1879,7 +2191,7 @@ mod tests {
         heavy.pos = Vec3::new(0.0, 0.15, -(BARRIER_RADIUS + mesh_extent - 0.15));
         assert!(heavy.pos.length() > BARRIER_RADIUS + 3.0);
         assert!(enemy_touches_inner_barrier(&heavy, center, mesh_extent));
-        let out_hit = step_enemy_flight(&mut heavy, center, 1.0, 0.04, true, mesh_extent, 100, &mut rng);
+        let out_hit = step_enemy_flight(&mut heavy, center, 1.0, 0.04, true, mesh_extent, 100, false, &mut rng);
         assert_eq!(out_hit, EnemyStepOutcome::ReachedBarrier);
 
         // In modalità solido geometrico (cubo): estensione pari al raggio base (~0.62 m)
@@ -1890,5 +2202,85 @@ mod tests {
         assert!(enemy_touches_inner_barrier(&heavy, center, solid_extent));
         heavy.pos = Vec3::new(0.0, 0.15, -(BARRIER_RADIUS + solid_extent + 0.35));
         assert!(!enemy_touches_inner_barrier(&heavy, center, solid_extent));
+    }
+
+    #[test]
+    fn striker_dome_random_spline_cycles_through_3d_points_with_variable_speed() {
+        use crate::state::spawn_enemy_on_dome_with_kind;
+
+        let mut rng = SimpleRng::from_time();
+        let center = Vec3::new(0.0, 0.15, 0.0);
+
+        let mut striker = spawn_enemy_on_dome_with_kind(&mut rng, center, 888, EnemyKind::Striker);
+        striker.flight_phase = EnemyFlightPhase::InsideDome;
+        striker.retreat_plan = RetreatPlan::None;
+        striker.pos = Vec3::new(0.0, 14.0, -24.0);
+        striker.vel = Vec3::new(4.0, 0.0, 2.0);
+
+        let mut last_p3: Option<Vec3> = None;
+        let mut cycles = 0usize;
+        let mut min_spd = f32::MAX;
+        let mut max_spd = 0.0_f32;
+        let mut min_y = striker.pos.y;
+        let mut max_dome_norm = 0.0_f32;
+        let mut max_turn_rate_seen = 0.0_f32;
+        let mut prev_dir = striker.vel.normalize();
+
+        // Simula 24 secondi con modalità prioritaria spline casuale attiva
+        for _ in 0..600 {
+            let out = step_enemy_flight(
+                &mut striker,
+                center,
+                1.0,
+                0.04,
+                true,
+                0.0,
+                70,
+                true,
+                &mut rng,
+            );
+            assert_eq!(out, EnemyStepOutcome::Active);
+            let sp = striker
+                .dome_random_spline
+                .expect("La spline casuale deve restare inizializzata");
+            if last_p3.map_or(true, |prev| (prev - sp.p3).length() > 1e-3) {
+                cycles += 1;
+                last_p3 = Some(sp.p3);
+            }
+            let spd = striker.vel.length();
+            let cur_dir = striker.vel.normalize();
+            let turn_rate = prev_dir.dot(cur_dir).clamp(-1.0, 1.0).acos() / 0.04;
+            max_turn_rate_seen = max_turn_rate_seen.max(turn_rate);
+            prev_dir = cur_dir;
+            min_spd = min_spd.min(spd);
+            max_spd = max_spd.max(spd);
+            min_y = min_y.min(striker.pos.y);
+            let dn = ((striker.pos.x / DOME_RADIUS_XZ).powi(2)
+                + (striker.pos.y / DOME_HEIGHT_Y).powi(2)
+                + (striker.pos.z / DOME_RADIUS_XZ).powi(2))
+            .sqrt();
+            max_dome_norm = max_dome_norm.max(dn);
+        }
+
+        assert!(
+            cycles >= 2,
+            "Il Caccia deve completare almeno una tratta e ripetere il ciclo su nuovi 3 punti (cycles={cycles})"
+        );
+        assert!(
+            max_spd > min_spd * 1.4,
+            "La velocità lungo le spline casuali deve variare sensibilmente: min={min_spd:.2}, max={max_spd:.2}"
+        );
+        assert!(
+            max_turn_rate_seen <= 2.2,
+            "La virata deve restare dolce come un aeromobile (max_turn_rate={max_turn_rate_seen:.2} rad/s)"
+        );
+        assert!(
+            min_y >= striker.radius + 0.40,
+            "Non deve bucare il terreno (min_y={min_y:.2})"
+        );
+        assert!(
+            max_dome_norm <= 1.05,
+            "Deve restare dentro la cupola esterna (max_dome_norm={max_dome_norm:.2})"
+        );
     }
 }
